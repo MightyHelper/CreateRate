@@ -1174,7 +1174,7 @@ async function importPlantFromClipboard() {
     selected = ""; selectedIds.clear(); pendingPort = undefined; previewPoint = undefined; gesture = undefined;
     ensureOutputDestinations();
     for (const component of plant.components) positions[component.id] ??= defaults[component.id] ?? { x: 80, y: 80 };
-    save(); fitView();
+    save(); render(); fitView();
     setStatus(`${transfer.mode === "full" ? "Full plant" : "Graph-only plant"} imported from clipboard`);
   } catch (error) {
     setStatus(error instanceof Error ? `Import failed: ${error.message}` : "Import failed: clipboard access unavailable");
