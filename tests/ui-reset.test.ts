@@ -5,6 +5,7 @@ class TestElement extends EventTarget {
   hidden = false;
   innerHTML = "";
   setAttribute() {}
+  getBoundingClientRect() { return { width: 800, height: 600 }; }
 }
 
 const elements = new Map<string, TestElement>();
