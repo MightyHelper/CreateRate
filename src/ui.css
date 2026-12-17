@@ -163,9 +163,12 @@ main { position: absolute; inset: 0; }
 .pool-rate.constrained { font-style: normal; text-decoration: underline; text-underline-offset: 2px; }
 .pool-rate.conflict { fill: #ff8378; }
 
-@media (max-width: 600px) {
+@media (max-width: 700px) {
   .recipe-picker-body { grid-template-columns: 1fr; grid-template-rows: minmax(130px, .8fr) minmax(190px, 1.2fr); }
   .recipe-preview { min-height: 0; }
+}
+
+@media (max-width: 600px) {
   .selection-info { left: 12px; right: 12px; bottom: min(36dvh, 310px); max-width: none; }
   .gesture-help { max-height: min(28dvh, 230px); }
   .status { bottom: max(10px, env(safe-area-inset-bottom)); }
