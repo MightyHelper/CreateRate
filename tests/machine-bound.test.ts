@@ -93,8 +93,8 @@ const equipment = summarizeEquipment({
   plant: equipmentPlant, recipesById: new Map([[crushingId, crushing]]),
   machineLayoutRules, rateDisplayUnits: defaultRateDisplayUnits(),
 });
-assert.deepEqual(equipment.equipment.get("crushing_wheel"), { count: 6, estimated: false, unresolved: true });
-assert.equal(equipment.stress, 3072);
+assert.deepEqual(equipment.equipment.get("crushing_wheel"), { quantity: { value: 6, relation: "exact" }, unresolved: true });
+assert.deepEqual(equipment.stress, { value: 3072, relation: "exact" });
 assert.equal(equipment.missingStress, 1);
 
 const wheelPlant = { ...operatingPlant, components: [{ id: "mixer", kind: "process" as const, recipeId: wheels.id }], constraints: [{ ...operatingPlant.constraints[0], value: 0 }] };

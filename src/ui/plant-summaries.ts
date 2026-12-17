@@ -2,7 +2,9 @@ import { plantProcessMetrics, recipeOutputPorts, resourceKey } from "../core/ind
 import type { Plant, PlantComponent, RateDisplayUnits, Resource } from "../core/index.ts";
 import type { PlantRateAnalysis } from "../plant-analysis.ts";
 import type { MachineLayoutRules, Recipe } from "../recipes.ts";
-import { formatNumber, rateText } from "./rate-display.ts";
+import { rateText } from "./rate-display.ts";
+import { addQuantities, machineCountDisplay, quantityText, stressQuantity } from "./quantity-display.ts";
+import type { DisplayQuantity } from "./quantity-display.ts";
 
 type SummaryState = {
   plant: Plant;
@@ -11,6 +13,7 @@ type SummaryState = {
   machineLayoutRules: MachineLayoutRules;
   rateDisplayUnits: RateDisplayUnits;
 };
+type EquipmentCount = { quantity?: DisplayQuantity; unresolved: boolean };
 
 export function createPlantSummaries(root: Document, getState: () => SummaryState) {
   const views = Array.from(root.querySelectorAll<HTMLButtonElement>("[data-summary-toggle]"), (button) => ({
@@ -67,7 +70,8 @@ function planMarkup(state: SummaryState) {
     aliases.set(component.id, alias);
     const outputs = recipeOutputPorts(recipe).map(({ resource }) =>
       `${escapeHtml(resourceName(resource))}<small>${rateText(portRates.get(JSON.stringify([component.id, resourceKey(resource)])), resource, rateDisplayUnits)}</small>`);
-    const count = metrics.machineCount === undefined ? "?" : `${metrics.machineCountIsMinimum ? "≥ " : metrics.machineCountIsMaximum ? "≤ " : ""}${formatNumber(metrics.machineCount)}`;
+    const display = machineCountDisplay(plant, component.id, metrics.machineCount);
+    const count = display.quantity?.relation === "exact" ? quantityText(display.quantity) : display.text;
     return `<tr><th scope="row">${escapeHtml(label(component.recipeId))}<small>${alias}</small></th><td>${outputs.join("<br>") || "—"}</td><td class="numeric">${count}</td></tr>`;
   });
   const components = new Map(plant.components.map((component) => [component.id, component]));
@@ -84,21 +88,26 @@ function planMarkup(state: SummaryState) {
 }
 
 export function summarizeEquipment(state: SummaryState) {
-  const equipment = new Map<string, { count: number; estimated: boolean; unresolved: boolean }>();
-  let stress = 0, stressEstimated = false, missingStress = 0;
+  const equipment = new Map<string, EquipmentCount>();
+  let stress: DisplayQuantity = { value: 0, relation: "exact" };
+  let missingStress = 0;
   const rows = processRows(state);
   const { basinMethods, basinModel, heaterModels } = state.machineLayoutRules;
-  for (const { recipe, metrics } of rows) {
-    const estimate = metrics.machineCountIsMinimum || metrics.machineCountIsMaximum;
+  for (const { component, recipe, metrics } of rows) {
     if (!recipe || metrics.tracksStress) {
-      if (metrics.stress === undefined) missingStress++;
-      else { stress += metrics.stress; stressEstimated ||= estimate; }
+      const demand = stressQuantity(metrics);
+      if (!demand) missingStress++;
+      else stress = addQuantities(stress, demand);
     }
     if (!recipe) continue;
+    const { quantity } = machineCountDisplay(state.plant, component.id, metrics.machineCount);
     function add(id: string, units = 1) {
-      const entry = equipment.get(id) ?? { count: 0, estimated: false, unresolved: false };
-      if (metrics.machineCount === undefined) entry.unresolved = true;
-      else { entry.count += units * metrics.machineCount; entry.estimated ||= estimate; }
+      const entry: EquipmentCount = equipment.get(id) ?? { unresolved: false };
+      if (!quantity) entry.unresolved = true;
+      else {
+        const part = { ...quantity, value: units * quantity.value };
+        entry.quantity = entry.quantity ? addQuantities(entry.quantity, part) : part;
+      }
       equipment.set(id, entry);
     }
     if (recipe.sequence?.some((step) => step.machine)) {
@@ -109,22 +118,22 @@ export function summarizeEquipment(state: SummaryState) {
     if (heater) add(heater);
     if (basinModel && (heater || basinMethods.includes(recipe.method))) add(basinModel);
   }
-  return { equipment, stress, stressEstimated, missingStress, processes: rows.length, missingRecipes: rows.filter(({ recipe }) => !recipe).length };
+  return { equipment, stress, missingStress, processes: rows.length, missingRecipes: rows.filter(({ recipe }) => !recipe).length };
 }
 
 function bomMarkup(state: SummaryState) {
-  const { equipment, stress, stressEstimated, missingStress, processes, missingRecipes } = summarizeEquipment(state);
+  const { equipment, stress, missingStress, processes, missingRecipes } = summarizeEquipment(state);
   if (!processes) return "<p>Add a process to see its equipment and stress demand.</p>";
   const summary = [
     missingStress ? `${missingStress} ${missingStress === 1 ? "process has" : "processes have"} unresolved stress and ${missingStress === 1 ? "is" : "are"} not included.` : "",
-    stressEstimated ? "Includes inferred setup counts." : "",
+    stress.relation === "approximate" ? "Includes inferred setup counts." : "",
   ].filter(Boolean).join(" ");
-  const rows = [...equipment].sort(([a], [b]) => label(a).localeCompare(label(b))).map(([id, { count, estimated, unresolved }]) => {
-    const amount = unresolved && !count ? "?" : `${estimated ? "≈ " : ""}${formatNumber(count)}${unresolved ? " + ?" : ""}`;
+  const rows = [...equipment].sort(([a], [b]) => label(a).localeCompare(label(b))).map(([id, { quantity, unresolved }]) => {
+    const amount = quantity ? `${quantityText(quantity)}${unresolved ? " + ?" : ""}` : "?";
     return `<tr><th scope="row">${escapeHtml(label(id))}</th><td class="numeric">${amount}</td></tr>`;
   });
   return `<div class="stress-total"><h3>${missingStress ? "Modeled stress subtotal" : "Modeled stress demand"}</h3>
-    <strong>${stressEstimated ? "≈ " : ""}${formatNumber(stress)} SU</strong><p>${summary || "Based on the plant’s configured operating points."}</p></div>
+    <strong>${quantityText(stress)} SU</strong><p>${summary || "Based on the plant’s configured operating points."}</p></div>
     <h3 id="bom-equipment">Equipment</h3>
     <p>Recipe equipment only. Does not include belts, shafts, or fuel.</p>
     ${missingRecipes ? "<p>Equipment for missing recipes is not included.</p>" : ""}
