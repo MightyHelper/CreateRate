@@ -100,6 +100,10 @@ const fractionalStressPlant: Plant = { ...exactStressPlant, constraints: exactSt
 const fractionalStressResult = analyzePlantRates(fractionalStressPlant, { findRecipe: () => stressRecipe, requiredOperatingConditions: () => ["rpm"], stressImpactPerMachine: () => 0.1, calculateTiming: () => ({ batchesPerMinute: 1, runsPerCycle: 1 } as never) });
 assert.ok(fractionalStressResult.issues.some((issue) => issue.includes("fractional machine count")));
 
+const idleSource: Plant = { id: "idle-source", components: [{ id: "s", kind: "supply", resource }], connections: [], constraints: [] };
+const idleResult = analyzePlantRates(idleSource, { findRecipe: () => undefined, requiredOperatingConditions: () => [], stressImpactPerMachine: () => 0, calculateTiming: () => { throw new Error("not needed"); } });
+assert.deepEqual(idleResult.portRates[0].rate, { state: "derived", perMinute: 0 });
+
 const tinyGraph: Plant = { id: "tiny", components: [{ id: "s", kind: "supply", resource }, { id: "d", kind: "demand", resource }], connections: [{ id: "tiny-flow", from: port("s", "output"), to: port("d", "input") }], constraints: [{ id: "tiny-rate", kind: "bound", relation: "equals", value: 1e-9, target: { kind: "connection-rate", connectionId: "tiny-flow" } }] };
 const tinyResult = analyzePlantRates(tinyGraph, { findRecipe: () => undefined, requiredOperatingConditions: () => [], stressImpactPerMachine: () => 0, calculateTiming: () => { throw new Error("not needed"); } });
 assert.equal(tinyResult.status, "balanced");

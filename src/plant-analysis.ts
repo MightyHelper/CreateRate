@@ -408,8 +408,8 @@ function analyzePlantRatesPass(plant: Plant, dependencies: PlantAnalyzerDependen
       return false;
     }
     const domain = domains.get(variable);
-    const normalized = state === "derived" && (domain?.integer || domain?.powerOfTwo) ? nearInteger(value)
-      : value;
+    const normalized = value === 0 ? 0
+      : state === "derived" && (domain?.integer || domain?.powerOfTwo) ? nearInteger(value) : value;
     const current = known.get(variable);
     if (current && !nearlyEqual(current.value, normalized)) {
       addIssue(issues, `${variable} has conflicting values ${current.value} and ${normalized}`);
