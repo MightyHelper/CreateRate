@@ -124,6 +124,7 @@ main { position: absolute; inset: 0; }
 .edge-icon { opacity: 0; image-rendering: pixelated; pointer-events: none; }
 .edge-group:hover .edge-label, .edge-group:focus .edge-label, .edge-group.selected .edge-label,
 .edge-group:hover .edge-icon, .edge-group:focus .edge-icon, .edge-group.selected .edge-icon { opacity: 1; }
+.edge-group.selected .edge-label { pointer-events: auto; cursor: pointer; }
 .process-body { fill: #202922; stroke: #66746a; stroke-width: 1.5; }
 .process { cursor: grab; }
 .process:active { cursor: grabbing; }

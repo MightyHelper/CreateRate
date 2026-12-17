@@ -9,6 +9,8 @@ const state = { plant: { id: "plant", components: [{ id: "same", kind: "supply",
 renderCanvas(state);
 assert.match(world.innerHTML, /class="edge-group selected"/);
 assert.doesNotMatch(world.innerHTML, /class="resource selected"/);
+assert.match(world.innerHTML, /class="edge-label [^"]*" data-constraint-target="[^"]*connection-rate/);
+assert.match(world.innerHTML, /class="resource " tabindex="0" data-component="same"/);
 state.selectedIds.add("same");
 renderCanvas(state);
 assert.match(world.innerHTML, /class="resource selected"/);
@@ -61,3 +63,38 @@ state.plant = { id: "old-paint", components: [{ id: "source", kind: "supply", re
 state.pendingPort = undefined;
 renderCanvas(state);
 assert.match(world.innerHTML, /legacy-unresolved/);
+
+// The browser entry point must frame a restored plant on startup.
+const startupElements = new Map<string, ReturnType<typeof startupElement>>();
+function startupElement() {
+  return {
+    innerHTML: "", textContent: "", hidden: false,
+    attributes: new Map<string, string>(),
+    addEventListener() {},
+    setAttribute(name: string, value: string) { this.attributes.set(name, value); },
+    getBoundingClientRect: () => ({ width: 800, height: 600 }),
+  };
+}
+function startupNode(selector: string) {
+  if (selector === "dialog[open]") return null;
+  if (!startupElements.has(selector)) startupElements.set(selector, startupElement());
+  return startupElements.get(selector)!;
+}
+const storedPlant = { id: "saved", components: [{ id: "saved-source", kind: "supply", resource }], connections: [], constraints: [] };
+const storage = new Map([
+  ["createrate:plant", JSON.stringify(storedPlant)],
+  ["createrate:positions", JSON.stringify({ "saved-source": { x: 4000, y: 3000 } })],
+]);
+Object.assign(globalThis, {
+  document: { querySelector: startupNode, querySelectorAll: () => [], hidden: true, addEventListener() {} },
+  window: { addEventListener() {} },
+  MutationObserver: class { observe() {} },
+  matchMedia: () => ({ matches: false }),
+  localStorage: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value) },
+  fetch: async (url: string) => url === "build/browser-recipes.json" ? Response.json([]) : new Response(null, { status: 404 }),
+});
+await import("../src/ui/index.ts");
+await new Promise<void>((resolve) => setImmediate(resolve));
+const restoredWorld = startupNode("#world")!;
+assert.match(restoredWorld.innerHTML, /data-component="saved-source" transform="translate\(4000 3000\)"/);
+assert.equal(restoredWorld.attributes.get("transform"), "translate(-5652.5 -4272) scale(1.5)", "startup should center the saved source on the canvas");

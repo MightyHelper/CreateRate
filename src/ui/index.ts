@@ -43,8 +43,8 @@ import { canonicalizePortOrder, connectionLanes, orderedPorts, portPoint, proces
 import type { CanvasState } from "./canvas.ts";
 import { getRateDisplayUnits } from "./rate-display.ts";
 import { rateDisplayUnit } from "../core/rate-units.ts";
-import { cancelDrag, createGestureFramework, movedPositions, gestureContextPath as resolveGestureContext } from "./gestures.ts";
-import type { GestureContext, GestureModality, GestureState } from "./gestures.ts";
+import { cancelDrag, createGestureFramework, exceedsDragThreshold, HOLD_MS, isDoubleTap, isDraggingComponent, movedPositions, portGesture, gestureContextPath as resolveGestureContext } from "./gestures.ts";
+import type { GestureContext, GestureModality, GestureState, Tap } from "./gestures.ts";
 
 type Point = { x: number; y: number };
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
@@ -78,10 +78,9 @@ let selected = "";
 let selectedIds = new Set<string>();
 let pendingPort: { componentId: string; direction: "input" | "output"; resource: Resource } | undefined;
 let previewPoint: Point | undefined;
-let lastCanvasTap: { time: number; point: Point; shiftKey: boolean } | undefined;
-let lastBoundaryTap: { time: number; point: Point; componentId: string; ctrlKey: boolean } | undefined;
+let lastTap: Tap | undefined;
 const pointers = new Map<number, Point>();
-let gesture: { kind: "pan" | "move" | "duplicate" | "pending" | "pinch" | "box-select" | "port-action" | "port-reorder"; id?: string; ids?: string[]; origins?: Record<string, Point>; port?: PortRef; pointerType?: string; button?: number; start: Point; origin: Point; timer?: number; moved?: boolean; shiftKey?: boolean; pinchDistance?: number; pinchScale?: number; constraintTarget?: PlantQuantityRef; initialPlant?: Plant; initialPositions?: Record<string, Point>; initialPortOrder?: typeof portOrder; initialSelected?: string; initialSelectedIds?: string[] } | undefined;
+let gesture: { kind: "pan" | "move" | "duplicate" | "pending" | "pinch" | "box-select" | "link" | "reorder-or-link" | "port-reorder" | "flow"; id?: string; ids?: string[]; origins?: Record<string, Point>; port?: PortRef; pointerType?: string; button?: number; start: Point; origin: Point; timer?: number; moved?: boolean; background?: boolean; duplicated?: boolean; pinchDistance?: number; pinchScale?: number; constraintTarget?: PlantQuantityRef; initialPlant?: Plant; initialPositions?: Record<string, Point>; initialPortOrder?: typeof portOrder; initialSelected?: string; initialSelectedIds?: string[] } | undefined;
 
 let dispatchGesture!: (id: string, payload?: unknown) => void;
 const constraintUi = createConstraintUi({
@@ -126,13 +125,17 @@ const gestureFramework = createGestureFramework({
   "boundary.expand": ({ component }: { component: Extract<PlantComponent, { kind: "supply" | "demand" }> }) => expandBoundary(component, false),
   "boundary.expand-reverse": ({ component }: { component: Extract<PlantComponent, { kind: "supply" | "demand" }> }) => expandBoundary(component, true),
   "boundary.merge": ({ sourceId, targetId }: { sourceId: string; targetId: string }) => mergeBoundaries(sourceId, targetId),
-  "pool.connect": ({ port, touch }: { port: PortRef; touch: boolean }) => handlePort(port, touch),
-  "arrow.select": ({ id }: { id: string }) => { selected = id; selectedIds.clear(); render(); },
+  "arrow.select": ({ id, focus }: { id: string; focus?: boolean }) => {
+    if (selected !== id || selectedIds.size) { selected = id; selectedIds.clear(); render(); }
+    if (focus) world.querySelector<SVGGElement>(`[data-edge="${CSS.escape(id)}"]`)?.focus();
+  },
   "arrow.insert-pool": ({ id, at }: { id: string; at: Point }) => insertPoolInConnection(id, at),
   "arrow.split": ({ id, at }: { id: string; at: Point }) => splitConnection(id, at),
   "selection.secondary": toggleSelectedSecondary,
   "controls.menu": ({ open }: { open: boolean }) => setMenuOpen(open),
   "controls.dismiss-menu": () => setMenuOpen(false),
+  "controls.add-process": () => { setMenuOpen(false); openBackgroundPicker(false, toWorld(center())); },
+  "controls.add-item": () => { setMenuOpen(false); openBackgroundPicker(true, toWorld(center())); },
   "controls.fit-view": () => { setMenuOpen(false); fitView(); },
   "controls.reset": resetPlant,
   "controls.export-full": () => { setMenuOpen(false); copyPlantYaml("full"); },
@@ -175,18 +178,18 @@ loadBrowserRecipeCatalog().then((catalog) => {
   plant = canonicalizePlantResources(plant, itemTags, fluidTags);
   portOrder = canonicalizePortOrder(portOrder, itemTags, fluidTags);
   ensureOutputDestinations();
+  fitView();
   render();
 }).catch(() => setStatus("Could not load the generated recipe catalog; run make build"));
 
 menuToggle.addEventListener("click", () => gestureFramework.dispatch("controls.menu", { open: menuItems.hidden }));
-document.addEventListener("pointermove", (event) => {
+function updatePointerGestureHelp(event: PointerEvent) {
   helpPointer = { x: event.clientX, y: event.clientY };
   updateGestureHelp(document.elementFromPoint(event.clientX, event.clientY), event.pointerType === "touch" ? "touch" : "mouse");
-}, { passive: true });
-document.addEventListener("pointerdown", (event) => {
-  helpPointer = { x: event.clientX, y: event.clientY };
-  updateGestureHelp(document.elementFromPoint(event.clientX, event.clientY), event.pointerType === "touch" ? "touch" : "mouse");
-}, { passive: true });
+}
+for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel"] as const) {
+  document.addEventListener(type, updatePointerGestureHelp, { passive: true });
+}
 const tagPreview = $("#tag-preview");
 let tagPreviewIdentity = "";
 let tagPreviewHideTimer = 0;
@@ -234,16 +237,29 @@ window.addEventListener("blur", updateAnimationPlayback);
 window.addEventListener("focus", updateAnimationPlayback);
 updateAnimationPlayback();
 $("#fit-view").addEventListener("click", () => gestureFramework.dispatch("controls.fit-view"));
+$("#add-process").addEventListener("click", () => gestureFramework.dispatch("controls.add-process"));
+$("#add-item").addEventListener("click", () => gestureFramework.dispatch("controls.add-item"));
 $("#reset-plant").addEventListener("click", () => gestureFramework.dispatch("controls.reset"));
 $("#export-full").addEventListener("click", () => gestureFramework.dispatch("controls.export-full"));
 $("#export-graph").addEventListener("click", () => gestureFramework.dispatch("controls.export-graph"));
 $("#import-plant").addEventListener("click", () => gestureFramework.dispatch("controls.import"));
 $("#delete-selected").addEventListener("click", () => gestureFramework.dispatch("selection.delete"));
 $("#selection-controls").addEventListener("click", (event) => {
-  const button = (event.target as Element).closest<HTMLButtonElement>("[data-secondary-flow]");
-  const connection = button && plant.connections.find(({ id }) => id === button.dataset.secondaryFlow);
+  const action = (event.target as Element).closest<HTMLButtonElement>("[data-selection-action]")?.dataset.selectionAction;
+  if (!action) return;
+  if (action === "produce" || action === "use") {
+    const component = plant.components.find(({ id }) => id === selected);
+    if (component?.kind !== "supply" && component?.kind !== "demand") return;
+    gestureFramework.dispatch((action === "produce") === (component.kind === "supply") ? "boundary.expand" : "boundary.expand-reverse", { component });
+    return;
+  }
+  const connection = plant.connections.find(({ id }) => id === selected);
   if (!connection) return;
-  gestureFramework.dispatch("selection.secondary", connection);
+  if (action === "secondary") gestureFramework.dispatch("selection.secondary", connection);
+  else {
+    const path = world.querySelector<SVGPathElement>(`[data-edge="${CSS.escape(connection.id)}"] .edge`);
+    if (path) gestureFramework.dispatch(action === "insert-pool" ? "arrow.insert-pool" : "arrow.split", { id: connection.id, at: path.getPointAtLength(path.getTotalLength() / 2) });
+  }
 });
 
 $("#legacy-repair-open").addEventListener("click", () => { renderLegacyRepair(); $("#legacy-repair").showModal(); });
@@ -291,21 +307,35 @@ function renderLegacyRepair() {
   $("#legacy-repair-options").innerHTML = ports.map((entry, index) => renderEntry(entry, index, "connection", entry.connectionId)).join("") + constraints.map((entry, index) => renderEntry(entry, index, "constraint", entry.constraintId)).join("") || "<p>No unresolved fluid ports remain.</p>";
 }
 window.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && document.querySelector("dialog[open]")) {
-    event.preventDefault(); gestureFramework.dispatch("dialog.close"); return;
+  if (document.querySelector("dialog[open]")) {
+    if (event.key === "Escape") { event.preventDefault(); gestureFramework.dispatch("dialog.close"); }
+    return;
   }
-  if (event.key === "Escape" && !document.querySelector("dialog[open]")) {
+  if (event.key === "Escape") {
     if (!menuItems.hidden) { event.preventDefault(); gestureFramework.dispatch("controls.dismiss-menu"); return; }
+    if (gesture?.kind === "move" || gesture?.kind === "duplicate") {
+      event.preventDefault(); gestureFramework.dispatch("component.cancel-drag"); return;
+    }
     if (pendingPort) { event.preventDefault(); gestureFramework.dispatch("canvas.cancel-link"); return; }
   }
   const target = event.target as HTMLElement | null;
-  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "a" && !event.altKey && !isTextEntry(target) && !document.querySelector("dialog[open]")) {
+  if ((event.key === "Enter" || event.key === " ") && target?.matches("[data-edge], g[data-component]")) {
+    event.preventDefault();
+    if (target.dataset.edge !== undefined) gestureFramework.dispatch("arrow.select", { id: target.dataset.edge, focus: true });
+    else if (target.dataset.component !== undefined) {
+      selected = target.dataset.component; selectedIds = new Set([selected]); lastTap = undefined;
+      render();
+      world.querySelector<SVGGElement>(`g[data-component="${CSS.escape(selected)}"]`)?.focus();
+    }
+    return;
+  }
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "a" && !event.altKey && !isTextEntry(target)) {
     event.preventDefault();
     gestureFramework.dispatch("canvas.select-all");
     return;
   }
   if (event.key !== "Delete" && event.key !== "Backspace") return;
-  if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
+  if (isTextEntry(target)) return;
   if (selectedIds.size === 0 && selected && plant.connections.some(({ id }) => id === selected)) {
     event.preventDefault(); gestureFramework.dispatch("selection.delete"); return;
   }
@@ -321,6 +351,7 @@ $("#plant-canvas").addEventListener("contextmenu", (event) => {
   const edge = (event.target as Element).closest<SVGElement>("[data-edge]");
   if (!edge) return;
   event.preventDefault();
+  if ((event as PointerEvent).pointerType === "touch" || gesture?.kind === "flow" && gesture.pointerType !== "mouse") return;
   const at = toWorld(screenPoint(event));
   if (event.shiftKey || event.ctrlKey) gestureFramework.dispatch("arrow.split", { id: edge.dataset.edge!, at });
   else gestureFramework.dispatch("arrow.insert-pool", { id: edge.dataset.edge!, at });
@@ -330,7 +361,7 @@ $("#plant-canvas").addEventListener("wheel", (event) => {
 }, { passive: false });
 window.addEventListener("resize", render);
 
-function addRecipe(recipe: Recipe) {
+function addRecipe(recipe: Recipe, position: Point) {
   const pending = pendingPort;
   const result = pending
     ? addPlantRecipeAtPort(plant, recipe, pending, {
@@ -341,7 +372,6 @@ function addRecipe(recipe: Recipe) {
     : addPlantRecipe(plant, recipe, nextId);
   plant = result.plant;
   if (pending) { pendingPort = undefined; previewPoint = undefined; }
-  const position = { x: 80 - view.x / view.scale, y: 80 - view.y / view.scale };
   positions[result.processId] = position;
   placeRecipeBoundaries(result.createdComponents, result.processId, position);
   selected = result.processId; selectedIds.clear(); selectedIds.add(result.processId); save(); render(); setStatus(pending ? "Process added and connected" : "Process added");
@@ -415,7 +445,8 @@ function renderSelectionUi() {
     ? picked.kind === "process" ? `Process · ${picked.recipeId}` : `${picked.kind === "supply" ? "Infinite input" : picked.kind === "demand" ? "Infinite output" : "Storage pool"} · ${picked.resource.id}`
     : pickedConnection ? `Flow · ${pickedConnection.from.resource.id}` : "";
   $("#selection-controls").innerHTML = selectedIds.size > 1 ? "" : picked ? constraintUi.controlsFor(picked)
-    : pickedConnection ? `${constraintUi.controlFor({ kind: "connection-rate", connectionId: pickedConnection.id }, `Flow rate · ${pickedConnection.from.resource.id}`, rateDisplayUnit(pickedConnection.from.resource, getRateDisplayUnits()))}<button type="button" data-secondary-flow="${escapeHtml(pickedConnection.id)}">${pickedConnection.secondary ? "Mark primary" : "Mark secondary"}</button>`
+    + (picked.kind === "supply" || picked.kind === "demand" ? '<button type="button" data-selection-action="produce">Produce</button><button type="button" data-selection-action="use">Use</button>' : "")
+    : pickedConnection ? `${constraintUi.controlFor({ kind: "connection-rate", connectionId: pickedConnection.id }, `Flow rate · ${pickedConnection.from.resource.id}`, rateDisplayUnit(pickedConnection.from.resource, getRateDisplayUnits()))}<button type="button" data-selection-action="secondary">${pickedConnection.secondary ? "Mark primary" : "Mark secondary"}</button><button type="button" data-selection-action="insert-pool">Insert pool</button><button type="button" data-selection-action="split">Split flow</button>`
     : "";
   updateGestureHelp();
 }
@@ -605,8 +636,9 @@ function pointerDown(event: PointerEvent) {
     gestureFramework.dispatch("canvas.pan-middle", { event, point });
     return;
   }
-  if (event.shiftKey) {
-    gestureFramework.dispatch("component.box-select", { event, point });
+  const target = (event.target as Element).closest<SVGElement>("g[data-component], [data-edge]");
+  if (event.shiftKey && (event.pointerType === "mouse" || !target?.dataset.edge)) {
+    gestureFramework.dispatch("component.box-select", { event, point, background: !target });
     return;
   }
   const constraintTarget = (event.target as Element).closest<SVGElement>("[data-constraint-target]");
@@ -618,25 +650,47 @@ function pointerDown(event: PointerEvent) {
         const quantity = JSON.parse(constraintTarget.dataset.constraintTarget!) as PlantQuantityRef;
         gestureFramework.dispatch("constraint.move-node", { event, point, component, constraintTarget: quantity });
       } catch { return; }
+      return;
     }
-    return;
   }
   const portElement = (event.target as Element).closest<SVGElement>("[data-port]");
   const portComponent = portElement && plant.components.find(({ id }) => id === portElement.dataset.component);
-  if (portElement && event.pointerType !== "mouse" && (portComponent?.kind !== "pool" || pendingPort)) {
-    gestureFramework.dispatch(portComponent?.kind === "pool" ? "pool.connect" : "port.connect", { port: portFromElement(portElement), touch: true }); return;
+  if (portElement && portComponent) {
+    const action = portGesture(event.pointerType, event.ctrlKey, portComponent.kind === "process");
+    if (action === "hold-or-link") {
+      startComponentGesture(event, point, portComponent, false, portFromElement(portElement));
+      return;
+    }
+    if (action === "reorder-or-link") {
+      gestureFramework.dispatch("process.reorder-input-output", { event, point, port: portFromElement(portElement) });
+      return;
+    }
+    if (action === "link") {
+      gesture = { kind: "link", start: point, origin: point, port: portFromElement(portElement) };
+      return;
+    }
   }
-  if (portElement && event.ctrlKey) {
-    gestureFramework.dispatch("process.reorder-input-output", { event, point, port: portFromElement(portElement) });
-    return;
-  }
-  const target = (event.target as Element).closest<SVGElement>("[data-component], [data-edge]");
   if (target?.dataset.component) {
     const component = plant.components.find(({ id }) => id === target!.dataset.component)!;
     gestureFramework.dispatch(event.pointerType === "mouse" && event.altKey ? "component.duplicate" : "component.move", { event, point, component });
     return;
   }
-  if (target?.dataset.edge) { gestureFramework.dispatch("arrow.select", { id: target.dataset.edge }); return; }
+  if (target?.dataset.edge) {
+    const id = target.dataset.edge;
+    const flow: NonNullable<typeof gesture> = {
+      kind: "flow", id, start: point, origin: point, pointerType: event.pointerType,
+      constraintTarget: constraintTarget ? { kind: "connection-rate", connectionId: id } : undefined,
+    };
+    gesture = flow;
+    if (event.pointerType !== "mouse") event.preventDefault();
+    if (event.pointerType !== "mouse" && !constraintTarget) flow.timer = window.setTimeout(() => {
+      if (gesture !== flow) return;
+      lastTap = undefined;
+      gesture = undefined;
+      gestureFramework.dispatch(event.shiftKey ? "arrow.split" : "arrow.insert-pool", { id, at: toWorld(point) });
+    }, HOLD_MS);
+    return;
+  }
   gestureFramework.dispatch("background.pan", { event, point });
 }
 
@@ -662,13 +716,10 @@ function pointerMove(event: PointerEvent) {
     if (pendingPort) { previewPoint = toWorld(point); renderCanvasInteractionPreview(canvasState()); }
     return;
   }
-  if (gesture.kind === "port-action" && distance(point, gesture.start) > 7) {
-    gesture.kind = "port-reorder"; gesture.moved = true;
-    setStatus(`Reordering ${gesture.port?.direction}`);
-  }
+  classifyPointerMove(point);
   if (gesture.kind === "port-reorder") { previewPoint = toWorld(point); renderCanvasInteractionPreview(canvasState()); return; }
   if (gesture.kind === "box-select") {
-    if (distance(point, gesture.start) > 4) gesture.moved = true;
+    if (!gesture.moved) return;
     const box = $("#marquee");
     box.setAttribute("x", String(Math.min(gesture.start.x, point.x)));
     box.setAttribute("y", String(Math.min(gesture.start.y, point.y)));
@@ -686,14 +737,13 @@ function pointerMove(event: PointerEvent) {
     selected = selectedIds.values().next().value ?? "";
     scheduleDragRender(false); return;
   }
-  if (gesture.kind === "pending" && distance(point, gesture.start) > 9) { clearTimeout(gesture.timer); gesture.moved = true; return; }
   if (gesture.kind === "duplicate") {
     let topologyChanged = false;
-    if (!gesture.moved && distance(point, gesture.start) > 4) {
+    if (gesture.moved && !gesture.duplicated) {
       gesture.ids = duplicateSelection(gesture.ids ?? []);
       topologyChanged = true;
       gesture.origins = Object.fromEntries(gesture.ids.map((id) => [id, { ...(positions[id] ?? { x: 0, y: 0 }) }]));
-      gesture.moved = true;
+      gesture.duplicated = true;
       selectedIds = new Set(gesture.ids);
       selected = gesture.ids[0] ?? "";
       setStatus(`Duplicating ${gesture.ids.length} nodes`);
@@ -705,26 +755,57 @@ function pointerMove(event: PointerEvent) {
     }
     return;
   }
+  if (!gesture.moved) return;
   if (gesture.kind === "move" && gesture.id) {
-    if (distance(point, gesture.start) > 4) gesture.moved = true;
+    if (gesture.port && selected !== gesture.id) {
+      selected = gesture.id;
+      selectedIds = new Set(gesture.ids ?? [gesture.id]);
+    }
     const origins = { ...gesture.origins, [gesture.id]: gesture.origins?.[gesture.id] ?? gesture.origin };
     Object.assign(positions, movedPositions(origins, gesture.ids ?? [gesture.id], gesture.start, point, view.scale));
     scheduleNodeMoveRender(gesture.ids ?? [gesture.id]);
   } else if (gesture.kind === "pan") {
-    if (distance(point, gesture.start) > 6) gesture.moved = true;
     view.x = gesture.origin.x + point.x - gesture.start.x; view.y = gesture.origin.y + point.y - gesture.start.y; updateCanvasView(canvasState());
   }
 }
 
+function classifyPointerMove(point: Point) {
+  if (!gesture || gesture.moved || gesture.kind === "pinch") return;
+  const threshold = gesture.kind === "reorder-or-link" ? 7 : gesture.kind === "pending" ? 9 : gesture.kind === "pan" ? 6 : 4;
+  if (!exceedsDragThreshold(gesture.start, point, threshold)) return;
+  gesture.moved = true;
+  lastTap = undefined;
+  if (gesture.kind === "pending" || gesture.kind === "flow") clearTimeout(gesture.timer);
+  if (gesture.kind === "reorder-or-link") {
+    gesture.kind = "port-reorder";
+    setStatus(`Reordering ${gesture.port?.direction}`);
+  }
+}
+
 function pointerUp(event: PointerEvent) {
+  if (!pointers.has(event.pointerId)) return;
+  const point = screenPoint(event);
+  const previous = pointers.get(event.pointerId)!;
+  if (point.x !== previous.x || point.y !== previous.y) pointerMove(event);
   pointers.delete(event.pointerId); clearTimeout(gesture?.timer);
   if (isOutsideViewport(event) && (gesture?.kind === "move" || gesture?.kind === "duplicate")) {
     gestureFramework.dispatch("component.cancel-drag");
     return;
   }
-  if (gesture?.kind === "port-action") {
-    if (gesture.port) gestureFramework.dispatch(plant.components.find(({ id }) => id === gesture!.port!.componentId)?.kind === "pool" ? "pool.connect" : "port.connect", { port: gesture.port, touch: false });
+  if (gesture?.kind === "link" || gesture?.kind === "reorder-or-link" || gesture?.kind === "pending" && gesture.port) {
+    if (gesture.port && !gesture.moved) {
+      lastTap = undefined;
+      gestureFramework.dispatch("port.connect", { port: gesture.port, touch: gesture.kind === "pending" });
+    }
     gesture = undefined; save(); return;
+  }
+  if (gesture?.kind === "flow") {
+    if (!gesture.moved) {
+      lastTap = undefined;
+      if (gesture.constraintTarget) gestureFramework.dispatch("constraint.edit", gesture.constraintTarget);
+      else gestureFramework.dispatch("arrow.select", { id: gesture.id });
+    }
+    gesture = undefined; return;
   }
   if (gesture?.kind === "port-reorder") {
     if (gesture.port) reorderPort(gesture.port, toWorld(screenPoint(event)));
@@ -732,11 +813,14 @@ function pointerUp(event: PointerEvent) {
   }
   if (gesture?.kind === "box-select") {
     $("#marquee").hidden = true;
-    if (!gesture.moved) handleBackgroundTap(screenPoint(event), gesture.shiftKey ?? false);
-    else render();
+    if (!gesture.moved && gesture.background) handleBackgroundTap(point, true);
+    else if (gesture.moved) render();
     gesture = undefined; save(); return;
   }
-  if (gesture?.constraintTarget && !gesture.moved) {
+  if (gesture?.kind === "move" && gesture.port && !gesture.moved) {
+    lastTap = undefined;
+  } else if (gesture?.constraintTarget && !gesture.moved) {
+    lastTap = undefined;
     gestureFramework.dispatch("constraint.edit", gesture.constraintTarget);
   } else {
     if (gesture?.kind === "pending" && !gesture.moved) {
@@ -749,45 +833,53 @@ function pointerUp(event: PointerEvent) {
     }
   }
   if (gesture?.kind === "pan" && !gesture.moved && gesture.button !== 1) {
-    handleBackgroundTap(screenPoint(event), false);
+    handleBackgroundTap(point, false);
   }
   if (gesture?.kind === "move" && gesture.moved && gesture.id) {
     const element = document.elementFromPoint(event.clientX, event.clientY)?.closest<SVGElement>("[data-component]");
     const targetId = element?.dataset.component;
     if (targetId && targetId !== gesture.id) gestureFramework.dispatch("boundary.merge", { sourceId: gesture.id, targetId });
   }
-  if (gesture?.kind === "duplicate" && gesture.moved) setStatus(`Duplicated ${gesture.ids?.length ?? 0} nodes`);
+  if (gesture?.kind === "duplicate" && gesture.duplicated) setStatus(`Duplicated ${gesture.ids?.length ?? 0} nodes`);
   const movedComponent = (gesture?.kind === "move" || gesture?.kind === "duplicate") && gesture.moved;
   gesture = undefined; save();
   if (movedComponent) renderSelectionUi();
 }
 function handleBackgroundTap(point: Point, shiftKey: boolean) {
-  const now = performance.now();
-  lastBoundaryTap = undefined;
   gestureFramework.dispatch("background.deselect");
-  if (lastCanvasTap && lastCanvasTap.shiftKey === shiftKey && now - lastCanvasTap.time < 360 && distance(point, lastCanvasTap.point) < 24) {
-    lastCanvasTap = undefined;
+  if (registerTap("background", point, shiftKey)) {
     const location = toWorld(point);
     window.setTimeout(() => gestureFramework.dispatch(shiftKey ? "background.add-item" : "background.add-process", { location }), 0);
-  } else lastCanvasTap = { time: now, point, shiftKey };
+  }
+}
+
+function registerTap(target: string, point: Point, modified: boolean) {
+  const current = { target, point, modified, time: performance.now() };
+  const double = isDoubleTap(lastTap, current);
+  lastTap = double ? undefined : current;
+  return double;
 }
 
 function openBackgroundPicker(itemPicker: boolean, location: Point) {
-  if (itemPicker) {
-    const options = pendingPort
-      ? knownItems.filter((item) => canAttachPlantResource(plant, item, pendingPort!, (id) => recipesById.get(id)))
-      : knownItems;
-    const kinds = pendingPort
-      ? pendingPort.direction === "output" ? ["demand", "pool"] as const : ["supply", "pool"] as const
-      : undefined;
-    pickers.openItemPicker(location, options, kinds);
-    return;
-  }
-  if (!pendingPort) {
-    pickers.openRecipePicker("Add a process", recipes, addRecipe);
-    return;
-  }
   const pending = pendingPort;
+  const cancelLink = pending ? () => {
+    if (pendingPort === pending) gestureFramework.dispatch("canvas.cancel-link");
+  } : undefined;
+  if (itemPicker) {
+    const options = pending
+      ? knownItems.filter((item) => canAttachPlantResource(plant, item, pending, (id) => recipesById.get(id)))
+      : knownItems;
+    const kinds = pending
+      ? pending.direction === "output" ? ["demand", "pool"] as const : ["supply", "pool"] as const
+      : undefined;
+    pickers.openItemPicker(location, options, kinds, cancelLink);
+    return;
+  }
+  const addAtLocation = (recipe: Recipe) => addRecipe(recipe, location);
+  if (!pending) {
+    pickers.openRecipePicker("Add a process", recipes, addAtLocation);
+    return;
+  }
   const action = pending.direction === "output" ? "use" : "produce";
   const boundary = pending.direction === "output"
     ? { id: "pending-link", kind: "demand" as const, resource: pending.resource }
@@ -795,7 +887,7 @@ function openBackgroundPicker(itemPicker: boolean, location: Point) {
   const matchResource = (a: Resource, b: Resource) => resourcesMatch(a, b, itemTags, fluidTags);
   const options = recipesForPlantBoundary(recipes, boundary, matchResource, action,
     (resource) => canAttachPlantResource(plant, resource, pending, (id) => recipesById.get(id)));
-  pickers.openRecipePicker(`Connect ${short(pending.resource.id)} · choose a process`, options, addRecipe);
+  pickers.openRecipePicker(`Connect ${short(pending.resource.id)} · choose a process`, options, addAtLocation, cancelLink);
 }
 
 function startCanvasPan({ event, point }: { event: PointerEvent; point: Point }) {
@@ -807,19 +899,20 @@ function startCanvasPan({ event, point }: { event: PointerEvent; point: Point })
 function startCanvasPinch(event: PointerEvent, [a, b]: [Point, Point]) {
   svg.setPointerCapture(event.pointerId);
   clearTimeout(gesture?.timer);
+  lastTap = undefined;
   gesture = { kind: "pinch", start: midpoint(a, b), origin: { ...view }, pinchDistance: distance(a, b), pinchScale: view.scale };
 }
 
-function startBoxSelect({ event, point }: { event: PointerEvent; point: Point }) {
+function startBoxSelect({ event, point, background = true }: { event: PointerEvent; point: Point; background?: boolean }) {
   svg.setPointerCapture(event.pointerId);
-  gesture = { kind: "box-select", start: point, origin: point, shiftKey: true };
+  gesture = { kind: "box-select", start: point, origin: point, background };
   const box = $("#marquee"); box.hidden = false; box.setAttribute("x", String(point.x)); box.setAttribute("y", String(point.y)); box.setAttribute("width", "0"); box.setAttribute("height", "0");
   event.preventDefault();
 }
 
 function startPortAction({ event, point, port }: { event: PointerEvent; point: Point; port: PortRef }) {
   svg.setPointerCapture(event.pointerId);
-  gesture = { kind: "port-action", port, start: point, origin: point };
+  gesture = { kind: "reorder-or-link", port, start: point, origin: point };
   event.preventDefault();
 }
 
@@ -832,22 +925,27 @@ function startComponentDuplicate({ event, point, component }: { event: PointerEv
   startComponentGesture(event, point, component, true);
 }
 
-function startComponentGesture(event: PointerEvent, point: Point, component: PlantComponent, duplicate: boolean) {
+function startComponentGesture(event: PointerEvent, point: Point, component: PlantComponent, duplicate: boolean, port?: PortRef) {
   const worldPoint = toWorld(point);
   const initialSelected = selected, initialSelectedIds = [...selectedIds];
   svg.setPointerCapture(event.pointerId);
-  if (!selectedIds.has(component.id)) { selectedIds.clear(); selectedIds.add(component.id); }
-  selected = component.id;
-  const ids = [...selectedIds];
+  const ids = selectedIds.has(component.id) ? [...selectedIds] : [component.id];
+  if (!port) {
+    selectedIds = new Set(ids);
+    selected = component.id;
+  }
   const origins = Object.fromEntries(ids.map((id) => [id, positions[id] ?? (id === component.id ? worldPoint : { x: 0, y: 0 })]));
   if (event.pointerType === "mouse") {
     gesture = { kind: duplicate ? "duplicate" : "move", id: component.id, ids, origins, pointerType: event.pointerType, start: point, origin: origins[component.id], ...(duplicate ? { initialPlant: plant, initialPositions: { ...positions }, initialPortOrder: { ...portOrder }, initialSelected, initialSelectedIds } : {}) };
   } else {
-    gesture = { kind: "pending", id: component.id, ids, origins, pointerType: event.pointerType, start: point, origin: origins[component.id], timer: window.setTimeout(() => {
-      if (gesture?.kind === "pending" && gesture.id === component.id) { gesture.kind = "move"; setStatus(`Moving ${component.kind === "process" ? "process" : component.kind === "pool" ? "pool" : "resource"}`); }
-    }, 420) };
+    gesture = { kind: "pending", id: component.id, ids, origins, port, pointerType: event.pointerType, start: point, origin: origins[component.id], timer: window.setTimeout(() => {
+      if (gesture?.kind === "pending" && gesture.id === component.id) {
+        gesture.kind = "move";
+        setStatus(`Moving ${component.kind === "process" ? "process" : component.kind === "pool" ? "pool" : "resource"}`);
+      }
+    }, HOLD_MS) };
   }
-  renderSelectionUi();
+  if (!port) renderSelectionUi();
   event.preventDefault();
 }
 
@@ -862,23 +960,18 @@ function selectTappedComponent(component: PlantComponent, point: Point, ctrlKey:
   selectedIds.clear(); selectedIds.add(component.id);
   render();
   if (component.kind === "process") {
-    lastBoundaryTap = undefined;
+    lastTap = undefined;
     setStatus("Process selected");
     return;
   }
   if (component.kind === "pool") {
-    lastBoundaryTap = undefined;
+    lastTap = undefined;
     setStatus(`Storage pool · ${component.resource.id}`);
     return;
   }
-  const now = performance.now();
-  const requiresControl = pointerType === "mouse";
-  const modifierMatches = lastBoundaryTap?.ctrlKey === ctrlKey;
-  if (lastBoundaryTap?.componentId === component.id && modifierMatches && now - lastBoundaryTap.time < 420 && distance(point, lastBoundaryTap.point) < 24) {
-    lastBoundaryTap = undefined;
+  if (registerTap(`boundary:${component.id}`, point, ctrlKey)) {
     window.setTimeout(() => gestureFramework.dispatch(ctrlKey ? "boundary.expand-reverse" : "boundary.expand", { component }), 0);
   } else {
-    lastBoundaryTap = { time: now, point, componentId: component.id, ctrlKey };
     const normalAction = component.kind === "supply" ? "produce" : "use";
     const controlAction = component.kind === "supply" ? "use" : "produce";
     const doubleGesture = pointerType === "mouse" ? "Double-click" : "Double-tap";
@@ -889,6 +982,7 @@ function selectTappedComponent(component: PlantComponent, point: Point, ctrlKey:
 }
 function pointerCancel(event: PointerEvent) {
   pointers.delete(event.pointerId); clearTimeout(gesture?.timer);
+  lastTap = undefined;
   if (gesture?.kind === "move" || gesture?.kind === "duplicate") cancelNodeDrag();
   $("#marquee").hidden = true; gesture = undefined; previewPoint = undefined; renderCanvasInteractionPreview(canvasState());
 }
@@ -899,7 +993,7 @@ function cancelNodeDrag() {
     ({ plant, positions, portOrder, selected } = restored);
     selectedIds = new Set(restored.selectedIds);
   }
-  gesture = undefined; previewPoint = undefined; save(); render(); setStatus("Drag cancelled");
+  gesture = undefined; previewPoint = undefined; lastTap = undefined; save(); render(); setStatus("Drag cancelled");
 }
 
 function isOutsideViewport(event: PointerEvent): boolean {
@@ -999,6 +1093,7 @@ function setMenuOpen(open: boolean) {
 }
 
 function resetPlant() {
+  if (!confirm("Reset the plant? This clears the canvas and the plant saved in this browser.")) return;
   setMenuOpen(false);
   plant = createPlant("main"); positions = {}; portOrder = {}; selected = ""; selectedIds.clear(); pendingPort = undefined;
   save(); render(); setStatus("Plant reset");
@@ -1039,7 +1134,7 @@ function updateGestureHelp(target?: Element | null, modality?: GestureModality) 
     hoveredResource: hoveredResource ? short(hoveredResource) : undefined,
     hoveredDirection: hoveredPort?.dataset.port as "input" | "output" | undefined,
     menuOpen: !menuItems.hidden,
-    draggingComponent: gesture?.kind === "move" || gesture?.kind === "duplicate",
+    draggingComponent: isDraggingComponent(gesture),
   };
   const groups = gestureFramework.groups(helpPath, state);
   const markup = `<h2>Actions here</h2>${groups.map(({ label, actions }) => `<section><h3>${label}</h3><ul>${actions.map(({ description }) => {
@@ -1081,7 +1176,7 @@ async function importPlantFromClipboard() {
     selected = ""; selectedIds.clear(); pendingPort = undefined; previewPoint = undefined; gesture = undefined;
     ensureOutputDestinations();
     for (const component of plant.components) positions[component.id] ??= defaults[component.id] ?? { x: 80, y: 80 };
-    save(); fitView();
+    save(); render(); fitView();
     setStatus(`${transfer.mode === "full" ? "Full plant" : "Graph-only plant"} imported from clipboard`);
   } catch (error) {
     setStatus(error instanceof Error ? `Import failed: ${error.message}` : "Import failed: clipboard access unavailable");
