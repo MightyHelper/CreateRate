@@ -169,7 +169,7 @@ function constraintTitle(target: PlantQuantityRef): string {
   if (target.kind === "stack-size") return "Set stack-size constraint";
   if (target.kind === "stress") return "Set stress-usage constraint";
   if (target.kind === "connection-rate") return "Set flow-rate constraint";
-  return `Set ${target.port.direction} rate constraint`;
+  return `Set ${target.port.direction} rate constraint · ${resourceLabel(target.port.resource)}`;
 }
 
 function setNumberInput(selector: string, value: number | undefined, resource?: Resource, units = getRateDisplayUnits()) { $(selector).value = value === undefined ? "" : String(resource ? perMinuteToDisplayRate(value, resource, units) : value); }
@@ -181,7 +181,10 @@ function readNumberInput(selector: string, resource?: Resource, units = getRateD
   return resource ? displayToPerMinuteRate(value, resource, units) : value;
 }
 function formatValue(value: number): string { return new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(value); }
-function short(id: string): string { return id.split(":").at(-1)!.replaceAll("_", " "); }
+function resourceLabel(resource: Resource): string {
+  const name = resource.id.split(":").at(-1)!.replaceAll("_", " ");
+  return resource.nbt ? `${name} ${JSON.stringify(resource.nbt)}` : name;
+}
 
 function controlLabel(component: PlantComponent, target: PlantQuantityRef): string {
   if (target.kind === "rpm") return "RPM";
@@ -191,6 +194,6 @@ function controlLabel(component: PlantComponent, target: PlantQuantityRef): stri
   if (target.kind !== "port-rate") return "Flow rate";
   if (component.kind === "pool") return `Pool ${target.port.direction}`;
   if (component.kind !== "process") return `${component.kind === "supply" ? "Supply" : "Demand"} rate`;
-  return `${target.port.direction === "input" ? "Input" : "Output"} ${short(target.port.resource.id)}`;
+  return `${target.port.direction === "input" ? "Input" : "Output"} ${resourceLabel(target.port.resource)}`;
 }
 function esc(value: string): string { return value.replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!); }
