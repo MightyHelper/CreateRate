@@ -37,3 +37,11 @@ test("accepts explicit zero rates and both option syntaxes", () => {
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /Available inputs support: 0\.00/);
 });
+
+test("lists fractional and whole recipe chances without rounding or padding", () => {
+  const result = run(["recipes", "minecraft:coal"]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(result.stdout.includes("1 create:experience_nugget (75% chance)"));
+  const coalOre = result.stdout.split("\n").find((line) => line.startsWith("  1 minecraft:coal_ore ->") && line.includes("minecraft:cobblestone"));
+  assert.match(coalOre ?? "", /1 minecraft:cobblestone \(12\.5% chance\)$/);
+});

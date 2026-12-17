@@ -224,6 +224,7 @@ function showRecipes(item: string): void {
   const recipes = recipesProducing(item);
   if (recipes.length === 0) throw new Error(`No known recipes produce ${item}`);
 
+  const formatChance = new Intl.NumberFormat("en-US", { style: "percent", maximumFractionDigits: 2 });
   console.log(version());
   for (const recipe of recipes) {
     const machine = recipe.machine ? `, ${recipe.machine}` : "";
@@ -232,7 +233,7 @@ function showRecipes(item: string): void {
     const conditional = recipe.conditional ? ", condition unknown" : "";
     console.log(`\n${recipe.id}${source} (${recipe.method}${machine}${config}${heatLabel(recipe, true)}${conditional})`);
     const outputs = recipe.outputs.map((output) => {
-      const chance = output.chance === undefined ? "" : ` (${(output.chance * 100).toFixed(0)}% chance)`;
+      const chance = output.chance === undefined ? "" : ` (${formatChance.format(output.chance)} chance)`;
       return `${output.amount} ${formatResource(output.resource)}${chance}`;
     });
     console.log(`  ${recipe.inputs.map((input) => `${input.amount} ${formatResource(input)}`).join(" + ")} -> ${outputs.join(" + ")}`);
