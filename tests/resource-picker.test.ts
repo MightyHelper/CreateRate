@@ -8,13 +8,13 @@ assert.deepEqual(new Set(resources.map(({ type, id }) => `${type}:${id}`)), new 
 
 const elements = new Map<string, any>();
 const element = (selector: string) => {
-  if (!elements.has(selector)) elements.set(selector, { handlers: {} as Record<string, (event: any) => void>, addEventListener(name: string, handler: (event: any) => void) { this.handlers[name] = handler; }, showModal() {}, close() {}, focus() {}, innerHTML: "", value: "" });
+  if (!elements.has(selector)) elements.set(selector, { handlers: {} as Record<string, (event: any) => void>, addEventListener(name: string, handler: (event: any) => void) { this.handlers[name] = handler; }, querySelectorAll() { return []; }, showModal() {}, close() {}, focus() {}, innerHTML: "", textContent: "", value: "" });
   return elements.get(selector);
 };
 (globalThis as any).document = { querySelector: element };
 const { createPickers } = await import("../src/ui/pickers.ts");
 let picked: { type: string; id: string } | undefined;
-const pickers = createPickers({ getRecipes: () => [], getItems: () => resources, renderResourceIcon: () => undefined, renderRecipePreview: () => "", addItem: (_kind, item) => { picked = item; }, setStatus: () => {} });
+const pickers = createPickers({ getRecipes: () => [], getItems: () => resources, renderResourceIcon: () => undefined, renderRecipePreview: (current) => `<svg aria-label="${current.id} preview"></svg>`, addItem: (_kind, item) => { picked = item; }, setStatus: () => {} });
 pickers.openItemPicker({ x: 0, y: 0 }, resources);
 assert.match(element("#item-options").innerHTML, /data-item-type="fluid" data-item-id="shared"/);
 element("#item-options").handlers.click({ target: { closest: () => ({ dataset: { itemKind: "supply", itemType: "fluid", itemId: "shared" } }) } });
@@ -35,3 +35,28 @@ assert.match(element("#item-options").innerHTML, /green/);
 const { resourceKey } = await import("../src/plant.ts");
 element("#item-options").handlers.click({ target: { closest: () => ({ dataset: { itemKind: "supply", itemType: "fluid", itemId: "railways:paint", itemKey: resourceKey(paintVariants[1]) } }) } });
 assert.deepEqual(picked, paintVariants[1]);
+
+const andesiteRecipe = { id: "create:mixing/andesite_alloy", method: "mixing", machine: "mechanical_mixer", inputs: [{ type: "item", id: "minecraft:andesite", amount: 1 }], output: { type: "item", id: "create:andesite_alloy" }, outputAmount: 1, outputs: [{ resource: { type: "item", id: "create:andesite_alloy" }, amount: 1 }] } as Recipe;
+const ironRecipe = { id: "minecraft:iron_ingot", method: "smelting", machine: "furnace", inputs: [{ type: "item", id: "minecraft:raw_iron", amount: 1 }], output: { type: "item", id: "minecraft:iron_ingot" }, outputAmount: 1, outputs: [{ resource: { type: "item", id: "minecraft:iron_ingot" }, amount: 1 }] } as Recipe;
+const emptyPreview = "<p>Hover or focus a recipe to preview it.</p>";
+pickers.openRecipePicker("Add a process", [andesiteRecipe, ironRecipe], () => {});
+assert.equal(element("#recipe-preview").innerHTML, emptyPreview);
+
+element("#recipe-options").handlers.pointerover({ target: { closest: () => ({ dataset: { recipe: andesiteRecipe.id } }) } });
+assert.match(element("#recipe-preview").innerHTML, /andesite_alloy preview/);
+
+element("#recipe-search").value = "andesite";
+element("#recipe-search").handlers.input({});
+assert.match(element("#recipe-preview").innerHTML, /andesite_alloy preview/);
+
+element("#recipe-search").value = "iron";
+element("#recipe-search").handlers.input({});
+assert.equal(element("#recipe-preview").innerHTML, emptyPreview);
+
+element("#recipe-options").handlers.focusin({ target: { closest: () => ({ dataset: { recipe: ironRecipe.id } }) } });
+assert.match(element("#recipe-preview").innerHTML, /iron_ingot preview/);
+
+element("#recipe-search").value = "zzzzzz";
+element("#recipe-search").handlers.input({});
+assert.equal(element("#recipe-options").innerHTML, "<p>No matching recipes</p>");
+assert.equal(element("#recipe-preview").innerHTML, emptyPreview);

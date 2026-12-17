@@ -20,6 +20,7 @@ export function createPickers(dependencies: Dependencies) {
   let recipeAction: ((recipe: Recipe) => void) | undefined;
   let recipeOptions: Recipe[] = [];
   let recipeLimit = 100;
+  let previewedRecipeId: string | undefined;
   let itemPosition = { x: 0, y: 0 };
   let itemOptions: Resource[] = [];
   let itemKinds: readonly ("supply" | "demand" | "pool")[] = ["supply", "demand", "pool"];
@@ -46,7 +47,7 @@ export function createPickers(dependencies: Dependencies) {
     recipeOptions = options;
     recipeLimit = 100;
     $("#recipe-search").value = "";
-    $("#recipe-preview").innerHTML = "<p>Hover or focus a recipe to preview it.</p>";
+    clearRecipePreview();
     renderRecipes();
     $("#recipe-picker").showModal();
     $("#recipe-search").focus();
@@ -95,6 +96,7 @@ export function createPickers(dependencies: Dependencies) {
       return terms.every((term) => text.includes(term));
     });
     const list = matching.slice(0, recipeLimit);
+    if (previewedRecipeId && !list.some(({ id }) => id === previewedRecipeId)) clearRecipePreview();
     $("#recipe-options").innerHTML = list.map((recipe) => {
       const outputs = recipeOutputPorts(recipe);
       const inputIcons = recipe.inputs.map((resource) => dependencies.renderResourceIcon(resource));
@@ -128,11 +130,19 @@ export function createPickers(dependencies: Dependencies) {
     }
   }
 
+  function clearRecipePreview() {
+    previewedRecipeId = undefined;
+    $("#recipe-preview").innerHTML = "<p>Hover or focus a recipe to preview it.</p>";
+  }
+
   function previewRecipeFromEvent(event: Event) {
     const button = (event.target as Element).closest<HTMLButtonElement>("[data-recipe]");
     if (!button) return;
     const recipe = recipeOptions.find(({ id }) => id === button.dataset.recipe);
-    if (recipe) $("#recipe-preview").innerHTML = dependencies.renderRecipePreview(recipe);
+    if (recipe) {
+      previewedRecipeId = recipe.id;
+      $("#recipe-preview").innerHTML = dependencies.renderRecipePreview(recipe);
+    }
   }
 }
 
