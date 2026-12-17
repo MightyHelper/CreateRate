@@ -1,4 +1,5 @@
 import { strict as assert } from "node:assert";
+import { readFileSync } from "node:fs";
 import { collectRecipeItems } from "../src/recipe-queries.ts";
 import type { Recipe } from "../src/recipes.ts";
 
@@ -82,3 +83,8 @@ element("#recipe-search").value = "zzzzzz";
 element("#recipe-search").handlers.input({});
 assert.equal(element("#recipe-options").innerHTML, "<p>No matching recipes</p>");
 assert.equal(element("#recipe-preview").innerHTML, emptyPreview);
+
+const pickerStyles = readFileSync(new URL("../src/ui.css", import.meta.url), "utf8");
+const stackedRecipePicker = /@media\s*\(max-width:\s*(\d+)px\)\s*\{\s*\.recipe-picker-body\s*\{\s*grid-template-columns:\s*1fr\s*;/;
+const stackedMaxWidth = Number(stackedRecipePicker.exec(pickerStyles)?.[1]);
+assert.ok(stackedMaxWidth >= 620, "The recipe picker must stack its list and preview at 620px");
