@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import { ingredientAccepts } from "../src/recipe-queries.ts";
-import { cancelDrag, exceedsDragThreshold, gestureContextPath, isDoubleTap, movedPositions, portGesture } from "../src/ui/gestures.ts";
+import { cancelDrag, exceedsDragThreshold, gestureContextPath, isDoubleTap, isDraggingComponent, movedPositions, portGesture } from "../src/ui/gestures.ts";
 
 const input = { type: "item" as const, id: "#forge:ingots", alternatives: ["minecraft:iron_ingot"] };
 assert.equal(ingredientAccepts(input, { type: "item", id: "minecraft:iron_ingot" }), true);
@@ -20,6 +20,13 @@ for (const process of [false, true]) {
 }
 assert.equal(exceedsDragThreshold({ x: 0, y: 0 }, { x: 4, y: 0 }), false);
 assert.equal(exceedsDragThreshold({ x: 0, y: 0 }, { x: 4, y: 1 }), true);
+for (const kind of ["move", "duplicate"]) {
+  assert.equal(isDraggingComponent({ kind }), false);
+  assert.equal(isDraggingComponent({ kind, moved: false }), false);
+  assert.equal(isDraggingComponent({ kind, moved: true }), true);
+}
+assert.equal(isDraggingComponent({ kind: "pan", moved: true }), false);
+assert.equal(isDraggingComponent(), false);
 for (const target of ["background", "boundary:source"]) {
   const tap = { target, time: 10, point: { x: 0, y: 0 }, modified: false };
   assert.equal(isDoubleTap(tap, { ...tap, time: 429 }), true);

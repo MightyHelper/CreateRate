@@ -34,6 +34,10 @@ export function exceedsDragThreshold(start: Point, point: Point, threshold = 4):
   return Math.hypot(point.x - start.x, point.y - start.y) > threshold;
 }
 
+export function isDraggingComponent(gesture?: { kind: string; moved?: boolean }): boolean {
+  return gesture?.moved === true && (gesture.kind === "move" || gesture.kind === "duplicate");
+}
+
 export function portGesture(pointerType: string, ctrlKey: boolean, process: boolean) {
   if (pointerType !== "mouse") return "hold-or-link";
   if (ctrlKey) return process ? "reorder-or-link" : "link";

@@ -43,7 +43,7 @@ import { canonicalizePortOrder, connectionLanes, orderedPorts, portPoint, proces
 import type { CanvasState } from "./canvas.ts";
 import { getRateDisplayUnits } from "./rate-display.ts";
 import { rateDisplayUnit } from "../core/rate-units.ts";
-import { cancelDrag, createGestureFramework, exceedsDragThreshold, HOLD_MS, isDoubleTap, movedPositions, portGesture, gestureContextPath as resolveGestureContext } from "./gestures.ts";
+import { cancelDrag, createGestureFramework, exceedsDragThreshold, HOLD_MS, isDoubleTap, isDraggingComponent, movedPositions, portGesture, gestureContextPath as resolveGestureContext } from "./gestures.ts";
 import type { GestureContext, GestureModality, GestureState, Tap } from "./gestures.ts";
 
 type Point = { x: number; y: number };
@@ -182,14 +182,13 @@ loadBrowserRecipeCatalog().then((catalog) => {
 }).catch(() => setStatus("Could not load the generated recipe catalog; run make build"));
 
 menuToggle.addEventListener("click", () => gestureFramework.dispatch("controls.menu", { open: menuItems.hidden }));
-document.addEventListener("pointermove", (event) => {
+function updatePointerGestureHelp(event: PointerEvent) {
   helpPointer = { x: event.clientX, y: event.clientY };
   updateGestureHelp(document.elementFromPoint(event.clientX, event.clientY), event.pointerType === "touch" ? "touch" : "mouse");
-}, { passive: true });
-document.addEventListener("pointerdown", (event) => {
-  helpPointer = { x: event.clientX, y: event.clientY };
-  updateGestureHelp(document.elementFromPoint(event.clientX, event.clientY), event.pointerType === "touch" ? "touch" : "mouse");
-}, { passive: true });
+}
+for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel"] as const) {
+  document.addEventListener(type, updatePointerGestureHelp, { passive: true });
+}
 const tagPreview = $("#tag-preview");
 let tagPreviewIdentity = "";
 let tagPreviewHideTimer = 0;
@@ -1133,7 +1132,7 @@ function updateGestureHelp(target?: Element | null, modality?: GestureModality) 
     hoveredResource: hoveredResource ? short(hoveredResource) : undefined,
     hoveredDirection: hoveredPort?.dataset.port as "input" | "output" | undefined,
     menuOpen: !menuItems.hidden,
-    draggingComponent: gesture?.kind === "move" || gesture?.kind === "duplicate",
+    draggingComponent: isDraggingComponent(gesture),
   };
   const groups = gestureFramework.groups(helpPath, state);
   const markup = `<h2>Actions here</h2>${groups.map(({ label, actions }) => `<section><h3>${label}</h3><ul>${actions.map(({ description }) => {
