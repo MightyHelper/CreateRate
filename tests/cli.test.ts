@@ -1,0 +1,39 @@
+import { strict as assert } from "node:assert";
+import { spawnSync } from "node:child_process";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+const cli = fileURLToPath(new URL("./cli-under-test.mjs", import.meta.url));
+const recipe = "create:mixing/andesite_alloy";
+const time = ["time", recipe, "--rpm", "64"];
+const capacity = ["capacity", recipe, "--rpm=64", "--input", "minecraft:andesite=0", "--input=minecraft:iron_nugget=20", "--target", "10"];
+
+function run(args: string[]) {
+  const result = spawnSync(process.execPath, [cli, ...args], { encoding: "utf8" });
+  if (result.error) throw result.error;
+  return result;
+}
+
+for (const [flag, args] of [["--stack-size", time], ["--rpm", time], ["--target", capacity], ["--input", capacity]] as const) {
+  test(`rejects missing or blank values for ${flag}`, () => {
+    for (const suffix of [[flag], [`${flag}=`], [flag, ""], [`${flag}=  `], [flag, "--rpm=64"]]) {
+      const result = run([...args, ...suffix]);
+      assert.equal(result.status, 1, `${JSON.stringify(suffix)}: ${result.stderr || result.stdout}`);
+      assert.equal(result.stderr.trim(), `Missing value for ${flag}`);
+    }
+  });
+}
+
+test("rejects a blank rate in an --input value", () => {
+  for (const input of [["--input", "id="], ["--input=id=  "]]) {
+    const result = run([...capacity, ...input]);
+    assert.equal(result.status, 1, result.stderr || result.stdout);
+    assert.match(result.stderr, /Missing rate for --input: id=/);
+  }
+});
+
+test("accepts explicit zero rates and both option syntaxes", () => {
+  const result = run(capacity);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /Available inputs support: 0\.00/);
+});
