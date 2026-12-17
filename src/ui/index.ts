@@ -39,7 +39,7 @@ import type { Recipe } from "../recipes.ts";
 import type { PlantRateAnalysis } from "../plant-analysis.ts";
 import { createConstraintUi } from "./constraints.ts";
 import { createPickers } from "./pickers.ts";
-import { canonicalizePortOrder, connectionLanes, orderedPorts, portPoint, processGeometry, renderCanvas, renderCanvasInteractionPreview, renderCanvasMovement, renderRecipePreview, renderResourceIcon, resolveCanvasPort, updateCanvasView, updateEdgeTooltip } from "./canvas.ts";
+import { canonicalizePortOrder, clampCanvasZoom, fitCanvasView, orderedPorts, portPoint, processGeometry, renderCanvas, renderCanvasInteractionPreview, renderCanvasMovement, renderRecipePreview, renderResourceIcon, resolveCanvasPort, updateCanvasView, updateEdgeTooltip } from "./canvas.ts";
 import type { CanvasState } from "./canvas.ts";
 import { getRateDisplayUnits } from "./rate-display.ts";
 import { rateDisplayUnit } from "../core/rate-units.ts";
@@ -70,6 +70,7 @@ let rateAnalysis: PlantRateAnalysis | undefined;
 let positions: Record<string, Point> = load("positions", {});
 let portOrder: Record<string, { input?: string[]; output?: string[] }> = load("port-order", {});
 let view = { x: 0, y: 0, scale: 1 };
+let fittedScale = view.scale;
 let scheduledDragRender: number | undefined;
 let pendingRenderAnalysis = false;
 let scheduledNodeMoveFrame: number | undefined;
@@ -705,7 +706,7 @@ function pointerMove(event: PointerEvent) {
   if (pendingPort && gesture?.kind !== "port-reorder") previewPoint = toWorld(point);
   if (pointers.size >= 2 && gesture?.kind === "pinch") {
     const [a, b] = [...pointers.values()]; const mid = midpoint(a, b);
-    const scale = Math.max(.35, Math.min(2.5, gesture.pinchScale! * distance(a, b) / gesture.pinchDistance!));
+    const scale = clampCanvasZoom(gesture.pinchScale! * distance(a, b) / gesture.pinchDistance!, fittedScale);
     const worldAtMid = { x: (gesture.start.x - gesture.origin.x) / gesture.pinchScale!, y: (gesture.start.y - gesture.origin.y) / gesture.pinchScale! };
     view = { scale, x: mid.x - worldAtMid.x * scale, y: mid.y - worldAtMid.y * scale };
     updateCanvasView(canvasState());
@@ -1255,25 +1256,14 @@ function isTextEntry(target: HTMLElement | null): boolean {
 }
 
 function fitView() {
-  if (!plant.components.length) { view = { x: 0, y: 0, scale: 1 }; updateCanvasView(canvasState()); return; }
-  const boxes = plant.components.map((component) => {
-    const p = positions[component.id] ?? { x: 0, y: 0 };
-    if (component.kind === "pool") return { left: p.x - 8, top: p.y, right: p.x + 60, bottom: p.y + 89 };
-    if (component.kind !== "process") return { left: p.x, top: p.y, right: p.x + 70, bottom: p.y + 96 };
-    const recipe = recipesById.get(component.recipeId);
-    const rows = Math.max(recipe?.inputs.length ?? 0, recipeOutputPorts(recipe).length);
-    return { left: p.x, top: p.y, right: p.x + 320, bottom: p.y + processGeometry(short(recipe?.id ?? component.recipeId), rows).height };
-  });
-  const graphLeft = Math.min(...boxes.map((box) => box.left)), graphRight = Math.max(...boxes.map((box) => box.right));
-  for (const y of connectionLanes(canvasState()).values()) boxes.push({ left: graphLeft - 32, top: y, right: graphRight + 32, bottom: y });
-  const minX = Math.min(...boxes.map((box) => box.left)), maxX = Math.max(...boxes.map((box) => box.right));
-  const minY = Math.min(...boxes.map((box) => box.top)), maxY = Math.max(...boxes.map((box) => box.bottom));
-  const rect = svg.getBoundingClientRect(); view.scale = Math.max(.35, Math.min(1.5, Math.min((rect.width - 80) / (maxX - minX), (rect.height - 80) / (maxY - minY))));
-  view.x = (rect.width - (maxX - minX) * view.scale) / 2 - minX * view.scale;
-  view.y = (rect.height - (maxY - minY) * view.scale) / 2 - minY * view.scale; updateCanvasView(canvasState());
+  const fittedView = fitCanvasView(canvasState(), svg.getBoundingClientRect());
+  if (!fittedView) return;
+  view = fittedView;
+  fittedScale = fittedView.scale;
+  updateCanvasView(canvasState());
 }
 function zoomAt(factor: number, point: Point) {
-  const scale = Math.max(.35, Math.min(2.5, view.scale * factor));
+  const scale = clampCanvasZoom(view.scale * factor, fittedScale);
   const worldPoint = { x: (point.x - view.x) / view.scale, y: (point.y - view.y) / view.scale };
   view = { scale, x: point.x - worldPoint.x * scale, y: point.y - worldPoint.y * scale }; updateCanvasView(canvasState());
 }

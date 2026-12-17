@@ -1,5 +1,5 @@
 import { strict as assert } from "node:assert";
-import { renderCanvas } from "../src/ui/canvas.ts";
+import { clampCanvasZoom, fitCanvasView, renderCanvas } from "../src/ui/canvas.ts";
 import type { CanvasState } from "../src/ui/canvas.ts";
 const resource = { type: "item" as const, id: "iron" };
 const node = () => ({ innerHTML: "", setAttribute() {}, hidden: false });
@@ -15,6 +15,23 @@ state.selectedIds.add("same");
 renderCanvas(state);
 assert.match(world.innerHTML, /class="resource selected"/);
 assert.doesNotMatch(world.innerHTML, /class="edge-group selected"/);
+
+const viewport = { width: 680, height: 500 };
+const widePlant = { ...state, positions: { same: { x: -1000, y: 0 }, sink: { x: 1930, y: 0 } } };
+const wideFit = fitCanvasView(widePlant, viewport);
+assert.deepEqual(wideFit, { x: 240, y: 240.4, scale: .2 }, "Fit view should frame both ends of a wide plant");
+const zoomedIn = clampCanvasZoom(wideFit.scale * 1.1, wideFit.scale);
+assert.equal(zoomedIn, wideFit.scale * 1.1);
+assert.equal(clampCanvasZoom(zoomedIn / 1.1, wideFit.scale), wideFit.scale);
+assert.equal(clampCanvasZoom(wideFit.scale / 1.1, wideFit.scale), wideFit.scale);
+const normalFit = fitCanvasView(state, viewport);
+assert.deepEqual(normalFit, { x: 287.5, y: 202, scale: 1.5 });
+assert.equal(clampCanvasZoom(.1, normalFit.scale), .35);
+assert.equal(clampCanvasZoom(3, normalFit.scale), 2.5);
+assert.deepEqual(fitCanvasView({ ...widePlant, plant: { ...widePlant.plant, components: [] } }, viewport), { x: 0, y: 0, scale: 1 });
+assert.equal(fitCanvasView(widePlant, { width: 0, height: 500 }), undefined);
+const narrowFit = fitCanvasView(widePlant, { width: 60, height: 500 });
+assert.ok(narrowFit && narrowFit.scale > 0 && narrowFit.scale * 3000 < 60);
 
 const { resolveCanvasPort } = await import("../src/ui/canvas.ts");
 const { ingredientConnectionAccepts } = await import("../src/recipe-queries.ts");
