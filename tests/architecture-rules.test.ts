@@ -1,9 +1,14 @@
 import { strict as assert } from "node:assert";
+import { readFileSync } from "node:fs";
 import { validateConstraintSet } from "../src/core/constraint-validation.ts";
 import { inspectPlant } from "../src/plant-analysis.ts";
 import { recipeOutputPorts, recipeOutputs } from "../src/recipe-queries.ts";
 import type { Plant, PlantConstraint } from "../src/plant.ts";
 import type { Recipe } from "../src/recipes.ts";
+
+const uiStyles = readFileSync(new URL("../src/ui.css", import.meta.url), "utf8");
+assert.match(uiStyles, /\.canvas-menu-items\s*\{[^}]*\boverflow-y:\s*auto\s*;/, "canvas actions should scroll when they don't fit");
+assert.match(uiStyles, /\.canvas-menu\s*\{[^}]*\bmax-height:\s*[^;}]*\b100dvh\b/, "the canvas menu should be constrained by the viewport height");
 
 const resource = { type: "item" as const, id: "minecraft:iron_ingot" };
 const legacy = { output: resource, outputAmount: 2 } as Recipe;
