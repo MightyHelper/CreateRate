@@ -291,21 +291,24 @@ function renderLegacyRepair() {
   $("#legacy-repair-options").innerHTML = ports.map((entry, index) => renderEntry(entry, index, "connection", entry.connectionId)).join("") + constraints.map((entry, index) => renderEntry(entry, index, "constraint", entry.constraintId)).join("") || "<p>No unresolved fluid ports remain.</p>";
 }
 window.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && document.querySelector("dialog[open]")) {
-    event.preventDefault(); gestureFramework.dispatch("dialog.close"); return;
+  if (document.querySelector("dialog[open]")) {
+    if (event.key === "Escape") {
+      event.preventDefault(); gestureFramework.dispatch("dialog.close");
+    }
+    return;
   }
-  if (event.key === "Escape" && !document.querySelector("dialog[open]")) {
+  if (event.key === "Escape") {
     if (!menuItems.hidden) { event.preventDefault(); gestureFramework.dispatch("controls.dismiss-menu"); return; }
     if (pendingPort) { event.preventDefault(); gestureFramework.dispatch("canvas.cancel-link"); return; }
   }
   const target = event.target as HTMLElement | null;
-  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "a" && !event.altKey && !isTextEntry(target) && !document.querySelector("dialog[open]")) {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "a" && !event.altKey && !isTextEntry(target)) {
     event.preventDefault();
     gestureFramework.dispatch("canvas.select-all");
     return;
   }
   if (event.key !== "Delete" && event.key !== "Backspace") return;
-  if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
+  if (isTextEntry(target)) return;
   if (selectedIds.size === 0 && selected && plant.connections.some(({ id }) => id === selected)) {
     event.preventDefault(); gestureFramework.dispatch("selection.delete"); return;
   }

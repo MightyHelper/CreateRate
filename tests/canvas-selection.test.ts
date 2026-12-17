@@ -61,3 +61,53 @@ state.plant = { id: "old-paint", components: [{ id: "source", kind: "supply", re
 state.pendingPort = undefined;
 renderCanvas(state);
 assert.match(world.innerHTML, /legacy-unresolved/);
+
+const savedPlant = { id: "keyboard", components: [{ id: "source", kind: "supply", resource }], connections: [], constraints: [] };
+const storage = new Map([["createrate:plant", JSON.stringify(savedPlant)]]);
+const handlers = new Map<string, (event: any) => void>();
+const elements = new Map<string, ReturnType<typeof keyboardElement>>();
+function keyboardElement(selector: string) {
+  return {
+    ...node(),
+    id: selector.slice(1),
+    addEventListener(name: string, handler: (event: any) => void) { handlers.set(`${selector}:${name}`, handler); },
+    querySelectorAll: () => [],
+    open: false,
+    showModal() { this.open = true; },
+    close() { this.open = false; },
+    focus() {},
+  };
+}
+function keyboardQuery(selector: string) {
+  if (selector === "dialog[open]") return elements.get("#constraint-editor")?.open ? elements.get("#constraint-editor") : null;
+  if (!elements.has(selector)) elements.set(selector, keyboardElement(selector));
+  return elements.get(selector)!;
+}
+Object.assign(globalThis, {
+  document: { ...keyboardElement("document"), querySelector: keyboardQuery, hasFocus: () => true },
+  window: keyboardElement("window"),
+  localStorage: { getItem: (key: string) => storage.get(key), setItem: (key: string, value: string) => storage.set(key, value) },
+  MutationObserver: class { observe() {} },
+  matchMedia: () => ({ matches: false }),
+  fetch: async () => new Response("[]"),
+});
+await import("../src/ui/index.ts");
+const target = { kind: "port-rate", port: { componentId: "source", direction: "output", resource } };
+handlers.get("#plant-canvas:click")!({ target: { closest: () => ({ dataset: { constraintTarget: JSON.stringify(target) } }) } });
+assert.equal(keyboardQuery("#constraint-editor")?.open, true);
+assert.equal(keyboardQuery("#selection-info")?.hidden, false);
+function pressKey(key: string, tagName = "BUTTON") {
+  let prevented = false;
+  handlers.get("window:keydown")!({ key, target: { tagName }, preventDefault: () => { prevented = true; } });
+  return prevented;
+}
+for (const key of ["Delete", "Backspace"]) {
+  pressKey(key);
+  assert.deepEqual(JSON.parse(storage.get("createrate:plant")!), savedPlant, `${key} must not delete the node behind the dialog`);
+}
+assert.equal(pressKey("Escape"), true);
+assert.equal(keyboardQuery("#constraint-editor")?.open, false);
+assert.equal(pressKey("Backspace", "INPUT"), false);
+assert.deepEqual(JSON.parse(storage.get("createrate:plant")!), savedPlant);
+assert.equal(pressKey("Delete"), true);
+assert.deepEqual(JSON.parse(storage.get("createrate:plant")!).components, []);
