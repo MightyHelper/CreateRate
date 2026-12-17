@@ -174,7 +174,9 @@ function constraintTitle(target: PlantQuantityRef): string {
 
 function setNumberInput(selector: string, value: number | undefined, resource?: Resource, units = getRateDisplayUnits()) { $(selector).value = value === undefined ? "" : String(resource ? perMinuteToDisplayRate(value, resource, units) : value); }
 function readNumberInput(selector: string, resource?: Resource, units = getRateDisplayUnits()): number | undefined {
-  const raw = $(selector).value.trim();
+  const input = $<HTMLInputElement>(selector);
+  if (input.validity.badInput) throw new Error("Enter a valid number");
+  const raw = input.value.trim();
   if (!raw) return undefined;
   const value = Number(raw);
   if (!Number.isFinite(value) || value < 0) throw new Error("Values must be finite and non-negative");

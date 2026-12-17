@@ -5,10 +5,10 @@ import type { Recipe } from "../src/recipes.ts";
 const elements = new Map<string, any>();
 function element(selector: string) {
   if (!elements.has(selector)) elements.set(selector, {
-    value: "", checked: false, hidden: false, disabled: false, textContent: "", innerHTML: "",
+    value: "", validity: { badInput: false }, checked: false, hidden: false, disabled: false, textContent: "", innerHTML: "", open: false,
     handlers: {} as Record<string, (event?: unknown) => void>,
     addEventListener(name: string, handler: (event?: unknown) => void) { this.handlers[name] = handler; },
-    showModal() {}, close() {}, focus() {},
+    showModal() { this.open = true; }, close() { this.open = false; }, focus() {},
   });
   return elements.get(selector);
 }
@@ -61,6 +61,30 @@ element("#constraint-amount-unit").handlers.change();
 assert.equal(Number(element("#constraint-equals").value), 2);
 ui.save();
 assert.ok(plant.constraints.some((constraint) => constraint.kind === "bound" && constraint.relation === "equals" && constraint.value === 128));
+
+for (const selector of ["#constraint-equals", "#constraint-minimum", "#constraint-maximum"]) {
+  ui.open(target);
+  const saved = plant;
+  const field = element(selector);
+  // The browser exposes an incomplete number like "1e" as an empty value with badInput.
+  field.value = "";
+  field.validity.badInput = true;
+  element("#constraint-form").handlers.submit({ preventDefault() {} });
+  assert.equal(plant, saved, `${selector} must not replace saved constraints on bad input`);
+  assert.equal(element("#constraint-editor").open, true);
+  assert.equal(element("#constraint-error").hidden, false);
+
+  element("#constraint-period-unit").value = "second";
+  element("#constraint-period-unit").handlers.change();
+  assert.equal(element("#constraint-period-unit").value, "minute");
+  assert.equal(element("#constraint-error").hidden, false);
+
+  field.validity.badInput = false;
+  element("#constraint-equals").value = "3";
+  element("#constraint-form").handlers.submit({ preventDefault() {} });
+  assert.equal(element("#constraint-editor").open, false);
+  assert.ok(plant.constraints.some((constraint) => constraint.kind === "bound" && constraint.relation === "equals" && constraint.value === 192));
+}
 
 ui.open(target);
 const beforeClear = plant;
