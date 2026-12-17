@@ -1,4 +1,5 @@
 import { strict as assert } from "node:assert";
+import { setImmediate } from "node:timers/promises";
 import { parsePlantTransferYaml, plantTransferYaml } from "../src/core/plant-transfer.ts";
 import { resourcesMatch } from "../src/recipe-queries.ts";
 import type { Plant } from "../src/plant.ts";
@@ -89,3 +90,70 @@ const standardPlant = parsePlantTransferYaml(standardYaml).plant;
 assert.deepEqual(standardPlant.connections[0].from.resource.alternatives, ["iron", "gold"]);
 assert.throws(() => parsePlantTransferYaml(`${standardYaml}\n---\nother: document`));
 assert.throws(() => parsePlantTransferYaml(standardYaml.replace('{type: item, id: iron, alternatives: [iron, gold]}', '{type: fluid, id: paint, nbt: &nbt {self: *nbt}}')), /Cyclic NBT/);
+
+class TestElement extends EventTarget {
+  innerHTML = "";
+  textContent = "";
+  hidden = false;
+  setAttribute() {}
+  getBoundingClientRect() { return { width: 800, height: 600 }; }
+}
+
+const elements = new Map<string, TestElement>();
+function element(selector: string) {
+  let node = elements.get(selector);
+  if (!node) elements.set(selector, node = new TestElement());
+  return node;
+}
+const storage = new Map([["createrate:plant", JSON.stringify({
+  ...standardPlant, components: [{ ...standardPlant.components[0], id: "original" }], connections: [],
+})]]);
+let clipboard = "";
+Object.assign(globalThis, {
+  document: Object.assign(new EventTarget(), {
+    querySelector: (selector: string) => selector === "dialog[open]" ? null : element(selector),
+    querySelectorAll: () => [],
+    hasFocus: () => true,
+  }),
+  window: new EventTarget(),
+  MutationObserver: class { observe() {} },
+  matchMedia: () => ({ matches: false }),
+  localStorage: { getItem: (key: string) => storage.get(key), setItem: (key: string, value: string) => storage.set(key, value) },
+  fetch: async (url: string) => url === "build/browser-recipes.json" ? Response.json([]) : new Response(null, { status: 404 }),
+});
+Object.defineProperty(globalThis, "navigator", { value: { clipboard: { readText: async () => clipboard } } });
+await import("../src/ui/index.ts");
+await setImmediate();
+
+const world = element("#world");
+const status = element("#status");
+assert.match(world.innerHTML, /data-component="original"/);
+
+async function importClipboard(yaml: string) {
+  clipboard = yaml;
+  element("#menu-toggle").dispatchEvent(new Event("click"));
+  element("#import-plant").dispatchEvent(new Event("click"));
+  await setImmediate();
+}
+
+await importClipboard(standardYaml);
+assert.equal(status.textContent, "Graph-only plant imported from clipboard");
+assert.equal(JSON.parse(storage.get("createrate:plant")!).id, standardPlant.id);
+assert.match(world.innerHTML, /data-component="source"/, "successful import must draw the new graph without a reload");
+assert.match(world.innerHTML, /data-edge="flow"/);
+assert.doesNotMatch(world.innerHTML, /data-component="original"/);
+assert.equal(element("#empty-hint").hidden, true);
+
+await importClipboard(plantTransferYaml(standardPlant, "full", { positions: { source: { x: 300, y: 200 } }, portOrder: {} }));
+assert.equal(status.textContent, "Full plant imported from clipboard");
+assert.match(world.innerHTML, /data-component="source" transform="translate\(300 200\)"/);
+
+const importedMarkup = world.innerHTML;
+await importClipboard("not a plant");
+assert.match(status.textContent, /^Import failed:/);
+assert.equal(world.innerHTML, importedMarkup);
+
+await importClipboard(plantTransferYaml({ id: "empty", components: [], connections: [], constraints: [] }, "graph", { positions: {}, portOrder: {} }));
+assert.equal(status.textContent, "Graph-only plant imported from clipboard");
+assert.equal(world.innerHTML, "");
+assert.equal(element("#empty-hint").hidden, false);
