@@ -60,3 +60,17 @@ element("#constraint-amount-unit").handlers.change();
 assert.equal(Number(element("#constraint-equals").value), 2);
 ui.save();
 assert.ok(plant.constraints.some((constraint) => constraint.kind === "bound" && constraint.relation === "equals" && constraint.value === 128));
+
+ui.open(target);
+const beforeClear = plant;
+element("#constraint-clear").handlers.click();
+assert.equal(element("#constraint-equals").value, "");
+assert.equal(plant, beforeClear);
+ui.close();
+assert.equal(plant, beforeClear);
+ui.open(target);
+element("#constraint-clear").handlers.click();
+let submitted = false;
+element("#constraint-form").handlers.submit({ preventDefault: () => { submitted = true; } });
+assert.equal(submitted, true);
+assert.equal(plant.constraints.length, 0);
