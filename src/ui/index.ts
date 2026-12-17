@@ -178,6 +178,7 @@ loadBrowserRecipeCatalog().then((catalog) => {
   plant = canonicalizePlantResources(plant, itemTags, fluidTags);
   portOrder = canonicalizePortOrder(portOrder, itemTags, fluidTags);
   ensureOutputDestinations();
+  fitView();
   render();
 }).catch(() => setStatus("Could not load the generated recipe catalog; run make build"));
 
