@@ -257,7 +257,10 @@ function showUnresolvedRecipes(): void {
 }
 
 function showCapacity(recipe: Recipe, capacity: ReturnType<typeof capacityForRecipe>, rpm: number, stackSize: number): void {
-  const operatingPoint = recipe.machine === "encased_fan" ? `${stackSize} items per input stack` : `${rpm} RPM`;
+  const stackLabel = `${stackSize} items per input stack`;
+  const operatingPoint = recipe.machine === "encased_fan"
+    ? stackLabel
+    : `${rpm} RPM${recipe.machine === "crushing_wheels" ? `, ${stackLabel}` : ""}`;
   console.log(`${recipe.id} at ${operatingPoint}${heatLabel(recipe)}`);
   console.log(`First output: ${capacity.firstBatchTicks} ticks (${capacity.firstBatchSeconds.toFixed(2)} s)`);
   console.log(`Steady cycle: ${capacity.cycleTicks} ticks (${capacity.cycleSeconds.toFixed(2)} s)`);
