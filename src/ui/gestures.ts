@@ -78,11 +78,11 @@ export const gestureDefinitions: GestureDefinition[] = [
   { id: "arrow.insert-pool", context: "arrow", description: (state) => state.modality === "mouse" ? "Right-click · Insert storage pool" : "Long-press flow · Insert storage pool" },
   { id: "arrow.split", context: "arrow", description: (state) => state.modality === "mouse" ? "Ctrl/Shift + right-click · Split into source and sink" : "Shift + long-press · Split into source and sink" },
   { id: "selection.secondary", context: "selection", description: (state) => state.selectedKind === "arrow" ? "Selection panel · Insert pool, split flow, or mark primary/secondary" : state.selectedKind === "supply" || state.selectedKind === "demand" ? "Selection panel · Produce or use the resource" : undefined },
-  { id: "controls.menu", context: "controls", description: (state) => state.menuOpen ? "Click menu · Close actions" : "Click menu · Open actions" },
+  { id: "controls.menu", context: "controls", description: (state) => state.menuOpen ? "More actions · Close menu" : "More actions · Import, export, or reset" },
   { id: "controls.dismiss-menu", context: "canvas", description: (state) => state.menuOpen ? "Esc / click outside · Close menu" : undefined },
-  { id: "controls.add-process", context: "controls", description: (state) => state.menuOpen ? "Add process · Choose a recipe" : undefined },
-  { id: "controls.add-item", context: "controls", description: (state) => state.menuOpen ? "Add item · Choose a source, sink, or pool" : undefined },
-  { id: "controls.fit-view", context: "controls", description: (state) => state.menuOpen ? "Fit view · Frame the plant" : undefined },
+  { id: "controls.add-process", context: "controls", description: () => "Process · Choose a recipe" },
+  { id: "controls.add-item", context: "controls", description: () => "Item · Choose a source, sink, or pool" },
+  { id: "controls.fit-view", context: "controls", description: () => "Fit view · Frame the plant" },
   { id: "controls.reset", context: "controls", description: (state) => state.menuOpen ? "Reset · Clear the plant" : undefined },
   { id: "controls.export-full", context: "controls", description: (state) => state.menuOpen ? "Export full · Copy layout and graph" : undefined },
   { id: "controls.export-graph", context: "controls", description: (state) => state.menuOpen ? "Export graph · Copy recipes and constraints" : undefined },
@@ -123,7 +123,7 @@ export function createGestureFramework(handlers: GestureHandlers) {
 export function gestureContextPath(target: Element | null): GestureContext[] {
   if (target?.closest("dialog[open]")) return ["modal"];
   if (target?.closest("#gesture-help")) return ["background", "canvas"];
-  if (target?.closest(".canvas-menu")) return ["controls", "canvas"];
+  if (target?.closest(".canvas-toolbar")) return ["controls", "canvas"];
   if (target?.closest("#selection-info")) return ["selection", "canvas"];
   if (target?.closest("[data-constraint-target]")) return ["constraint", "canvas"];
   const port = target?.closest<SVGElement>("[data-port]");
@@ -143,7 +143,7 @@ export function gestureContextPath(target: Element | null): GestureContext[] {
 }
 
 function contextLabel(context: GestureContext): string {
-  return ({ canvas: "Canvas", background: "Empty canvas", component: "Node", process: "Process", boundary: "Source / sink", pool: "Storage pool", port: "Ports", arrow: "Flow", selection: "Selection", controls: "Canvas menu", constraint: "Rate", modal: "Dialog" })[context];
+  return ({ canvas: "Canvas", background: "Empty canvas", component: "Node", process: "Process", boundary: "Source / sink", pool: "Storage pool", port: "Ports", arrow: "Flow", selection: "Selection", controls: "Toolbar", constraint: "Rate", modal: "Dialog" })[context];
 }
 
 export function movedPositions(origins: Record<string, { x: number; y: number }>, ids: string[], start: { x: number; y: number }, point: { x: number; y: number }, scale: number) {

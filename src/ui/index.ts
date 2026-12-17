@@ -42,6 +42,7 @@ import { createPickers } from "./pickers.ts";
 import { canonicalizePortOrder, clampCanvasZoom, fitCanvasView, marqueeSelection, orderedPorts, portPoint, processGeometry, renderCanvas, renderCanvasInteractionPreview, renderCanvasMovement, renderRecipePreview, renderResourceIcon, resolveCanvasPort, updateCanvasView, updateEdgeTooltip } from "./canvas.ts";
 import type { CanvasState } from "./canvas.ts";
 import { getRateDisplayUnits } from "./rate-display.ts";
+import { createPlantSummaries } from "./plant-summaries.ts";
 import { rateDisplayUnit } from "../core/rate-units.ts";
 import { cancelDrag, createGestureFramework, exceedsDragThreshold, HOLD_MS, isDoubleTap, isDraggingComponent, movedPositions, portGesture, gestureContextPath as resolveGestureContext } from "./gestures.ts";
 import type { GestureContext, GestureModality, GestureState, Tap } from "./gestures.ts";
@@ -84,6 +85,9 @@ const pointers = new Map<number, Point>();
 let gesture: { kind: "pan" | "move" | "duplicate" | "pending" | "pinch" | "box-select" | "link" | "reorder-or-link" | "port-reorder" | "flow"; id?: string; ids?: string[]; origins?: Record<string, Point>; port?: PortRef; pointerType?: string; button?: number; start: Point; origin: Point; timer?: number; moved?: boolean; background?: boolean; duplicated?: boolean; pinchDistance?: number; pinchScale?: number; constraintTarget?: PlantQuantityRef; initialPlant?: Plant; initialPositions?: Record<string, Point>; initialPortOrder?: typeof portOrder; initialSelected?: string; initialSelectedIds?: string[] } | undefined;
 
 let dispatchGesture!: (id: string, payload?: unknown) => void;
+const summaries = createPlantSummaries(document, () => ({
+  plant, recipesById, rateAnalysis, machineLayoutRules, rateDisplayUnits: getRateDisplayUnits(),
+}));
 const constraintUi = createConstraintUi({
   getPlant: () => plant,
   setPlant: (next) => { plant = next; },
@@ -313,13 +317,15 @@ window.addEventListener("keydown", (event) => {
     return;
   }
   if (event.key === "Escape") {
-    if (!menuItems.hidden) { event.preventDefault(); gestureFramework.dispatch("controls.dismiss-menu"); return; }
+    if (!menuItems.hidden) { event.preventDefault(); gestureFramework.dispatch("controls.dismiss-menu"); menuToggle.focus(); return; }
     if (gesture?.kind === "move" || gesture?.kind === "duplicate") {
       event.preventDefault(); gestureFramework.dispatch("component.cancel-drag"); return;
     }
     if (pendingPort) { event.preventDefault(); gestureFramework.dispatch("canvas.cancel-link"); return; }
+    if (summaries.close()) { event.preventDefault(); return; }
   }
   const target = event.target as HTMLElement | null;
+  if (target?.closest(".plant-summaries")) return;
   if ((event.key === "Enter" || event.key === " ") && target?.matches("[data-edge], g[data-component]")) {
     event.preventDefault();
     if (target.dataset.edge !== undefined) gestureFramework.dispatch("arrow.select", { id: target.dataset.edge, focus: true });
@@ -429,6 +435,7 @@ function render(reanalyze = true) {
   renderCanvas(canvasState());
   updateAnimationPlayback();
   renderSelectionUi();
+  if (reanalyze) summaries.render();
   const problems = rateAnalysis?.issues ?? [];
   if (problems.length) setStatus(`${rateAnalysis?.status}: ${problems[0]}`);
   else if (rateAnalysis?.status === "underconstrained" && $("#status").textContent?.startsWith("invalid:")) setStatus("Rates are underconstrained");
@@ -1079,9 +1086,10 @@ function addItemBoundary(kind: "supply" | "demand" | "pool", item: Resource, pos
 }
 
 function setMenuOpen(open: boolean) {
+  if (menuItems.hidden === !open) return;
+  if (!open && document.activeElement?.closest(".canvas-menu-items")) menuToggle.focus();
   menuItems.hidden = !open;
   menuToggle.setAttribute("aria-expanded", String(open));
-  menuToggle.setAttribute("aria-label", open ? "Close canvas menu" : "Open canvas menu");
   updateGestureHelp();
 }
 

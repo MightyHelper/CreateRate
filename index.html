@@ -10,18 +10,23 @@
   </head>
   <body>
     <main>
-      <div class="canvas-menu">
-        <button id="menu-toggle" class="canvas-menu-toggle" type="button" aria-label="Open canvas menu" aria-expanded="false" aria-controls="canvas-menu-items">☰</button>
-        <nav id="canvas-menu-items" class="canvas-menu-items" aria-label="Canvas actions" hidden>
-          <button id="add-process" type="button">Add process</button>
-          <button id="add-item" type="button">Add item</button>
-          <button id="fit-view" type="button">Fit view</button>
-          <button id="reset-plant" type="button">Reset</button>
-          <button id="export-full" type="button">Export full</button>
-          <button id="export-graph" type="button">Export graph</button>
-          <button id="import-plant" type="button">Import</button>
-        </nav>
-      </div>
+      <nav class="canvas-toolbar" aria-label="Canvas actions">
+        <span class="toolbar-brand" aria-hidden="true">CreateRate</span>
+        <button id="add-process" class="toolbar-primary" type="button" aria-label="Add process"><span aria-hidden="true">+</span> Process</button>
+        <button id="add-item" type="button" aria-label="Add item"><span aria-hidden="true">+</span> Item</button>
+        <button id="fit-view" type="button">Fit view</button>
+        <div class="canvas-menu">
+          <button id="menu-toggle" class="canvas-menu-toggle" type="button" aria-label="More canvas actions" aria-expanded="false" aria-controls="canvas-menu-items">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h.01m6 0h.01m6 0h.01" stroke-width="3" stroke-linecap="round"/></svg>
+          </button>
+          <div id="canvas-menu-items" class="canvas-menu-items" hidden>
+            <button id="import-plant" type="button">Import</button>
+            <button id="export-full" type="button">Export full</button>
+            <button id="export-graph" type="button">Export graph</button>
+            <button id="reset-plant" type="button">Reset</button>
+          </div>
+        </div>
+      </nav>
       <svg id="plant-canvas" aria-label="Production plant canvas" role="application">
         <defs>
           <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
@@ -38,7 +43,7 @@
         <rect id="marquee" hidden rx="3"></rect>
       </svg>
       <section id="empty-hint" class="empty-hint">
-        <p>Use the canvas menu to add a process or item, or double-click/tap empty space to add a process.</p>
+        <p>Use the toolbar to add a process or item, or double-click/tap empty space to add a process.</p>
       </section>
       <aside id="selection-info" class="selection-info" hidden>
         <span id="selection-label"></span>
@@ -49,6 +54,26 @@
       <aside id="tag-preview" class="tag-preview" popover="manual" aria-hidden="true"></aside>
       <button id="legacy-repair-open" class="legacy-repair-open" type="button" hidden>Repair fluid variants</button>
       <output id="status" class="status" aria-live="polite">Ready</output>
+      <div class="plant-summaries">
+        <div class="summary-rail" role="group" aria-label="Plant views">
+          <button type="button" data-summary-toggle aria-expanded="false" aria-controls="plan-panel">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="4" width="14" height="12" rx="2"/><path d="M3 8h14m-14 4h14m-9-4v8"/></svg>
+            Plan
+          </button>
+          <button type="button" data-summary-toggle aria-expanded="false" aria-controls="bom-panel">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m10 2 7 4v8l-7 4-7-4V6l7-4Zm-7 4 7 4 7-4m-7 4v8"/></svg>
+            BOM / stress budget
+          </button>
+        </div>
+        <section id="plan-panel" class="summary-panel" aria-labelledby="plan-title" tabindex="0" hidden>
+          <header><h2 id="plan-title">Plan</h2><button type="button" data-summary-close aria-label="Close Plan">×</button></header>
+          <div id="plan-content" class="summary-content"></div>
+        </section>
+        <section id="bom-panel" class="summary-panel" aria-labelledby="bom-title" tabindex="0" hidden>
+          <header><h2 id="bom-title">BOM / stress budget</h2><button type="button" data-summary-close aria-label="Close BOM / stress budget">×</button></header>
+          <div id="bom-content" class="summary-content"></div>
+        </section>
+      </div>
     </main>
     <dialog id="recipe-picker" class="recipe-picker">
       <form method="dialog" class="picker-form">

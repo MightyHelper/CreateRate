@@ -1,6 +1,6 @@
 import type { Plant, PlantComponent, PlantQuantityRef, PortRef, Resource } from "../plant.ts";
 import { resourceKey } from "../plant.ts";
-import { canAttachPlantResource, constraintTargetsFor, legacyFluidPorts, machineLayoutForRecipe, perMinuteToDisplayRate, plantProcessMetrics, plantQuantityState, rateDisplayUnit, recipeOutputPorts } from "../core/index.ts";
+import { canAttachPlantResource, constraintTargetsFor, legacyFluidPorts, machineLayoutForRecipe, plantProcessMetrics, plantQuantityState, recipeOutputPorts } from "../core/index.ts";
 import type { MachineLayout } from "../core/index.ts";
 import type { RateDisplayUnits } from "../core/index.ts";
 import { resourceChoice } from "../recipe-choices.ts";
@@ -9,6 +9,7 @@ import type { Ingredient, MachineLayoutRules, MachineModel, MachineModelElement,
 import type { PlantRateAnalysis, RateValue } from "../plant-analysis.ts";
 import { rasterizeModel } from "./model-raster.ts";
 import type { RasterModel, RasterTriangle } from "./model-raster.ts";
+import { formatNumber, rateText } from "./rate-display.ts";
 
 const $ = <T extends Element>(selector: string) => document.querySelector<T>(selector)!;
 
@@ -561,18 +562,6 @@ function rateClass(rate: RateValue | undefined): string {
   const state = !rate || rate.state === "underconstrained" ? "underconstrained" : rate.state;
   return rate?.surplus !== undefined && rate.surplus > 1e-7 ? `${state} surplus` : state;
 }
-function rateText(rate: RateValue | undefined, resource: Resource, units: RateDisplayUnits): string {
-  const unit = rateDisplayUnit(resource, units);
-  if (!rate || rate.state === "underconstrained") {
-    if (!rate) return `? ${unit}`;
-    const minimum = perMinuteToDisplayRate(rate.minimum, resource, units);
-    const maximum = rate.maximum === undefined ? undefined : perMinuteToDisplayRate(rate.maximum, resource, units);
-    const range = maximum === undefined ? minimum > 0 ? `≥ ${formatNumber(minimum)}` : "?"
-      : minimum === maximum ? formatNumber(minimum) : minimum === 0 ? `≤ ${formatNumber(maximum)}` : `${formatNumber(minimum)}–${formatNumber(maximum)}`;
-    return `${range} ${unit}${rate.powerOfTwo ? " · 2ⁿ" : rate.integer ? " · int" : ""}`;
-  }
-  return rate.state === "conflict" ? "!" : `${formatNumber(perMinuteToDisplayRate(rate.perMinute, resource, units))} ${unit}`;
-}
 function resourceIconMarkup(resource: Pick<Ingredient, "type" | "id" | "alternatives">, state: CanvasState, className: string, x: number, y: number, size: number): string | undefined {
   const { tagId, members: alternatives } = resourceChoice(resource);
   const tagName = tagId?.split(":").at(-1);
@@ -883,7 +872,6 @@ function connectionPath(from: CanvasPoint, to: CanvasPoint, returnLaneY?: number
   const control2 = { x: to.x - toTangent.x * handle, y: to.y - toTangent.y * handle };
   return `M ${from.x} ${from.y} C ${control1.x} ${control1.y}, ${control2.x} ${control2.y}, ${to.x} ${to.y}`;
 }
-function formatNumber(value: number): string { return new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(value); }
 function probabilityText(chance: number): string { return `${formatNumber(chance <= 1 ? chance * 100 : chance)}%`; }
 function short(id: string): string { return id.split(":").at(-1)!.replaceAll("_", " "); }
 function wrapProcessTitle(title: string, maxLength = 30): string[] {

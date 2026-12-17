@@ -2,9 +2,15 @@ import { strict as assert } from "node:assert";
 import { createPlant } from "../src/plant.ts";
 
 class TestElement extends EventTarget {
+  id = "";
   hidden = false;
   innerHTML = "";
-  setAttribute() {}
+  attributes = new Map<string, string>();
+  getAttribute(name: string) { return this.attributes.get(name) ?? null; }
+  setAttribute(name: string, value: string) { this.attributes.set(name, value); }
+  querySelector(selector: string) { return element(`${this.id} ${selector}`); }
+  contains(target: unknown) { return target === this || target === this.querySelector("[data-summary-close]"); }
+  focus() { Object.assign(document, { activeElement: this }); }
   getBoundingClientRect() { return { width: 800, height: 600 }; }
 }
 
@@ -21,6 +27,13 @@ const initialStorage = new Map([
   ["createrate:positions", JSON.stringify({ source: { x: 80, y: 120 } })],
   ["createrate:port-order", JSON.stringify({ source: { output: ["item:minecraft:iron_ingot"] } })],
 ]);
+const planButton = element("plan-toggle");
+const bomButton = element("bom-toggle");
+planButton.setAttribute("aria-controls", "plan-panel");
+bomButton.setAttribute("aria-controls", "bom-panel");
+element("#plan-panel").id = "plan-panel";
+element("#bom-panel").id = "bom-panel";
+element("#plan-panel").hidden = element("#bom-panel").hidden = element("#canvas-menu-items").hidden = true;
 const storage = new Map(initialStorage);
 let markLoaded!: () => void;
 const loaded = new Promise<void>((resolve) => { markLoaded = resolve; });
@@ -29,7 +42,7 @@ let prompts = 0;
 Object.assign(globalThis, {
   document: Object.assign(new EventTarget(), {
     querySelector: (selector: string) => selector === "dialog[open]" ? null : element(selector),
-    querySelectorAll: () => [],
+    querySelectorAll: (selector: string) => selector === "[data-summary-toggle]" ? [planButton, bomButton] : [],
     hasFocus: () => true,
   }),
   window: new EventTarget(),
@@ -51,6 +64,24 @@ await loaded;
 const originalCanvas = element("#world").innerHTML;
 assert.match(originalCanvas, /data-component="source"/);
 assert.deepEqual(storage, initialStorage);
+
+planButton.dispatchEvent(new Event("click"));
+assert.equal(element("#plan-panel").hidden, false);
+assert.equal(planButton.getAttribute("aria-expanded"), "true");
+assert.match(element("#plan-content").innerHTML, /No connected flows/);
+bomButton.dispatchEvent(new Event("click"));
+assert.equal(element("#plan-panel").hidden, true);
+assert.equal(planButton.getAttribute("aria-expanded"), "false");
+assert.equal(element("#bom-panel").hidden, false);
+bomButton.dispatchEvent(new Event("click"));
+assert.equal(element("#bom-panel").hidden, true);
+assert.equal(bomButton.getAttribute("aria-expanded"), "false");
+planButton.dispatchEvent(new Event("click"));
+const closePlan = element("#plan-panel").querySelector("[data-summary-close]");
+closePlan.focus();
+closePlan.dispatchEvent(new Event("click"));
+assert.equal(element("#plan-panel").hidden, true);
+assert.equal(document.activeElement, planButton);
 
 element("#reset-plant").dispatchEvent(new Event("click"));
 assert.deepEqual(storage, initialStorage, "cancelling Reset should leave the saved plant and layout unchanged");
