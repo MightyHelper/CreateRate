@@ -15,6 +15,9 @@ const $ = <T extends Element>(selector: string) => document.querySelector<T>(sel
 const MIN_ZOOM = .15;
 const MAX_ZOOM = 4;
 const OVERVIEW_THRESHOLD = .5;
+const RESOURCE_SIZE = 70;
+const POOL_RADIUS = 26;
+const PROCESS_WIDTH = 320;
 
 export function canvasDetailLevel(scale: number): "overview" | "full" {
   return scale < OVERVIEW_THRESHOLD ? "overview" : "full";
@@ -114,7 +117,7 @@ export function renderCanvas(state: CanvasState) {
       const rate = overview ? undefined : rateForPort(state.rateAnalysis, target);
       const iconMarkup = resourceIconMarkup(component.resource, state, "pool-image", 8, 8, 36)
         || `<text class="pool-fallback" x="26" y="31">${esc(icon(component.resource.id))}</text>`;
-      markup.push(`<g class="pool ${selectedIds.has(component.id) ? "selected" : ""}" tabindex="0" data-component="${esc(component.id)}" transform="translate(${p.x} ${p.y})"><circle class="pool-body ${state.pendingPort?.componentId === component.id ? "link-active" : ""}" cx="26" cy="26" r="26"/><circle class="pool-port-hit" data-port="output" data-component="${esc(component.id)}" data-resource="${esc(resourceKey(component.resource))}" cx="26" cy="0" r="14"/><circle class="port-dot boundary-port ${state.pendingPort?.componentId === component.id ? "link-active" : ""}" cx="26" cy="0" r="5"/>${iconMarkup}`);
+      markup.push(`<g class="pool ${selectedIds.has(component.id) ? "selected" : ""}" tabindex="0" data-component="${esc(component.id)}" transform="translate(${p.x} ${p.y})"><circle class="pool-body ${state.pendingPort?.componentId === component.id ? "link-active" : ""}" cx="${POOL_RADIUS}" cy="${POOL_RADIUS}" r="${POOL_RADIUS}"/><circle class="pool-port-hit" data-port="output" data-component="${esc(component.id)}" data-resource="${esc(resourceKey(component.resource))}" cx="26" cy="0" r="14"/><circle class="port-dot boundary-port ${state.pendingPort?.componentId === component.id ? "link-active" : ""}" cx="26" cy="0" r="5"/>${iconMarkup}`);
       if (!overview) markup.push(`<text class="pool-name" x="26" y="64">${esc(resourceLabel(component.resource))}</text><rect class="rate-hit" data-constraint-target="${esc(JSON.stringify(target))}" x="-8" y="67" width="68" height="22" rx="5"/><text class="pool-rate ${rateClass(rate)}" data-constraint-target="${esc(JSON.stringify(target))}" x="26" y="83" text-anchor="middle">${esc(rateText(rate, component.resource, state.rateDisplayUnits))}</text>`);
       else markup.push(`<title>${esc(resourceLabel(component.resource))}</title>`);
       markup.push("</g>");
@@ -127,7 +130,7 @@ export function renderCanvas(state: CanvasState) {
       const portX = component.kind === "supply" ? 70 : 0;
       const iconMarkup = resourceIconMarkup(component.resource, state, "resource-image", 7, 3, 56)
         || `<text class="resource-icon" x="35" y="29">${esc(icon(component.resource.id))}</text>`;
-      markup.push(`<g class="resource ${selectedIds.has(component.id) ? "selected" : ""}" tabindex="0" data-component="${esc(component.id)}" transform="translate(${p.x} ${p.y})"><rect class="resource-body" width="70" height="70" rx="10"/>${iconMarkup}`);
+      markup.push(`<g class="resource ${selectedIds.has(component.id) ? "selected" : ""}" tabindex="0" data-component="${esc(component.id)}" transform="translate(${p.x} ${p.y})"><rect class="resource-body" width="${RESOURCE_SIZE}" height="${RESOURCE_SIZE}" rx="10"/>${iconMarkup}`);
       if (!overview) markup.push(`<text class="resource-name" x="35" y="67">${esc(resourceLabel(component.resource))}</text>`);
       else markup.push(`<title>${esc(resourceLabel(component.resource))}</title>`);
       markup.push(`<circle class="port-hit" data-port="${direction}" data-component="${esc(component.id)}" data-resource="${esc(resourceKey(component.resource))}" cx="${portX}" cy="35" r="14"/><circle class="port-dot boundary-port ${isPendingPortTarget(state, component.id, direction, component.resource) ? "link-active" : ""}" cx="${portX}" cy="35" r="5"/>`);
@@ -190,6 +193,26 @@ export function fitCanvasView(state: CanvasState, { width, height }: { width: nu
 
 export function clampCanvasZoom(scale: number, fittedScale: number): number {
   return Math.max(Math.min(MIN_ZOOM, fittedScale), Math.min(MAX_ZOOM, scale));
+}
+
+export function marqueeSelection(state: CanvasState, a: CanvasPoint, b: CanvasPoint): Set<string> {
+  const overview = canvasDetailLevel(state.view.scale) === "overview";
+  const rect = { left: Math.min(a.x, b.x), right: Math.max(a.x, b.x), top: Math.min(a.y, b.y), bottom: Math.max(a.y, b.y) };
+  return new Set(state.plant.components.filter((component) => {
+    const p = state.positions[component.id] ?? { x: 0, y: 0 };
+    let width: number, height: number;
+    if (component.kind === "process") {
+      const recipe = state.recipesById.get(component.recipeId);
+      const rows = Math.max(recipe?.inputs.length ?? 0, recipeOutputPorts(recipe).length);
+      width = PROCESS_WIDTH;
+      height = processGeometry(recipe ? short(recipe.id) : component.recipeId, rows).height;
+    } else {
+      const pool = component.kind === "pool";
+      width = pool ? POOL_RADIUS * 2 : RESOURCE_SIZE;
+      height = overview ? width : pool ? 90 : 96;
+    }
+    return p.x <= rect.right && p.x + width >= rect.left && p.y <= rect.bottom && p.y + height >= rect.top;
+  }).map(({ id }) => id));
 }
 
 export function renderCanvasMovement(state: CanvasState, movedIds: string[]) {
@@ -271,7 +294,7 @@ function processNodeMarkup(component: Extract<PlantComponent, { kind: "process" 
   const title = recipe ? short(recipe.id) : component.recipeId;
   const geometry = processGeometry(title, rows);
   const { height, portTop, shift } = geometry;
-  const body = `<g class="process ${selectedIds.has(component.id) ? "selected" : ""}" tabindex="0" data-component="${esc(component.id)}" transform="translate(${positions[component.id]?.x ?? 0} ${positions[component.id]?.y ?? 0})"><rect class="process-body" width="320" height="${height}" rx="11"/>`;
+  const body = `<g class="process ${selectedIds.has(component.id) ? "selected" : ""}" tabindex="0" data-component="${esc(component.id)}" transform="translate(${positions[component.id]?.x ?? 0} ${positions[component.id]?.y ?? 0})"><rect class="process-body" width="${PROCESS_WIDTH}" height="${height}" rx="11"/>`;
   if (overview) {
     const lines = wrapProcessTitle(fitLabel(title, 40).replaceAll("/", " "), 19);
     const label = lines.map((line, index) => `<tspan x="160" y="${height / 2 + 9 + (index - (lines.length - 1) / 2) * 31}">${esc(line)}</tspan>`).join("");

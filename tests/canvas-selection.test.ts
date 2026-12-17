@@ -1,5 +1,5 @@
 import { strict as assert } from "node:assert";
-import { canvasDetailLevel, clampCanvasZoom, fitCanvasView, renderCanvas, updateCanvasView } from "../src/ui/canvas.ts";
+import { canvasDetailLevel, clampCanvasZoom, fitCanvasView, marqueeSelection, renderCanvas, updateCanvasView } from "../src/ui/canvas.ts";
 import type { CanvasState } from "../src/ui/canvas.ts";
 const resource = { type: "item" as const, id: "iron" };
 function node() {
@@ -112,6 +112,27 @@ state.view.scale = .5;
 updateCanvasView(state);
 assert.equal(world.getAttribute("data-detail"), "full");
 assert.equal(world.innerHTML, fullMarkup);
+
+const marqueeState: CanvasState = {
+  ...state,
+  plant: { id: "marquee", components: [
+    { id: "supply", kind: "supply", resource },
+    { id: "demand", kind: "demand", resource },
+    { id: "storage", kind: "pool", resource },
+    { id: "process", kind: "process", recipeId: "paint" },
+  ], connections: [], constraints: [] },
+  positions: { supply: { x: 0, y: 0 }, demand: { x: 120, y: 0 }, storage: { x: 240, y: 0 }, process: { x: 360, y: 0 } },
+  view: { x: 0, y: 0, scale: .42 },
+};
+const below = [{ x: -8, y: 75 }, { x: 305, y: 86 }] as const;
+const inside = [{ x: -8, y: 18 }, { x: 700, y: 42 }] as const;
+assert.deepEqual([...marqueeSelection(marqueeState, ...below)], [], "Overview marquee must not select supply, demand or storage from empty space below");
+assert.deepEqual([...marqueeSelection(marqueeState, { x: 250, y: 56 }, { x: 280, y: 65 })], [], "Overview storage is shorter than supply and demand");
+assert.deepEqual([...marqueeSelection(marqueeState, ...inside)], ["supply", "demand", "storage", "process"]);
+assert.deepEqual([...marqueeSelection(marqueeState, { x: 540, y: 120 }, { x: 600, y: 134 })], ["process"]);
+marqueeState.view.scale = 1;
+assert.deepEqual([...marqueeSelection(marqueeState, ...below)], ["supply", "demand", "storage"], "Full-detail marquee still includes the rate controls");
+assert.deepEqual([...marqueeSelection(marqueeState, ...inside)], ["supply", "demand", "storage", "process"]);
 
 // The browser entry point must frame a restored plant on startup.
 const startupElements = new Map<string, ReturnType<typeof startupElement>>();

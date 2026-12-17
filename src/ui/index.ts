@@ -39,7 +39,7 @@ import type { Recipe } from "../recipes.ts";
 import type { PlantRateAnalysis } from "../plant-analysis.ts";
 import { createConstraintUi } from "./constraints.ts";
 import { createPickers } from "./pickers.ts";
-import { canonicalizePortOrder, clampCanvasZoom, fitCanvasView, orderedPorts, portPoint, processGeometry, renderCanvas, renderCanvasInteractionPreview, renderCanvasMovement, renderRecipePreview, renderResourceIcon, resolveCanvasPort, updateCanvasView, updateEdgeTooltip } from "./canvas.ts";
+import { canonicalizePortOrder, clampCanvasZoom, fitCanvasView, marqueeSelection, orderedPorts, portPoint, processGeometry, renderCanvas, renderCanvasInteractionPreview, renderCanvasMovement, renderRecipePreview, renderResourceIcon, resolveCanvasPort, updateCanvasView, updateEdgeTooltip } from "./canvas.ts";
 import type { CanvasState } from "./canvas.ts";
 import { getRateDisplayUnits } from "./rate-display.ts";
 import { rateDisplayUnit } from "../core/rate-units.ts";
@@ -726,15 +726,7 @@ function pointerMove(event: PointerEvent) {
     box.setAttribute("y", String(Math.min(gesture.start.y, point.y)));
     box.setAttribute("width", String(Math.abs(point.x - gesture.start.x)));
     box.setAttribute("height", String(Math.abs(point.y - gesture.start.y)));
-    const a = toWorld(gesture.start), b = toWorld(point);
-    const rect = { left: Math.min(a.x, b.x), right: Math.max(a.x, b.x), top: Math.min(a.y, b.y), bottom: Math.max(a.y, b.y) };
-    selectedIds = new Set(plant.components.filter((component) => {
-      const p = positions[component.id] ?? { x: 0, y: 0 };
-      const recipe = component.kind === "process" ? recipesById.get(component.recipeId) : undefined;
-      const h = component.kind === "process" ? processGeometry(recipe ? short(recipe.id) : component.recipeId, Math.max(recipe?.inputs.length ?? 0, recipeOutputPorts(recipe).length)).height : component.kind === "pool" ? 90 : 96;
-      const w = component.kind === "process" ? 320 : component.kind === "pool" ? 52 : 70;
-      return p.x <= rect.right && p.x + w >= rect.left && p.y <= rect.bottom && p.y + h >= rect.top;
-    }).map(({ id }) => id));
+    selectedIds = marqueeSelection(canvasState(), toWorld(gesture.start), toWorld(point));
     selected = selectedIds.values().next().value ?? "";
     scheduleDragRender(false); return;
   }
