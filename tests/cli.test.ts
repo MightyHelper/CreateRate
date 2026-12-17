@@ -63,3 +63,11 @@ test("lists fractional and whole recipe chances without rounding or padding", ()
   const coalOre = result.stdout.split("\n").find((line) => line.startsWith("  1 minecraft:coal_ore ->") && line.includes("minecraft:cobblestone"));
   assert.match(coalOre ?? "", /1 minecraft:cobblestone \(12\.5% chance\)$/);
 });
+
+for (const [stackSize, flags] of [[1, []], [64, ["--stack-size", "64"]]] as const) {
+  test(`shows crushing wheel capacity at ${stackSize} items per input stack`, () => {
+    const result = run(["capacity", "create:crushing/amethyst_block", "--rpm", "64", "--input", "minecraft:amethyst_block=1000", "--target", "1000", ...flags]);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout.split("\n")[0], `create:crushing/amethyst_block at 64 RPM, ${stackSize} items per input stack`);
+  });
+}
