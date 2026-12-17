@@ -130,6 +130,30 @@ export function updateCanvasView(state: CanvasState) {
   $("#grid").setAttribute("patternTransform", transform);
 }
 
+export function fitCanvasView(state: CanvasState, { width, height }: { width: number; height: number }): CanvasState["view"] | undefined {
+  if (!state.plant.components.length) return { x: 0, y: 0, scale: 1 };
+  if (width <= 0 || height <= 0) return;
+  const boxes = state.plant.components.map((component) => {
+    const p = state.positions[component.id] ?? { x: 0, y: 0 };
+    if (component.kind === "pool") return { left: p.x - 8, top: p.y, right: p.x + 60, bottom: p.y + 89 };
+    if (component.kind !== "process") return { left: p.x, top: p.y, right: p.x + 70, bottom: p.y + 96 };
+    const recipe = state.recipesById.get(component.recipeId);
+    const rows = Math.max(recipe?.inputs.length ?? 0, recipeOutputPorts(recipe).length);
+    return { left: p.x, top: p.y, right: p.x + 320, bottom: p.y + processGeometry(short(recipe?.id ?? component.recipeId), rows).height };
+  });
+  const graphLeft = Math.min(...boxes.map((box) => box.left)), graphRight = Math.max(...boxes.map((box) => box.right));
+  for (const y of connectionLanes(state).values()) boxes.push({ left: graphLeft - 32, top: y, right: graphRight + 32, bottom: y });
+  const minX = Math.min(...boxes.map((box) => box.left)), maxX = Math.max(...boxes.map((box) => box.right));
+  const minY = Math.min(...boxes.map((box) => box.top)), maxY = Math.max(...boxes.map((box) => box.bottom));
+  const availableWidth = width - Math.min(80, width / 2), availableHeight = height - Math.min(80, height / 2);
+  const scale = Math.min(1.5, availableWidth / (maxX - minX), availableHeight / (maxY - minY));
+  return { scale, x: (width - (maxX - minX) * scale) / 2 - minX * scale, y: (height - (maxY - minY) * scale) / 2 - minY * scale };
+}
+
+export function clampCanvasZoom(scale: number, fittedScale: number): number {
+  return Math.max(Math.min(.35, fittedScale), Math.min(2.5, scale));
+}
+
 export function renderCanvasMovement(state: CanvasState, movedIds: string[]) {
   latestCanvasState = state;
   const components = new Map(state.plant.components.map((component) => [component.id, component]));
