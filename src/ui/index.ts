@@ -999,6 +999,7 @@ function setMenuOpen(open: boolean) {
 }
 
 function resetPlant() {
+  if (!confirm("Reset the plant? This clears the canvas and the plant saved in this browser.")) return;
   setMenuOpen(false);
   plant = createPlant("main"); positions = {}; portOrder = {}; selected = ""; selectedIds.clear(); pendingPort = undefined;
   save(); render(); setStatus("Plant reset");
