@@ -25,23 +25,43 @@ export function createPickers(dependencies: Dependencies) {
   let itemOptions: Resource[] = [];
   let itemKinds: readonly ("supply" | "demand" | "pool")[] = ["supply", "demand", "pool"];
   let itemLimit = 100;
+  let cancelRecipeLink: (() => void) | undefined;
+  let cancelItemLink: (() => void) | undefined;
 
+  $("#recipe-picker").addEventListener("close", () => { cancelRecipeLink?.(); cancelRecipeLink = undefined; });
+  $("#item-picker").addEventListener("close", () => { cancelItemLink?.(); cancelItemLink = undefined; });
   $("#recipe-search").addEventListener("input", () => { recipeLimit = 100; renderRecipes(); });
   $("#recipe-options").addEventListener("pointerover", previewRecipeFromEvent);
   $("#recipe-options").addEventListener("focusin", previewRecipeFromEvent);
   $("#item-search").addEventListener("input", () => { itemLimit = 100; renderItems(); });
+  for (const [search, options, choice] of [
+    ["#recipe-search", "#recipe-options", "[data-recipe]"],
+    ["#item-search", "#item-options", "[data-item-kind]"],
+  ]) {
+    $(search).addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" || event.isComposing) return;
+      event.preventDefault();
+      $(options).querySelector<HTMLButtonElement>(choice)?.click();
+    });
+  }
   $("#item-options").addEventListener("click", (event) => {
     const button = (event.target as Element).closest<HTMLButtonElement>("[data-item-kind]");
     if (!button) return;
     const item = itemOptions.find((resource) => button.dataset.itemKey ? resourceKey(resource) === button.dataset.itemKey : resource.id === button.dataset.itemId && resource.type === button.dataset.itemType);
     if (!item) return;
     $("#item-picker").close();
-    dependencies.addItem(button.dataset.itemKind as "supply" | "demand" | "pool", item, itemPosition);
+    try {
+      dependencies.addItem(button.dataset.itemKind as "supply" | "demand" | "pool", item, itemPosition);
+    } catch (error) {
+      cancelItemLink?.(); cancelItemLink = undefined;
+      dependencies.setStatus(error instanceof Error ? error.message : "Could not add item");
+    }
   });
 
   return { openRecipePicker, openItemPicker };
 
-  function openRecipePicker(title: string, options: Recipe[], action: (recipe: Recipe) => void) {
+  function openRecipePicker(title: string, options: Recipe[], action: (recipe: Recipe) => void, onCancelLink?: () => void) {
+    cancelRecipeLink = onCancelLink;
     $("#picker-title").textContent = title;
     recipeAction = action;
     recipeOptions = options;
@@ -57,7 +77,9 @@ export function createPickers(dependencies: Dependencies) {
     position: { x: number; y: number },
     options = dependencies.getItems(),
     allowedKinds: readonly ("supply" | "demand" | "pool")[] = ["supply", "demand", "pool"],
+    onCancelLink?: () => void,
   ) {
+    cancelItemLink = onCancelLink;
     itemPosition = position;
     itemOptions = options;
     itemKinds = allowedKinds;
@@ -117,6 +139,7 @@ export function createPickers(dependencies: Dependencies) {
         if (recipe) recipeAction?.(recipe);
         else dependencies.setStatus("Selected recipe is no longer available");
       } catch (error) {
+        cancelRecipeLink?.(); cancelRecipeLink = undefined;
         dependencies.setStatus(error instanceof Error ? `Could not add recipe: ${error.message}` : "Could not add recipe");
         console.error("Could not add selected recipe", error);
       }

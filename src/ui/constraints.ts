@@ -20,6 +20,7 @@ const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>
 export function createConstraintUi(dependencies: Dependencies) {
   let editingTarget: PlantQuantityRef | undefined;
   let editingResource: Resource | undefined;
+  let cleared = false;
   const amountSelect = $("#constraint-amount-unit");
   const periodSelect = $("#constraint-period-unit");
   amountSelect.innerHTML = '<option value="items">items</option><option value="stacks">stacks</option>';
@@ -31,16 +32,10 @@ export function createConstraintUi(dependencies: Dependencies) {
     try { dependencies.dispatchGesture(JSON.parse(button.dataset.constraintTarget!) as PlantQuantityRef); }
     catch { dependencies.setStatus("Could not open constraint editor"); }
   });
-  $("#plant-canvas").addEventListener("click", (event) => {
-    const target = (event.target as Element).closest<SVGElement>("[data-constraint-target]");
-    if (!target) return;
-    try { dependencies.dispatchGesture(JSON.parse(target.dataset.constraintTarget!) as PlantQuantityRef); }
-    catch { dependencies.setStatus("Could not open constraint editor"); }
-  });
-  $("#constraint-apply").addEventListener("click", save);
   $("#constraint-clear").addEventListener("click", clear);
   $("#constraint-close").addEventListener("click", dependencies.closeDialog);
   $("#constraint-form").addEventListener("submit", (event) => { event.preventDefault(); save(); });
+  $("#constraint-form").addEventListener("input", (event) => { if ((event.target as HTMLElement).matches("input")) cleared = false; });
   amountSelect.addEventListener("change", changeRateUnits);
   periodSelect.addEventListener("change", changeRateUnits);
 
@@ -78,6 +73,7 @@ export function createConstraintUi(dependencies: Dependencies) {
   }
 
   function open(target: PlantQuantityRef) {
+    cleared = false;
     editingTarget = target;
     editingResource = targetResource(target, dependencies.getPlant());
     const current = dependencies.getPlant().constraints.filter((constraint) => samePlantQuantity(constraint.target, target));
@@ -111,11 +107,11 @@ export function createConstraintUi(dependencies: Dependencies) {
       const exact = readNumberInput("#constraint-equals", editingResource, units);
       const minimum = readNumberInput("#constraint-minimum", editingResource, units);
       const maximum = readNumberInput("#constraint-maximum", editingResource, units);
-      dependencies.setPlant(savePlantConstraintSet(dependencies.getPlant(), editingTarget, {
+      dependencies.setPlant(cleared ? replacePlantConstraints(dependencies.getPlant(), editingTarget, []) : savePlantConstraintSet(dependencies.getPlant(), editingTarget, {
         exact, minimum, maximum, integer: $("#constraint-integer").checked, powerOfTwo: $("#constraint-power-two").checked,
       }, dependencies.nextId));
       $("#constraint-editor").close();
-      dependencies.save(); dependencies.render(); dependencies.setStatus("Constraints saved"); editingTarget = undefined;
+      dependencies.save(); dependencies.render(); dependencies.setStatus(cleared ? "Constraints cleared" : "Constraints saved"); editingTarget = undefined;
     } catch (error) {
       const message = error instanceof Error ? error.message : "Invalid constraint";
       $("#constraint-error").textContent = message;
@@ -125,9 +121,11 @@ export function createConstraintUi(dependencies: Dependencies) {
 
   function clear() {
     if (!editingTarget) return;
-    dependencies.setPlant(replacePlantConstraints(dependencies.getPlant(), editingTarget, []));
-    $("#constraint-editor").close();
-    dependencies.save(); dependencies.render(); dependencies.setStatus("Constraints cleared"); editingTarget = undefined;
+    cleared = true;
+    for (const selector of ["#constraint-equals", "#constraint-minimum", "#constraint-maximum"]) $(selector).value = "";
+    $("#constraint-integer").checked = isDiscretePlantQuantity(editingTarget);
+    $("#constraint-power-two").checked = false;
+    $("#constraint-error").hidden = true;
   }
 
   function changeRateUnits() {
