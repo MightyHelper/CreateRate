@@ -64,14 +64,20 @@ state.pendingPort = undefined;
 renderCanvas(state);
 assert.match(world.innerHTML, /legacy-unresolved/);
 
-const savedPlant = { id: "keyboard", components: [{ id: "source", kind: "supply", resource }], connections: [], constraints: [] };
-const storage = new Map([["createrate:plant", JSON.stringify(savedPlant)]]);
+const storedPlant = { id: "saved", components: [{ id: "saved-source", kind: "supply", resource }], connections: [], constraints: [] };
+const storage = new Map([
+  ["createrate:plant", JSON.stringify(storedPlant)],
+  ["createrate:positions", JSON.stringify({ "saved-source": { x: 4000, y: 3000 } })],
+]);
 const handlers = new Map<string, ((event: any) => void)[]>();
 const elements = new Map<string, ReturnType<typeof keyboardElement>>();
 function keyboardElement(selector: string) {
   return {
     ...node(),
     id: selector.slice(1),
+    attributes: new Map<string, string>(),
+    setAttribute(name: string, value: string) { this.attributes.set(name, value); },
+    getBoundingClientRect: () => ({ width: 800, height: 600 }),
     addEventListener(name: string, handler: (event: any) => void) {
       const key = `${selector}:${name}`;
       handlers.set(key, [...(handlers.get(key) ?? []), handler]);
@@ -91,13 +97,20 @@ function keyboardQuery(selector: string) {
 Object.assign(globalThis, {
   document: { ...keyboardElement("document"), querySelector: keyboardQuery, hasFocus: () => true },
   window: keyboardElement("window"),
-  localStorage: { getItem: (key: string) => storage.get(key), setItem: (key: string, value: string) => storage.set(key, value) },
+  localStorage: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value) },
   MutationObserver: class { observe() {} },
   matchMedia: () => ({ matches: false }),
-  fetch: async () => new Response("[]"),
+  fetch: async (url: string) => url === "build/browser-recipes.json" ? Response.json([]) : new Response(null, { status: 404 }),
 });
 await import("../src/ui/index.ts");
-const target = { kind: "port-rate", port: { componentId: "source", direction: "output", resource } };
+await new Promise<void>((resolve) => setImmediate(resolve));
+
+// The browser entry point must frame a restored plant on startup.
+const restoredWorld = keyboardQuery("#world")!;
+assert.match(restoredWorld.innerHTML, /data-component="saved-source" transform="translate\(4000 3000\)"/);
+assert.equal(restoredWorld.attributes.get("transform"), "translate(-5652.5 -4272) scale(1.5)", "startup should center the saved source on the canvas");
+
+const target = { kind: "port-rate", port: { componentId: "saved-source", direction: "output", resource } };
 for (const handler of handlers.get("#selection-controls:click")!) {
   handler({ target: { closest: (selector: string) => selector === "[data-constraint-target]" ? { dataset: { constraintTarget: JSON.stringify(target) } } : null } });
 }
@@ -112,11 +125,11 @@ function pressKey(key: string, tagName = "BUTTON") {
 }
 for (const key of ["Delete", "Backspace"]) {
   pressKey(key);
-  assert.deepEqual(JSON.parse(storage.get("createrate:plant")!), savedPlant, `${key} must not delete the node behind the dialog`);
+  assert.deepEqual(JSON.parse(storage.get("createrate:plant")!), storedPlant, `${key} must not delete the node behind the dialog`);
 }
 assert.equal(pressKey("Escape"), true);
 assert.equal(keyboardQuery("#constraint-editor")?.open, false);
 assert.equal(pressKey("Backspace", "INPUT"), false);
-assert.deepEqual(JSON.parse(storage.get("createrate:plant")!), savedPlant);
+assert.deepEqual(JSON.parse(storage.get("createrate:plant")!), storedPlant);
 assert.equal(pressKey("Delete"), true);
 assert.deepEqual(JSON.parse(storage.get("createrate:plant")!).components, []);
