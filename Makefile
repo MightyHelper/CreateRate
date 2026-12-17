@@ -55,6 +55,9 @@ test: node_modules/.bin/esbuild node_modules/yaml/package.json
 	node build/legacy-fluid-repair.test.mjs
 	$(ESBUILD) tests/ui-reset.test.ts --bundle --platform=node --format=esm --outfile=build/ui-reset.test.mjs
 	node build/ui-reset.test.mjs
+	$(ESBUILD) src/cli.ts --bundle --platform=node --format=esm --outfile=build/cli-under-test.mjs
+	$(ESBUILD) tests/cli.test.ts --bundle --platform=node --format=esm --outfile=build/cli.test.mjs
+	node build/cli.test.mjs
 
 pages: build
 	mkdir -p build/site/src build/site/build build/site/data

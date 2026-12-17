@@ -298,12 +298,17 @@ function option(args: string[], name: string): string | undefined {
 }
 
 function options(args: string[], name: string): string[] {
-  const prefix = `--${name}=`;
+  const flag = `--${name}`;
+  const prefix = `${flag}=`;
   const values: string[] = [];
   for (let index = 0; index < args.length; index++) {
     const arg = args[index];
-    if (arg.startsWith(prefix)) values.push(arg.slice(prefix.length));
-    else if (arg === `--${name}` && args[index + 1] !== undefined) values.push(args[++index]);
+    if (arg !== flag && !arg.startsWith(prefix)) continue;
+    const value = arg === flag ? args[++index] : arg.slice(prefix.length);
+    if (!value?.trim() || (arg === flag && value.startsWith("--"))) {
+      throw new Error(`Missing value for ${flag}`);
+    }
+    values.push(value);
   }
   return values;
 }
@@ -315,7 +320,9 @@ function parseRate(value: string): [string, number] {
   const item = rawResource.startsWith("fluid:") || rawResource.startsWith("item:")
     ? rawResource
     : `item:${rawResource}`;
-  const rate = Number(value.slice(separator + 1));
+  const rawRate = value.slice(separator + 1);
+  if (!rawRate.trim()) throw new Error(`Missing rate for --input: ${value}`);
+  const rate = Number(rawRate);
   if (!Number.isFinite(rate) || rate < 0) throw new Error(`Invalid input rate: ${value}`);
   return [item, rate];
 }
