@@ -20,9 +20,28 @@ export type GestureDefinition = {
 export type GestureHandler = (payload?: any) => void;
 export type GestureHandlers = Record<string, GestureHandler>;
 
+type Point = { x: number; y: number };
+export type Tap = { target: string; time: number; point: Point; modified: boolean };
+const DOUBLE_TAP_MS = 420;
+export const HOLD_MS = 420;
+
+export function isDoubleTap(previous: Tap | undefined, current: Tap): boolean {
+  return !!previous && previous.target === current.target && previous.modified === current.modified
+    && current.time - previous.time < DOUBLE_TAP_MS && !exceedsDragThreshold(previous.point, current.point, 24);
+}
+
+export function exceedsDragThreshold(start: Point, point: Point, threshold = 4): boolean {
+  return Math.hypot(point.x - start.x, point.y - start.y) > threshold;
+}
+
+export function portGesture(pointerType: string, ctrlKey: boolean, process: boolean) {
+  if (pointerType !== "mouse") return "hold-or-link";
+  if (ctrlKey) return process ? "reorder-or-link" : "link";
+}
+
 export const gestureDefinitions: GestureDefinition[] = [
   { id: "canvas.select-all", context: "canvas", description: () => "Ctrl/⌘ + A · Select all nodes" },
-  { id: "selection.delete", context: "canvas", description: (state) => state.selectionCount ? "Del · Delete selection" : undefined },
+  { id: "selection.delete", context: "canvas", description: (state) => state.selectionCount ? "Delete / Backspace · Delete selection" : undefined },
   { id: "canvas.cancel-link", context: "canvas", description: (state) => state.pendingConnection ? "Esc · Cancel connection" : undefined },
   { id: "canvas.zoom", context: "canvas", description: (state) => state.modality === "mouse" ? "Scroll · Zoom at cursor" : "Pinch · Zoom" },
   { id: "canvas.pan-middle", context: "canvas", description: (state) => state.modality === "mouse" ? "Middle-drag · Pan canvas" : undefined },
@@ -32,41 +51,39 @@ export const gestureDefinitions: GestureDefinition[] = [
     ? state.pendingConnection ? "Double-click · Add and connect matching process" : "Double-click · Add process"
     : state.pendingConnection ? "Double-tap · Add and connect matching process" : "Double-tap · Add process" },
   { id: "background.add-item", context: "background", description: (state) => state.modality === "mouse"
-    ? state.pendingConnection ? "Shift + double-click · Add and connect matching item" : "Shift + double-click · Add item source/sink"
-    : state.pendingConnection ? "Shift + double-tap · Add and connect matching item" : "Shift + double-tap · Add item source/sink" },
-  { id: "component.select", context: "component", description: () => "Click/tap · Select" },
+    ? state.pendingConnection ? "Shift + double-click · Add and connect matching item" : "Shift + double-click · Add source, sink, or pool"
+    : state.pendingConnection ? "Shift + double-tap · Add and connect matching item" : "Shift + double-tap · Add source, sink, or pool" },
+  { id: "component.select", context: "component", description: () => "Click/tap body or Enter / Space when focused · Select" },
   { id: "component.move", context: "component", description: (state) => state.modality === "mouse" ? "Drag · Move" : "Hold, then drag · Move" },
-  { id: "component.cancel-drag", context: "component", description: (state) => state.draggingComponent ? "Drag off-screen · Cancel move" : undefined },
+  { id: "component.cancel-drag", context: "canvas", description: (state) => state.draggingComponent ? "Esc / release off-screen · Cancel move or duplicate" : undefined },
   { id: "component.duplicate", context: "component", description: (state) => state.modality === "mouse" ? "Alt + drag · Duplicate selection" : undefined },
   { id: "component.box-select", context: "canvas", description: (state) => state.modality === "mouse" ? "Shift + drag · Box select" : undefined },
   { id: "process.reorder-input-output", context: "port", description: (state) => state.modality === "mouse" && state.hoveredKind === "process" ? "Ctrl + drag · Reorder ports" : undefined },
-  { id: "port.connect", context: "port", description: (state) => state.hoveredKind !== "pool" && (state.modality === "mouse"
-    ? state.pendingConnection ? "Ctrl-click matching port · Connect (same port cancels)" : "Ctrl-click · Start connection"
-    : state.pendingConnection ? "Tap matching port · Connect (origin cancels)" : "Tap port · Start connection") },
+  { id: "port.connect", context: "port", description: (state) => state.modality === "mouse"
+    ? state.pendingConnection ? "Ctrl-click matching port · Toggle connection (origin cancels)" : "Ctrl-click · Start connection"
+    : state.pendingConnection ? "Tap matching port · Toggle connection (origin cancels)" : "Tap port · Start connection" },
   { id: "boundary.expand", context: "boundary", description: (state) => {
     const action = state.hoveredKind === "supply" ? "Produce" : "Use";
     return `${state.modality === "mouse" ? "Double-click" : "Double-tap"} · ${action} ${state.hoveredResource ?? "item"}`;
   } },
-  { id: "boundary.expand-reverse", context: "boundary", description: (state) => state.modality === "mouse"
-    ? `Ctrl + double-click · ${state.hoveredKind === "supply" ? "Use" : "Produce"} ${state.hoveredResource ?? "item"}`
-    : undefined },
+  { id: "boundary.expand-reverse", context: "boundary", description: (state) =>
+    `Ctrl + ${state.modality === "mouse" ? "double-click" : "double-tap"} · ${state.hoveredKind === "supply" ? "Use" : "Produce"} ${state.hoveredResource ?? "item"}` },
   { id: "boundary.merge", context: "boundary", description: (state) => state.draggingComponent && (state.selectedKind === "supply" || state.selectedKind === "demand")
     ? "Drop dragged square here · Merge or connect" : undefined },
-  { id: "pool.connect", context: "pool", description: (state) => state.modality === "mouse"
-    ? state.pendingConnection ? "Click pool port · Connect" : "Ctrl-click pool port · Start connection"
-    : state.pendingConnection ? "Tap pool port · Connect" : "Tap pool port · Start connection" },
-  { id: "arrow.select", context: "arrow", description: () => "Click/tap · Select flow" },
-  { id: "arrow.insert-pool", context: "arrow", description: (state) => state.modality === "mouse" ? "Right-click · Insert storage pool" : "Long-press · Insert storage pool" },
-  { id: "arrow.split", context: "arrow", description: (state) => state.modality === "mouse" ? "Ctrl + right-click · Split into source and sink" : "Shift + long-press · Split into source and sink" },
-  { id: "selection.secondary", context: "selection", description: (state) => state.selectedKind === "arrow" ? "Selection panel · Mark flow secondary/primary" : undefined },
+  { id: "arrow.select", context: "arrow", description: () => "Click/tap or Enter / Space when focused · Select flow" },
+  { id: "arrow.insert-pool", context: "arrow", description: (state) => state.modality === "mouse" ? "Right-click · Insert storage pool" : "Long-press flow · Insert storage pool" },
+  { id: "arrow.split", context: "arrow", description: (state) => state.modality === "mouse" ? "Ctrl/Shift + right-click · Split into source and sink" : "Shift + long-press · Split into source and sink" },
+  { id: "selection.secondary", context: "selection", description: (state) => state.selectedKind === "arrow" ? "Selection panel · Insert pool, split flow, or mark primary/secondary" : state.selectedKind === "supply" || state.selectedKind === "demand" ? "Selection panel · Produce or use the resource" : undefined },
   { id: "controls.menu", context: "controls", description: (state) => state.menuOpen ? "Click menu · Close actions" : "Click menu · Open actions" },
   { id: "controls.dismiss-menu", context: "canvas", description: (state) => state.menuOpen ? "Esc / click outside · Close menu" : undefined },
+  { id: "controls.add-process", context: "controls", description: (state) => state.menuOpen ? "Add process · Choose a recipe" : undefined },
+  { id: "controls.add-item", context: "controls", description: (state) => state.menuOpen ? "Add item · Choose a source, sink, or pool" : undefined },
   { id: "controls.fit-view", context: "controls", description: (state) => state.menuOpen ? "Fit view · Frame the plant" : undefined },
   { id: "controls.reset", context: "controls", description: (state) => state.menuOpen ? "Reset · Clear the plant" : undefined },
   { id: "controls.export-full", context: "controls", description: (state) => state.menuOpen ? "Export full · Copy layout and graph" : undefined },
   { id: "controls.export-graph", context: "controls", description: (state) => state.menuOpen ? "Export graph · Copy recipes and constraints" : undefined },
   { id: "controls.import", context: "controls", description: (state) => state.menuOpen ? "Import · Read plant from clipboard" : undefined },
-  { id: "constraint.edit", context: "constraint", description: () => "Click rate · Edit constraint" },
+  { id: "constraint.edit", context: "constraint", description: () => "Click/tap · Edit constraint" },
   { id: "constraint.move-node", context: "constraint", description: (state) => !state.hoveredKind ? undefined
     : state.modality === "mouse" ? "Drag rate · Move node" : "Hold, then drag rate · Move node" },
   { id: "dialog.close", context: "modal", description: () => "Esc / Close button · Close dialog" },

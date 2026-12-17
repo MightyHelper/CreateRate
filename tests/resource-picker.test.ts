@@ -35,3 +35,26 @@ assert.match(element("#item-options").innerHTML, /green/);
 const { resourceKey } = await import("../src/plant.ts");
 element("#item-options").handlers.click({ target: { closest: () => ({ dataset: { itemKind: "supply", itemType: "fluid", itemId: "railways:paint", itemKey: resourceKey(paintVariants[1]) } }) } });
 assert.deepEqual(picked, paintVariants[1]);
+
+let cancelled = 0;
+pickers.openItemPicker({ x: 0, y: 0 }, paintVariants, ["pool"], () => { cancelled++; });
+element("#item-picker").handlers.close();
+element("#item-picker").handlers.close();
+assert.equal(cancelled, 1);
+
+let firstResultClicks = 0, prevented = 0;
+const pressEnter = (search: string) => element(search).handlers.keydown({ key: "Enter", preventDefault: () => { prevented++; } });
+for (const [search, options, choice] of [
+  ["#recipe-search", "#recipe-options", "[data-recipe]"],
+  ["#item-search", "#item-options", "[data-item-kind]"],
+]) {
+  element(options).querySelector = () => undefined;
+  pressEnter(search);
+  element(options).querySelector = (selector: string) => {
+    assert.equal(selector, choice);
+    return { click: () => { firstResultClicks++; } };
+  };
+  pressEnter(search);
+}
+assert.equal(prevented, 4);
+assert.equal(firstResultClicks, 2);

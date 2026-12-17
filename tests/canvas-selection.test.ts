@@ -9,6 +9,8 @@ const state = { plant: { id: "plant", components: [{ id: "same", kind: "supply",
 renderCanvas(state);
 assert.match(world.innerHTML, /class="edge-group selected"/);
 assert.doesNotMatch(world.innerHTML, /class="resource selected"/);
+assert.match(world.innerHTML, /class="edge-label [^"]*" data-constraint-target="[^"]*connection-rate/);
+assert.match(world.innerHTML, /class="resource " tabindex="0" data-component="same"/);
 state.selectedIds.add("same");
 renderCanvas(state);
 assert.match(world.innerHTML, /class="resource selected"/);

@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import { ingredientAccepts } from "../src/recipe-queries.ts";
-import { cancelDrag, gestureContextPath, movedPositions } from "../src/ui/gestures.ts";
+import { cancelDrag, exceedsDragThreshold, gestureContextPath, isDoubleTap, movedPositions, portGesture } from "../src/ui/gestures.ts";
 
 const input = { type: "item" as const, id: "#forge:ingots", alternatives: ["minecraft:iron_ingot"] };
 assert.equal(ingredientAccepts(input, { type: "item", id: "minecraft:iron_ingot" }), true);
@@ -13,6 +13,21 @@ assert.deepEqual(cancelDrag({ kind: "move", origins: { a: { x: 2, y: 3 } } }, st
 assert.equal(cancelDrag({ kind: "duplicate", initialPlant: "original", initialSelected: "old", initialSelectedIds: ["old"] }, state).plant, "original");
 const element = { closest: (selector: string) => selector === "g[data-component]" ? { classList: { contains: () => false } } : null };
 assert.deepEqual(gestureContextPath(element as unknown as Element), ["boundary", "component", "canvas"]);
+for (const process of [false, true]) {
+  assert.equal(portGesture("touch", false, process), "hold-or-link");
+  assert.equal(portGesture("mouse", false, process), undefined);
+  assert.equal(portGesture("mouse", true, process), process ? "reorder-or-link" : "link");
+}
+assert.equal(exceedsDragThreshold({ x: 0, y: 0 }, { x: 4, y: 0 }), false);
+assert.equal(exceedsDragThreshold({ x: 0, y: 0 }, { x: 4, y: 1 }), true);
+for (const target of ["background", "boundary:source"]) {
+  const tap = { target, time: 10, point: { x: 0, y: 0 }, modified: false };
+  assert.equal(isDoubleTap(tap, { ...tap, time: 429 }), true);
+  assert.equal(isDoubleTap(tap, { ...tap, time: 430 }), false);
+  assert.equal(isDoubleTap(tap, { ...tap, time: 50, modified: true }), false);
+  assert.equal(isDoubleTap(tap, { ...tap, time: 50, target: "other" }), false);
+  assert.equal(isDoubleTap(tap, { ...tap, time: 50, point: { x: 25, y: 0 } }), false);
+}
 
 // Exercise the shared acceptance rule through plant inspection and editing.
 const { inspectPlant } = await import("../src/plant-analysis.ts");
