@@ -1,6 +1,6 @@
 import type { Plant, PlantComponent, PlantQuantityRef, PortRef, Resource } from "../plant.ts";
 import { resourceKey } from "../plant.ts";
-import { canAttachPlantResource, constraintTargetsFor, legacyFluidPorts, machineLayoutForRecipe, perMinuteToDisplayRate, plantProcessMetrics, plantQuantityState, rateDisplayUnit, recipeOutputPorts } from "../core/index.ts";
+import { canAttachPlantResource, constraintTargetsFor, legacyFluidPorts, machineLayoutForRecipe, plantProcessMetrics, recipeOutputPorts } from "../core/index.ts";
 import type { MachineLayout } from "../core/index.ts";
 import type { RateDisplayUnits } from "../core/index.ts";
 import { resourceChoice } from "../recipe-choices.ts";
@@ -9,6 +9,8 @@ import type { Ingredient, MachineLayoutRules, MachineModel, MachineModelElement,
 import type { PlantRateAnalysis, RateValue } from "../plant-analysis.ts";
 import { rasterizeModel } from "./model-raster.ts";
 import type { RasterModel, RasterTriangle } from "./model-raster.ts";
+import { formatNumber, rateText } from "./rate-display.ts";
+import { machineCountDisplay, processQuantityDisplay, stressQuantity } from "./quantity-display.ts";
 
 const $ = <T extends Element>(selector: string) => document.querySelector<T>(selector)!;
 
@@ -311,8 +313,8 @@ function processNodeMarkup(component: Extract<PlantComponent, { kind: "process" 
   const machineCountMultiplier = layout?.machineCountMultiplier ?? 1;
   const metrics = plantProcessMetrics(plant, component.id, recipe, state.rateAnalysis);
   const rpm = recipe ? processQuantityDisplay(plant, component.id, "rpm", metrics.rpm) : { text: "?", state: "underconstrained" };
-  const machines = recipe ? processQuantityDisplay(plant, component.id, "machine-count", metrics.machineCount, machineCountMultiplier) : { text: "?", state: "underconstrained" };
-  const stress = recipe ? processQuantityDisplay(plant, component.id, "stress", metrics.stress) : { text: "?", state: "underconstrained" };
+  const machines = recipe ? machineCountDisplay(plant, component.id, metrics.machineCount, machineCountMultiplier) : { text: "?", state: "underconstrained" };
+  const stress = processQuantityDisplay(plant, component.id, "stress", stressQuantity(metrics));
   const primaryMeta = [
     ...(metrics.requiresRpm ? [`RPM <tspan class="${rpm.state}">${esc(rpm.text)}</tspan>`] : []),
     `Machines <tspan class="${machines.state}">${esc(machines.text)}</tspan>`,
@@ -520,39 +522,6 @@ export function connectionLanes(state: CanvasState): Map<string, number> {
   return lanes;
 }
 
-function processQuantityDisplay(plant: Plant, componentId: string, kind: "rpm" | "machine-count" | "stress" | "stack-size", measured: number | undefined, machineCountMultiplier = 1) {
-  const state = plantQuantityState(plant, componentId, kind, measured);
-  const constraints = state.constraints;
-  if (kind === "machine-count" && measured === undefined && machineCountMultiplier > 1 && constraints.length === 0) {
-    return { text: `? × ${machineCountMultiplier}`, state: "underconstrained" };
-  }
-  if (kind === "machine-count" && measured !== undefined && !state.exact) {
-    const minimums = constraints.filter((constraint) => constraint.kind === "bound" && constraint.relation === "at-least").map(({ value }) => value * machineCountMultiplier);
-    let minimum = Math.max(Math.ceil(measured * machineCountMultiplier), ...minimums);
-    const powerOfTwo = constraints.some((constraint) => constraint.kind === "power-of-two");
-    if (powerOfTwo) minimum = 2 ** Math.ceil(Math.log2(Math.max(minimum, 1)));
-    const maximums = constraints.filter((constraint) => constraint.kind === "bound" && constraint.relation === "at-most").map(({ value }) => value * machineCountMultiplier);
-    const restrictions = [
-      ...(maximums.length ? [`≤ ${formatNumber(Math.min(...maximums))}`] : []),
-      ...(powerOfTwo ? ["2ⁿ"] : []),
-    ];
-    return {
-      text: `≥ ${formatNumber(minimum)}${restrictions.length ? ` · ${restrictions.join(" · ")}` : ""}`,
-      state: state.constrained ? "constrained" : "derived",
-    };
-  }
-  const imposed = constraints.flatMap((constraint) => {
-    if (constraint.kind === "integer") return ["int"];
-    if (constraint.kind === "power-of-two") return ["2ⁿ"];
-    const value = kind === "machine-count" ? constraint.value * machineCountMultiplier : constraint.value;
-    return [`${constraint.relation === "equals" ? "=" : constraint.relation === "at-least" ? "≥" : "≤"} ${formatNumber(value)}`];
-  });
-  if (state.integer && !imposed.includes("int")) imposed.push("int");
-  const text = state.constrained ? state.exact || measured === undefined ? imposed.join(" ") : `${formatNumber(measured)} (${imposed.join(" ")})`
-    : measured === undefined ? imposed.join(" ") || "?" : `${formatNumber(measured)}${imposed.length ? ` ${imposed.join(" ")}` : ""}`;
-  return { text, state: state.constrained ? "constrained" : measured === undefined ? "underconstrained" : "derived" };
-}
-
 function rateForPort(analysis: PlantRateAnalysis | undefined, target: Extract<PlantQuantityRef, { kind: "port-rate" }>): RateValue | undefined {
   return analysis?.portRates.find(({ port }) => port.componentId === target.port.componentId && port.direction === target.port.direction && resourceKey(port.resource) === resourceKey(target.port.resource))?.rate;
 }
@@ -560,18 +529,6 @@ function rateForConnection(analysis: PlantRateAnalysis | undefined, connectionId
 function rateClass(rate: RateValue | undefined): string {
   const state = !rate || rate.state === "underconstrained" ? "underconstrained" : rate.state;
   return rate?.surplus !== undefined && rate.surplus > 1e-7 ? `${state} surplus` : state;
-}
-function rateText(rate: RateValue | undefined, resource: Resource, units: RateDisplayUnits): string {
-  const unit = rateDisplayUnit(resource, units);
-  if (!rate || rate.state === "underconstrained") {
-    if (!rate) return `? ${unit}`;
-    const minimum = perMinuteToDisplayRate(rate.minimum, resource, units);
-    const maximum = rate.maximum === undefined ? undefined : perMinuteToDisplayRate(rate.maximum, resource, units);
-    const range = maximum === undefined ? minimum > 0 ? `≥ ${formatNumber(minimum)}` : "?"
-      : minimum === maximum ? formatNumber(minimum) : minimum === 0 ? `≤ ${formatNumber(maximum)}` : `${formatNumber(minimum)}–${formatNumber(maximum)}`;
-    return `${range} ${unit}${rate.powerOfTwo ? " · 2ⁿ" : rate.integer ? " · int" : ""}`;
-  }
-  return rate.state === "conflict" ? "!" : `${formatNumber(perMinuteToDisplayRate(rate.perMinute, resource, units))} ${unit}`;
 }
 function resourceIconMarkup(resource: Pick<Ingredient, "type" | "id" | "alternatives">, state: CanvasState, className: string, x: number, y: number, size: number): string | undefined {
   const { tagId, members: alternatives } = resourceChoice(resource);
@@ -883,7 +840,6 @@ function connectionPath(from: CanvasPoint, to: CanvasPoint, returnLaneY?: number
   const control2 = { x: to.x - toTangent.x * handle, y: to.y - toTangent.y * handle };
   return `M ${from.x} ${from.y} C ${control1.x} ${control1.y}, ${control2.x} ${control2.y}, ${to.x} ${to.y}`;
 }
-function formatNumber(value: number): string { return new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(value); }
 function probabilityText(chance: number): string { return `${formatNumber(chance <= 1 ? chance * 100 : chance)}%`; }
 function short(id: string): string { return id.split(":").at(-1)!.replaceAll("_", " "); }
 function wrapProcessTitle(title: string, maxLength = 30): string[] {

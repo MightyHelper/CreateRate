@@ -4,6 +4,9 @@ import { readFileSync } from "node:fs";
 import { addPlantRecipe, analyzePlantRates, capacityForRecipe, createPlant, feasibleTimingsForRecipe, getRecipe, parsePlantTransferYaml, plantTransferYaml, recipesProducing, timingForRecipe } from "../src/core.ts";
 import { resourceKey } from "../src/plant.ts";
 import { plantProcessMetrics } from "../src/core/plant-analysis.ts";
+import { summarizeEquipment } from "../src/ui/plant-summaries.ts";
+import { defaultRateDisplayUnits } from "../src/core/rate-units.ts";
+import machineLayoutRules from "../data/machine-layout-rules.json";
 
 const plant = parsePlantTransferYaml(readFileSync(new URL("../tests/resources/machine-bound.yaml", import.meta.url), "utf8")).plant;
 const process = plant.components.find((component) => component.kind === "process" && component.recipeId === "create:mixing/andesite_alloy");
@@ -79,6 +82,21 @@ const unsupported = { ...mixer, machine: "unsupported" };
 assert.notEqual(analyzeWithRecipes(operatingPlant, new Map([[unsupported.id, unsupported]])).status, "conflicting");
 
 const wheels = { ...recipe, machine: "crushing_wheels" };
+const equipmentPlant = { ...createPlant("equipment"), components: [
+  { id: "wheels", kind: "process" as const, recipeId: crushingId },
+  { id: "another-wheels", kind: "process" as const, recipeId: crushingId },
+], constraints: [
+  { id: "speed", kind: "bound" as const, relation: "equals" as const, value: 64, target: { kind: "rpm" as const, componentId: "wheels" } },
+  { id: "count", kind: "bound" as const, relation: "equals" as const, value: 3, target: { kind: "machine-count" as const, componentId: "wheels" } },
+] };
+const equipment = summarizeEquipment({
+  plant: equipmentPlant, recipesById: new Map([[crushingId, crushing]]),
+  machineLayoutRules, rateDisplayUnits: defaultRateDisplayUnits(),
+});
+assert.deepEqual(equipment.equipment.get("crushing_wheel"), { quantity: { value: 6, relation: "exact" }, unresolved: true });
+assert.deepEqual(equipment.stress, { value: 3072, relation: "exact" });
+assert.equal(equipment.missingStress, 1);
+
 const wheelPlant = { ...operatingPlant, components: [{ id: "mixer", kind: "process" as const, recipeId: wheels.id }], constraints: [{ ...operatingPlant.constraints[0], value: 0 }] };
 assert.equal(analyzeWithRecipes(wheelPlant, new Map([[wheels.id, wheels]])).status, "conflicting");
 const invalidStack = { ...wheelPlant, constraints: [{ id: "stack", kind: "bound" as const, relation: "equals" as const, value: 0, target: { kind: "stack-size" as const, componentId: "mixer" } }] };
