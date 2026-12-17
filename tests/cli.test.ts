@@ -14,6 +14,24 @@ function run(args: string[]) {
   return result;
 }
 
+test("rejects unknown options for the selected command", () => {
+  for (const [args, flag, suffix] of [
+    [time, "--stack-szie", ["--stack-szie", "64"]],
+    [capacity, "--stack-szie", ["--stack-szie=64"]],
+    [time, "--target", ["--target", "10"]],
+    [["recipes", "unresolved"], "--typo", ["--typo"]],
+    [["rates", "-"], "--typo", ["--typo"]],
+    [["terminal"], "-x", ["-x"]],
+    [["help"], "--typo", ["--typo"]],
+  ] as const) {
+    const result = run([...args, ...suffix]);
+    assert.equal(result.status, 1, `${JSON.stringify(suffix)}: ${result.stderr || result.stdout}`);
+    assert.ok(result.stderr.includes(`Unknown option: ${flag}`), result.stderr);
+    if (flag === "--stack-szie") assert.match(result.stderr, /Valid options: .*--stack-size/);
+    assert.equal(result.stdout, "");
+  }
+});
+
 for (const [flag, args] of [["--stack-size", time], ["--rpm", time], ["--target", capacity], ["--input", capacity]] as const) {
   test(`rejects missing or blank values for ${flag}`, () => {
     for (const suffix of [[flag], [`${flag}=`], [flag, ""], [`${flag}=  `], [flag, "--rpm=64"]]) {
@@ -36,6 +54,14 @@ test("accepts explicit zero rates and both option syntaxes", () => {
   const result = run(capacity);
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /Available inputs support: 0\.00/);
+});
+
+test("lists fractional and whole recipe chances without rounding or padding", () => {
+  const result = run(["recipes", "minecraft:coal"]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(result.stdout.includes("1 create:experience_nugget (75% chance)"));
+  const coalOre = result.stdout.split("\n").find((line) => line.startsWith("  1 minecraft:coal_ore ->") && line.includes("minecraft:cobblestone"));
+  assert.match(coalOre ?? "", /1 minecraft:cobblestone \(12\.5% chance\)$/);
 });
 
 for (const [stackSize, flags] of [[1, []], [64, ["--stack-size", "64"]]] as const) {

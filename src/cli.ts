@@ -21,29 +21,33 @@ const useColor = !!process.stdout.isTTY && !process.env.NO_COLOR && process.env.
 const [command, ...args] = process.argv.slice(2);
 
 try {
+  const options = parseOptions(args, command === "capacity"
+    ? ["--rpm", "--stack-size", "--input", "--target"]
+    : command === "time" ? ["--rpm", "--stack-size"] : []);
+
   if (command === "recipes") {
     if (args[0] === "unresolved") showUnresolvedRecipes();
     else showRecipes(required(args[0], "resource id"));
   } else if (command === "time") {
     const recipe = requireRecipe(args[0]);
-    const rpm = numberOption(args, "rpm", 0);
-    const stackSize = numberOption(args, "stack-size", 1);
+    const rpm = numberOption(options, "--rpm", 0);
+    const stackSize = numberOption(options, "--stack-size", 1);
     const timing = timingForRecipe(recipe.id, rpm, stackSize);
     console.log(`${recipe.id}${heatLabel(recipe)}: first output in ${timing.firstBatchTicks} ticks (${timing.firstBatchSeconds.toFixed(2)} s)`);
     console.log(`Steady cycle: ${timing.cycleTicks} ticks (${timing.cycleSeconds.toFixed(2)} s)`);
   console.log(`Capacity: ${timing.outputPerMinute.toFixed(2)} ${formatResource(recipe.output)}/min per machine`);
   } else if (command === "capacity") {
     const recipe = requireRecipe(args[0]);
-    const rpm = numberOption(args, "rpm", 0);
-    const stackSize = numberOption(args, "stack-size", 1);
+    const rpm = numberOption(options, "--rpm", 0);
+    const stackSize = numberOption(options, "--stack-size", 1);
     const inputRates = Object.fromEntries(
-      options(args, "input").map(parseRate),
+      (options.get("--input") ?? []).map(parseRate),
     );
     const capacity = capacityForRecipe(
       recipe.id,
       rpm,
       inputRates,
-      numberOption(args, "target"),
+      numberOption(options, "--target"),
       stackSize,
     );
     showCapacity(recipe, capacity, rpm, stackSize);
@@ -224,6 +228,7 @@ function showRecipes(item: string): void {
   const recipes = recipesProducing(item);
   if (recipes.length === 0) throw new Error(`No known recipes produce ${item}`);
 
+  const formatChance = new Intl.NumberFormat("en-US", { style: "percent", maximumFractionDigits: 2 });
   console.log(version());
   for (const recipe of recipes) {
     const machine = recipe.machine ? `, ${recipe.machine}` : "";
@@ -232,7 +237,7 @@ function showRecipes(item: string): void {
     const conditional = recipe.conditional ? ", condition unknown" : "";
     console.log(`\n${recipe.id}${source} (${recipe.method}${machine}${config}${heatLabel(recipe, true)}${conditional})`);
     const outputs = recipe.outputs.map((output) => {
-      const chance = output.chance === undefined ? "" : ` (${(output.chance * 100).toFixed(0)}% chance)`;
+      const chance = output.chance === undefined ? "" : ` (${formatChance.format(output.chance)} chance)`;
       return `${output.amount} ${formatResource(output.resource)}${chance}`;
     });
     console.log(`  ${recipe.inputs.map((input) => `${input.amount} ${formatResource(input)}`).join(" + ")} -> ${outputs.join(" + ")}`);
@@ -288,32 +293,32 @@ function requireRecipe(id: string | undefined): Recipe {
   return recipe;
 }
 
-function numberOption(args: string[], name: string, defaultValue?: number): number {
-  const value = option(args, name);
+function numberOption(options: Map<string, string[]>, flag: string, defaultValue?: number): number {
+  const value = options.get(flag)?.at(-1);
   const number = value === undefined && defaultValue !== undefined ? defaultValue : Number(value);
-  if (!Number.isFinite(number)) throw new Error(`--${name} must be a number`);
+  if (!Number.isFinite(number)) throw new Error(`${flag} must be a number`);
   return number;
 }
 
-function option(args: string[], name: string): string | undefined {
-  const values = options(args, name);
-  return values.at(-1);
-}
-
-function options(args: string[], name: string): string[] {
-  const flag = `--${name}`;
-  const prefix = `${flag}=`;
-  const values: string[] = [];
+function parseOptions(args: string[], allowed: string[]): Map<string, string[]> {
+  const options = new Map<string, string[]>();
   for (let index = 0; index < args.length; index++) {
     const arg = args[index];
-    if (arg !== flag && !arg.startsWith(prefix)) continue;
-    const value = arg === flag ? args[++index] : arg.slice(prefix.length);
-    if (!value?.trim() || (arg === flag && value.startsWith("--"))) {
+    if (arg === "-" || !arg.startsWith("-")) continue;
+    const separator = arg.indexOf("=");
+    const flag = separator === -1 ? arg : arg.slice(0, separator);
+    if (!allowed.includes(flag)) {
+      throw new Error(`Unknown option: ${flag}${allowed.length ? `. Valid options: ${allowed.join(", ")}` : ""}`);
+    }
+    const value = separator === -1 ? args[++index] : arg.slice(separator + 1);
+    if (!value?.trim() || (separator === -1 && value.startsWith("--"))) {
       throw new Error(`Missing value for ${flag}`);
     }
-    values.push(value);
+    const values = options.get(flag);
+    if (values) values.push(value);
+    else options.set(flag, [value]);
   }
-  return values;
+  return options;
 }
 
 function parseRate(value: string): [string, number] {
