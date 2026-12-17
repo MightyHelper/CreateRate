@@ -1,5 +1,6 @@
 import { strict as assert } from "node:assert";
 import type { Plant, PlantQuantityRef } from "../src/plant.ts";
+import type { Recipe } from "../src/recipes.ts";
 
 const elements = new Map<string, any>();
 function element(selector: string) {
@@ -74,3 +75,34 @@ let submitted = false;
 element("#constraint-form").handlers.submit({ preventDefault: () => { submitted = true; } });
 assert.equal(submitted, true);
 assert.equal(plant.constraints.length, 0);
+
+const paintRecipe: Recipe = {
+  id: "railways:mixing/palettes/dye/gray_from_black_white",
+  method: "mixing",
+  inputs: [
+    { type: "fluid", id: "railways:paint", amount: 125, nbt: { Color: "black" } },
+    { type: "fluid", id: "railways:paint", amount: 125, nbt: { Color: "white" } },
+  ],
+  output: { type: "fluid", id: "railways:paint", nbt: { Color: "gray" } },
+  outputAmount: 250,
+  outputs: [{ resource: { type: "fluid", id: "railways:paint", nbt: { Color: "gray" } }, amount: 250 }],
+};
+const mixer = { id: "mixer", kind: "process", recipeId: paintRecipe.id } as const;
+const paintUi = createConstraintUi({
+  getPlant: () => ({ ...plant, components: [mixer] }),
+  getRecipe: (id) => id === paintRecipe.id ? paintRecipe : undefined,
+  setPlant() {}, save() {}, render() {}, setStatus() {}, nextId: (prefix) => prefix,
+  dispatchGesture() {}, closeDialog() {},
+});
+const paintButtons = [...paintUi.controlsFor(mixer).matchAll(/>Input paint([^<]*)<\/button>/g)].map((match) => match[1]);
+const paintTitles = paintRecipe.inputs.map((resource) => {
+  paintUi.open({ kind: "port-rate", port: { componentId: mixer.id, direction: "input", resource } });
+  return element("#constraint-title").textContent;
+});
+assert.deepEqual({ paintButtons, paintTitles }, {
+  paintButtons: [" {&quot;Color&quot;:&quot;black&quot;} · ? mB/min", " {&quot;Color&quot;:&quot;white&quot;} · ? mB/min"],
+  paintTitles: [
+    'Set input rate constraint · paint {"Color":"black"}',
+    'Set input rate constraint · paint {"Color":"white"}',
+  ],
+});
