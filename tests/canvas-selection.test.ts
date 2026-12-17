@@ -9,6 +9,8 @@ const state = { plant: { id: "plant", components: [{ id: "same", kind: "supply",
 renderCanvas(state);
 assert.match(world.innerHTML, /class="edge-group selected"/);
 assert.doesNotMatch(world.innerHTML, /class="resource selected"/);
+assert.match(world.innerHTML, /class="edge-label [^"]*" data-constraint-target="[^"]*connection-rate/);
+assert.match(world.innerHTML, /class="resource " tabindex="0" data-component="same"/);
 state.selectedIds.add("same");
 renderCanvas(state);
 assert.match(world.innerHTML, /class="resource selected"/);
@@ -64,13 +66,16 @@ assert.match(world.innerHTML, /legacy-unresolved/);
 
 const savedPlant = { id: "keyboard", components: [{ id: "source", kind: "supply", resource }], connections: [], constraints: [] };
 const storage = new Map([["createrate:plant", JSON.stringify(savedPlant)]]);
-const handlers = new Map<string, (event: any) => void>();
+const handlers = new Map<string, ((event: any) => void)[]>();
 const elements = new Map<string, ReturnType<typeof keyboardElement>>();
 function keyboardElement(selector: string) {
   return {
     ...node(),
     id: selector.slice(1),
-    addEventListener(name: string, handler: (event: any) => void) { handlers.set(`${selector}:${name}`, handler); },
+    addEventListener(name: string, handler: (event: any) => void) {
+      const key = `${selector}:${name}`;
+      handlers.set(key, [...(handlers.get(key) ?? []), handler]);
+    },
     querySelectorAll: () => [],
     open: false,
     showModal() { this.open = true; },
@@ -93,12 +98,16 @@ Object.assign(globalThis, {
 });
 await import("../src/ui/index.ts");
 const target = { kind: "port-rate", port: { componentId: "source", direction: "output", resource } };
-handlers.get("#plant-canvas:click")!({ target: { closest: () => ({ dataset: { constraintTarget: JSON.stringify(target) } }) } });
+for (const handler of handlers.get("#selection-controls:click")!) {
+  handler({ target: { closest: (selector: string) => selector === "[data-constraint-target]" ? { dataset: { constraintTarget: JSON.stringify(target) } } : null } });
+}
 assert.equal(keyboardQuery("#constraint-editor")?.open, true);
 assert.equal(keyboardQuery("#selection-info")?.hidden, false);
 function pressKey(key: string, tagName = "BUTTON") {
   let prevented = false;
-  handlers.get("window:keydown")!({ key, target: { tagName }, preventDefault: () => { prevented = true; } });
+  for (const handler of handlers.get("window:keydown")!) {
+    handler({ key, target: { tagName }, preventDefault: () => { prevented = true; } });
+  }
   return prevented;
 }
 for (const key of ["Delete", "Backspace"]) {
