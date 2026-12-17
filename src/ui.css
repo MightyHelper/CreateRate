@@ -171,6 +171,11 @@ main { position: absolute; inset: 0; }
 .pool-rate { fill: var(--balanced); font: italic 10px system-ui, sans-serif; cursor: pointer; }
 .pool-rate.constrained { font-style: normal; text-decoration: underline; text-underline-offset: 2px; }
 .pool-rate.conflict { fill: #ff8378; }
+.overview-title { fill: #edf4ee; font: 600 26px system-ui, sans-serif; pointer-events: none; }
+[data-detail="overview"] .edge { stroke-width: 1.5; }
+[data-detail="overview"] .edge-group.selected .edge { stroke-width: 2.5; }
+[data-detail="overview"] :is(.process-body, .resource-body, .pool-body) { vector-effect: non-scaling-stroke; stroke-width: 1; }
+[data-detail="overview"] :is(.process.selected .process-body, .resource.selected .resource-body, .pool.selected .pool-body, .pool-body.link-active) { stroke-width: 2; }
 
 @media (max-width: 700px) {
   .recipe-picker-body { grid-template-columns: 1fr; grid-template-rows: minmax(130px, .8fr) minmax(190px, 1.2fr); }

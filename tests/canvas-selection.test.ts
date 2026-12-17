@@ -1,8 +1,15 @@
 import { strict as assert } from "node:assert";
-import { clampCanvasZoom, fitCanvasView, renderCanvas } from "../src/ui/canvas.ts";
+import { canvasDetailLevel, clampCanvasZoom, fitCanvasView, marqueeSelection, renderCanvas, updateCanvasView } from "../src/ui/canvas.ts";
 import type { CanvasState } from "../src/ui/canvas.ts";
 const resource = { type: "item" as const, id: "iron" };
-const node = () => ({ innerHTML: "", setAttribute() {}, hidden: false });
+function node() {
+  const attributes = new Map<string, string>();
+  return {
+    innerHTML: "", hidden: false,
+    setAttribute(name: string, value: string) { attributes.set(name, value); },
+    getAttribute(name: string) { return attributes.get(name) ?? null; },
+  };
+}
 const world = node(), preview = node(), grid = node(), hint = node();
 (globalThis as any).document = { querySelector: (selector: string) => selector === "#grid" ? grid : hint };
 const state = { plant: { id: "plant", components: [{ id: "same", kind: "supply", resource }, { id: "sink", kind: "demand", resource }], connections: [{ id: "same", from: { componentId: "same", direction: "output", resource }, to: { componentId: "sink", direction: "input", resource } }], constraints: [] }, world, interactionPreview: preview, positions: {}, view: { x: 0, y: 0, scale: 1 }, selected: "same", selectedIds: new Set<string>(), recipesById: new Map(), itemIcons: {}, itemModelIds: {}, itemModels: {}, itemAnimations: {}, portOrder: {}, rateDisplayUnits: { amount: "items", period: "minute" } } as unknown as CanvasState;
@@ -23,11 +30,14 @@ assert.deepEqual(wideFit, { x: 240, y: 240.4, scale: .2 }, "Fit view should fram
 const zoomedIn = clampCanvasZoom(wideFit.scale * 1.1, wideFit.scale);
 assert.equal(zoomedIn, wideFit.scale * 1.1);
 assert.equal(clampCanvasZoom(zoomedIn / 1.1, wideFit.scale), wideFit.scale);
-assert.equal(clampCanvasZoom(wideFit.scale / 1.1, wideFit.scale), wideFit.scale);
+assert.equal(clampCanvasZoom(wideFit.scale / 1.1, wideFit.scale), wideFit.scale / 1.1);
 const normalFit = fitCanvasView(state, viewport);
 assert.deepEqual(normalFit, { x: 287.5, y: 202, scale: 1.5 });
-assert.equal(clampCanvasZoom(.1, normalFit.scale), .35);
-assert.equal(clampCanvasZoom(3, normalFit.scale), 2.5);
+assert.equal(clampCanvasZoom(.1, normalFit.scale), .15);
+assert.equal(clampCanvasZoom(8, normalFit.scale), 4);
+assert.equal(clampCanvasZoom(.04, .08), .08, "Fit may still frame plants below the usual zoom floor");
+assert.equal(canvasDetailLevel(.49), "overview");
+assert.equal(canvasDetailLevel(.5), "full");
 assert.deepEqual(fitCanvasView({ ...widePlant, plant: { ...widePlant.plant, components: [] } }, viewport), { x: 0, y: 0, scale: 1 });
 assert.equal(fitCanvasView(widePlant, { width: 0, height: 500 }), undefined);
 const narrowFit = fitCanvasView(widePlant, { width: 60, height: 500 });
@@ -80,6 +90,49 @@ state.plant = { id: "old-paint", components: [{ id: "source", kind: "supply", re
 state.pendingPort = undefined;
 renderCanvas(state);
 assert.match(world.innerHTML, /legacy-unresolved/);
+assert.match(world.innerHTML, /class="port-label"/);
+const fullMarkup = world.innerHTML;
+const fullPath = fullMarkup.match(/class="edge [^"]+" d="([^"]+)"/)?.[1];
+state.view = { x: 40, y: 20, scale: .35 };
+updateCanvasView(state);
+assert.equal(world.getAttribute("data-detail"), "overview");
+assert.equal(world.getAttribute("transform"), "translate(40 20) scale(0.35)");
+assert.match(world.innerHTML, /class="overview-title"[^>]*><tspan[^>]*>paint<\/tspan>/);
+assert.match(world.innerHTML, /data-port="input" data-component="process"/);
+assert.match(world.innerHTML, /data-port="output" data-component="source"/);
+assert.match(world.innerHTML, /legacy-unresolved/);
+assert.ok(fullPath);
+assert.equal(world.innerHTML.match(/class="edge [^"]+" d="([^"]+)"/)?.[1], fullPath);
+assert.doesNotMatch(world.innerHTML, /edge-label|port-label|process-meta|resource-rate|data-constraint-target/);
+world.innerHTML += "<!-- retained during zoom within overview -->";
+state.view.scale = .25;
+updateCanvasView(state);
+assert.match(world.innerHTML, /retained during zoom within overview/);
+state.view.scale = .5;
+updateCanvasView(state);
+assert.equal(world.getAttribute("data-detail"), "full");
+assert.equal(world.innerHTML, fullMarkup);
+
+const marqueeState: CanvasState = {
+  ...state,
+  plant: { id: "marquee", components: [
+    { id: "supply", kind: "supply", resource },
+    { id: "demand", kind: "demand", resource },
+    { id: "storage", kind: "pool", resource },
+    { id: "process", kind: "process", recipeId: "paint" },
+  ], connections: [], constraints: [] },
+  positions: { supply: { x: 0, y: 0 }, demand: { x: 120, y: 0 }, storage: { x: 240, y: 0 }, process: { x: 360, y: 0 } },
+  view: { x: 0, y: 0, scale: .42 },
+};
+const below = [{ x: -8, y: 75 }, { x: 305, y: 86 }] as const;
+const inside = [{ x: -8, y: 18 }, { x: 700, y: 42 }] as const;
+assert.deepEqual([...marqueeSelection(marqueeState, ...below)], [], "Overview marquee must not select supply, demand or storage from empty space below");
+assert.deepEqual([...marqueeSelection(marqueeState, { x: 250, y: 56 }, { x: 280, y: 65 })], [], "Overview storage is shorter than supply and demand");
+assert.deepEqual([...marqueeSelection(marqueeState, ...inside)], ["supply", "demand", "storage", "process"]);
+assert.deepEqual([...marqueeSelection(marqueeState, { x: 540, y: 120 }, { x: 600, y: 134 })], ["process"]);
+marqueeState.view.scale = 1;
+assert.deepEqual([...marqueeSelection(marqueeState, ...below)], ["supply", "demand", "storage"], "Full-detail marquee still includes the rate controls");
+assert.deepEqual([...marqueeSelection(marqueeState, ...inside)], ["supply", "demand", "storage", "process"]);
 
 // The browser entry point must frame a restored plant on startup.
 const startupElements = new Map<string, ReturnType<typeof startupElement>>();

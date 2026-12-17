@@ -12,6 +12,17 @@ import type { RasterModel, RasterTriangle } from "./model-raster.ts";
 
 const $ = <T extends Element>(selector: string) => document.querySelector<T>(selector)!;
 
+const MIN_ZOOM = .15;
+const MAX_ZOOM = 4;
+const OVERVIEW_THRESHOLD = .5;
+const RESOURCE_SIZE = 70;
+const POOL_RADIUS = 26;
+const PROCESS_WIDTH = 320;
+
+export function canvasDetailLevel(scale: number): "overview" | "full" {
+  return scale < OVERVIEW_THRESHOLD ? "overview" : "full";
+}
+
 export type CanvasPoint = { x: number; y: number };
 export type CanvasState = {
   svg: SVGSVGElement;
@@ -70,10 +81,12 @@ export function processGeometry(title: string, rows: number) {
 }
 
 let hoveredEdgeLabel: SVGTextElement | undefined;
+const renderedDetailByWorld = new WeakMap<SVGGElement, ReturnType<typeof canvasDetailLevel>>();
 
 export function renderCanvas(state: CanvasState) {
-  latestCanvasState = state;
-  const { plant, recipesById, positions, portOrder, view, selected, selectedIds } = state;
+  const { plant, recipesById, positions, world, view, selected, selectedIds } = state;
+  const detail = canvasDetailLevel(view.scale);
+  const overview = detail === "overview";
   const components = new Map(plant.components.map((component) => [component.id, component]));
   const legacyEdges = new Set(legacyFluidPorts(plant, (id) => recipesById.get(id)).map(({ connectionId }) => connectionId));
   const returnLanes = connectionLanes(state);
@@ -87,42 +100,70 @@ export function renderCanvas(state: CanvasState) {
     const toTangent = portTangent(state, to, edge.to.direction, b);
     const laneY = returnLanes.get(edge.id);
     const path = connectionPath(a, b, laneY, fromTangent, toTangent);
-    const edgeRate = rateForConnection(state.rateAnalysis, edge.id);
-    const labelX = (a.x + b.x) / 2, labelY = laneY === undefined ? (a.y + b.y) / 2 - 8 : laneY - 8;
-    const iconMarkup = resourceIconMarkup(edge.from.resource, state, "edge-icon", labelX - 12, labelY - 22, 24);
-    const target: PlantQuantityRef = { kind: "connection-rate", connectionId: edge.id };
-    markup.push(`<g class="edge-group ${selectedIds.size === 0 && selected === edge.id ? "selected" : ""}" tabindex="0" data-edge="${esc(edge.id)}"><path class="edge ${edge.secondary ? "secondary" : ""} ${legacyEdges.has(edge.id) ? "legacy-unresolved" : ""}" d="${path}"/><path class="edge-hit" d="${path}"/>${iconMarkup}<text class="edge-label ${rateClass(edgeRate)}" data-constraint-target="${esc(JSON.stringify(target))}" data-base-x="${labelX}" data-base-y="${labelY}" x="${labelX}" y="${labelY}" text-anchor="middle">${esc(resourceLabel(edge.from.resource))} · ${esc(rateText(edgeRate, edge.from.resource, state.rateDisplayUnits))}</text></g>`);
+    markup.push(`<g class="edge-group ${selectedIds.size === 0 && selected === edge.id ? "selected" : ""}" tabindex="0" data-edge="${esc(edge.id)}"><path class="edge ${edge.secondary ? "secondary" : ""} ${legacyEdges.has(edge.id) ? "legacy-unresolved" : ""}" d="${path}"/><path class="edge-hit" d="${path}"/>`);
+    if (!overview) {
+      const edgeRate = rateForConnection(state.rateAnalysis, edge.id);
+      const labelX = (a.x + b.x) / 2, labelY = laneY === undefined ? (a.y + b.y) / 2 - 8 : laneY - 8;
+      const iconMarkup = resourceIconMarkup(edge.from.resource, state, "edge-icon", labelX - 12, labelY - 22, 24);
+      const target: PlantQuantityRef = { kind: "connection-rate", connectionId: edge.id };
+      markup.push(`${iconMarkup ?? ""}<text class="edge-label ${rateClass(edgeRate)}" data-constraint-target="${esc(JSON.stringify(target))}" data-base-x="${labelX}" data-base-y="${labelY}" x="${labelX}" y="${labelY}" text-anchor="middle">${esc(resourceLabel(edge.from.resource))} · ${esc(rateText(edgeRate, edge.from.resource, state.rateDisplayUnits))}</text>`);
+    }
+    markup.push("</g>");
   }
   for (const component of plant.components) {
     const p = positions[component.id] ?? (positions[component.id] = { x: 0, y: 0 });
     if (component.kind === "pool") {
       const target: PlantQuantityRef = { kind: "port-rate", port: { componentId: component.id, direction: "output", resource: component.resource } };
-      const rate = rateForPort(state.rateAnalysis, target);
+      const rate = overview ? undefined : rateForPort(state.rateAnalysis, target);
       const iconMarkup = resourceIconMarkup(component.resource, state, "pool-image", 8, 8, 36)
         || `<text class="pool-fallback" x="26" y="31">${esc(icon(component.resource.id))}</text>`;
-      markup.push(`<g class="pool ${selectedIds.has(component.id) ? "selected" : ""}" tabindex="0" data-component="${esc(component.id)}" transform="translate(${p.x} ${p.y})"><circle class="pool-body ${state.pendingPort?.componentId === component.id ? "link-active" : ""}" cx="26" cy="26" r="26"/><circle class="pool-port-hit" data-port="output" data-component="${esc(component.id)}" data-resource="${esc(resourceKey(component.resource))}" cx="26" cy="0" r="14"/><circle class="port-dot boundary-port ${state.pendingPort?.componentId === component.id ? "link-active" : ""}" cx="26" cy="0" r="5"/>${iconMarkup}<text class="pool-name" x="26" y="64">${esc(resourceLabel(component.resource))}</text><rect class="rate-hit" data-constraint-target="${esc(JSON.stringify(target))}" x="-8" y="67" width="68" height="22" rx="5"/><text class="pool-rate ${rateClass(rate)}" data-constraint-target="${esc(JSON.stringify(target))}" x="26" y="83" text-anchor="middle">${esc(rateText(rate, component.resource, state.rateDisplayUnits))}</text></g>`);
+      markup.push(`<g class="pool ${selectedIds.has(component.id) ? "selected" : ""}" tabindex="0" data-component="${esc(component.id)}" transform="translate(${p.x} ${p.y})"><circle class="pool-body ${state.pendingPort?.componentId === component.id ? "link-active" : ""}" cx="${POOL_RADIUS}" cy="${POOL_RADIUS}" r="${POOL_RADIUS}"/><circle class="pool-port-hit" data-port="output" data-component="${esc(component.id)}" data-resource="${esc(resourceKey(component.resource))}" cx="26" cy="0" r="14"/><circle class="port-dot boundary-port ${state.pendingPort?.componentId === component.id ? "link-active" : ""}" cx="26" cy="0" r="5"/>${iconMarkup}`);
+      if (!overview) markup.push(`<text class="pool-name" x="26" y="64">${esc(resourceLabel(component.resource))}</text><rect class="rate-hit" data-constraint-target="${esc(JSON.stringify(target))}" x="-8" y="67" width="68" height="22" rx="5"/><text class="pool-rate ${rateClass(rate)}" data-constraint-target="${esc(JSON.stringify(target))}" x="26" y="83" text-anchor="middle">${esc(rateText(rate, component.resource, state.rateDisplayUnits))}</text>`);
+      else markup.push(`<title>${esc(resourceLabel(component.resource))}</title>`);
+      markup.push("</g>");
       continue;
     }
     if (component.kind !== "process") {
       const direction = component.kind === "supply" ? "output" : "input";
       const target: PlantQuantityRef = { kind: "port-rate", port: { componentId: component.id, direction, resource: component.resource } };
-      const rate = rateForPort(state.rateAnalysis, target);
+      const rate = overview ? undefined : rateForPort(state.rateAnalysis, target);
       const portX = component.kind === "supply" ? 70 : 0;
       const iconMarkup = resourceIconMarkup(component.resource, state, "resource-image", 7, 3, 56)
         || `<text class="resource-icon" x="35" y="29">${esc(icon(component.resource.id))}</text>`;
-      markup.push(`<g class="resource ${selectedIds.has(component.id) ? "selected" : ""}" tabindex="0" data-component="${esc(component.id)}" transform="translate(${p.x} ${p.y})"><rect class="resource-body" width="70" height="70" rx="10"/>${iconMarkup}<text class="resource-name" x="35" y="67">${esc(resourceLabel(component.resource))}</text><circle class="port-hit" data-port="${direction}" data-component="${esc(component.id)}" data-resource="${esc(resourceKey(component.resource))}" cx="${portX}" cy="35" r="14"/><circle class="port-dot boundary-port ${isPendingPortTarget(state, component.id, direction, component.resource) ? "link-active" : ""}" cx="${portX}" cy="35" r="5"/><rect class="rate-hit" data-constraint-target="${esc(JSON.stringify(target))}" x="12" y="72" width="46" height="24" rx="5"/><text class="resource-rate ${rateClass(rate)}" data-constraint-target="${esc(JSON.stringify(target))}" x="35" y="89">${esc(rateText(rate, component.resource, state.rateDisplayUnits))}</text></g>`);
+      markup.push(`<g class="resource ${selectedIds.has(component.id) ? "selected" : ""}" tabindex="0" data-component="${esc(component.id)}" transform="translate(${p.x} ${p.y})"><rect class="resource-body" width="${RESOURCE_SIZE}" height="${RESOURCE_SIZE}" rx="10"/>${iconMarkup}`);
+      if (!overview) markup.push(`<text class="resource-name" x="35" y="67">${esc(resourceLabel(component.resource))}</text>`);
+      else markup.push(`<title>${esc(resourceLabel(component.resource))}</title>`);
+      markup.push(`<circle class="port-hit" data-port="${direction}" data-component="${esc(component.id)}" data-resource="${esc(resourceKey(component.resource))}" cx="${portX}" cy="35" r="14"/><circle class="port-dot boundary-port ${isPendingPortTarget(state, component.id, direction, component.resource) ? "link-active" : ""}" cx="${portX}" cy="35" r="5"/>`);
+      if (!overview) markup.push(`<rect class="rate-hit" data-constraint-target="${esc(JSON.stringify(target))}" x="12" y="72" width="46" height="24" rx="5"/><text class="resource-rate ${rateClass(rate)}" data-constraint-target="${esc(JSON.stringify(target))}" x="35" y="89">${esc(rateText(rate, component.resource, state.rateDisplayUnits))}</text>`);
+      markup.push("</g>");
       continue;
     }
-    markup.push(processNodeMarkup(component, state));
+    markup.push(processNodeMarkup(component, state, overview));
   }
-  state.world.innerHTML = markup.join("");
+  renderedDetailByWorld.set(world, detail);
+  world.setAttribute("data-detail", detail);
+  world.innerHTML = markup.join("");
   hoveredEdgeLabel = undefined;
-  updateCanvasView(state);
+  updateCanvasTransform(state);
   renderCanvasInteractionPreview(state);
   $("#empty-hint").hidden = plant.components.length > 0;
 }
 
 export function updateCanvasView(state: CanvasState) {
+  const { world, view } = state;
+  if (renderedDetailByWorld.get(world) !== canvasDetailLevel(view.scale)) {
+    const focused = document.activeElement;
+    const attribute = focused?.hasAttribute("data-component") ? "data-component" : "data-edge";
+    const id = focused?.getAttribute(attribute);
+    const focusSelector = id && focused?.parentElement === world ? `g[${attribute}="${CSS.escape(id)}"]` : undefined;
+    renderCanvas(state);
+    if (focusSelector) world.querySelector<SVGGElement>(focusSelector)?.focus({ preventScroll: true });
+    return;
+  }
+  updateCanvasTransform(state);
+}
+
+function updateCanvasTransform(state: CanvasState) {
   latestCanvasState = state;
   const transform = `translate(${state.view.x} ${state.view.y}) scale(${state.view.scale})`;
   state.world.setAttribute("transform", transform);
@@ -151,7 +192,27 @@ export function fitCanvasView(state: CanvasState, { width, height }: { width: nu
 }
 
 export function clampCanvasZoom(scale: number, fittedScale: number): number {
-  return Math.max(Math.min(.35, fittedScale), Math.min(2.5, scale));
+  return Math.max(Math.min(MIN_ZOOM, fittedScale), Math.min(MAX_ZOOM, scale));
+}
+
+export function marqueeSelection(state: CanvasState, a: CanvasPoint, b: CanvasPoint): Set<string> {
+  const overview = canvasDetailLevel(state.view.scale) === "overview";
+  const rect = { left: Math.min(a.x, b.x), right: Math.max(a.x, b.x), top: Math.min(a.y, b.y), bottom: Math.max(a.y, b.y) };
+  return new Set(state.plant.components.filter((component) => {
+    const p = state.positions[component.id] ?? { x: 0, y: 0 };
+    let width: number, height: number;
+    if (component.kind === "process") {
+      const recipe = state.recipesById.get(component.recipeId);
+      const rows = Math.max(recipe?.inputs.length ?? 0, recipeOutputPorts(recipe).length);
+      width = PROCESS_WIDTH;
+      height = processGeometry(recipe ? short(recipe.id) : component.recipeId, rows).height;
+    } else {
+      const pool = component.kind === "pool";
+      width = pool ? POOL_RADIUS * 2 : RESOURCE_SIZE;
+      height = overview ? width : pool ? 90 : 96;
+    }
+    return p.x <= rect.right && p.x + width >= rect.left && p.y <= rect.bottom && p.y + height >= rect.top;
+  }).map(({ id }) => id));
 }
 
 export function renderCanvasMovement(state: CanvasState, movedIds: string[]) {
@@ -224,14 +285,25 @@ export function renderRecipePreview(recipe: Recipe, state: CanvasState): string 
   return `<svg class="recipe-preview-svg" viewBox="0 0 344 ${height}" role="img" aria-label="${esc(recipe.id)} preview">${defs}<g>${markup}</g></svg>`;
 }
 
-function processNodeMarkup(component: Extract<PlantComponent, { kind: "process" }>, state: CanvasState): string {
-  const { plant, recipesById, positions, portOrder, selected, selectedIds } = state;
+function processNodeMarkup(component: Extract<PlantComponent, { kind: "process" }>, state: CanvasState, overview = false): string {
+  const { plant, recipesById, positions, portOrder, selectedIds } = state;
   const recipe = recipesById.get(component.recipeId);
   const ins = orderedPorts(portOrder, component.id, "input", recipe?.inputs ?? []);
   const outs = orderedPorts(portOrder, component.id, "output", recipeOutputPorts(recipe));
   const rows = Math.max(ins.length, outs.length);
-  const geometry = processGeometry(recipe ? short(recipe.id) : component.recipeId, rows);
+  const title = recipe ? short(recipe.id) : component.recipeId;
+  const geometry = processGeometry(title, rows);
   const { height, portTop, shift } = geometry;
+  const body = `<g class="process ${selectedIds.has(component.id) ? "selected" : ""}" tabindex="0" data-component="${esc(component.id)}" transform="translate(${positions[component.id]?.x ?? 0} ${positions[component.id]?.y ?? 0})"><rect class="process-body" width="${PROCESS_WIDTH}" height="${height}" rx="11"/>`;
+  if (overview) {
+    const lines = wrapProcessTitle(fitLabel(title, 40).replaceAll("/", " "), 19);
+    const label = lines.map((line, index) => `<tspan x="160" y="${height / 2 + 9 + (index - (lines.length - 1) / 2) * 31}">${esc(line)}</tspan>`).join("");
+    const ports = [
+      ...ins.map((input, index) => processPortAnchor(state, component.id, "input", input, portTop + index * 44, true)),
+      ...outs.map(({ resource }, index) => processPortAnchor(state, component.id, "output", resource, portTop + index * 44, true)),
+    ];
+    return `${body}<text class="overview-title" text-anchor="middle">${label}</text>${ports.join("")}</g>`;
+  }
   const primaryOutput = outs[0];
   const primaryRate = primaryOutput ? rateForPort(state.rateAnalysis, { kind: "port-rate", port: { componentId: component.id, direction: "output", resource: primaryOutput.resource } }) : undefined;
   const productionRate = primaryOutput ? rateText(primaryRate, primaryOutput.resource, state.rateDisplayUnits) : "? /min";
@@ -253,13 +325,13 @@ function processNodeMarkup(component: Extract<PlantComponent, { kind: "process" 
   ].join(" · ");
   const machineLayout = layout ? machineLayoutMarkup(layout, state, 250, 1) : "";
   const titleMarkup = geometry.titleLines.map((line, index) => `<tspan x="12" y="${21 + index * 14}">${esc(line)}</tspan>`).join("");
-  const markup = [`<g class="process ${selectedIds.has(component.id) ? "selected" : ""}" tabindex="0" data-component="${esc(component.id)}" transform="translate(${positions[component.id]?.x ?? 0} ${positions[component.id]?.y ?? 0})"><rect class="process-body" width="320" height="${height}" rx="11"/>${machineLayout}<text class="process-title">${titleMarkup}</text><text class="process-machine" x="12" y="${39 + shift}">${esc(recipe?.machine ?? recipe?.method ?? "process")} · <tspan class="${rateClass(primaryRate)}">${esc(productionRate)}</tspan></text><text class="process-meta" x="12" y="${53 + shift}">${primaryMeta}</text>${secondaryMeta ? `<text class="process-meta" x="12" y="${67 + shift}">${secondaryMeta}</text>` : ""}<text class="port-heading" x="12" y="${82 + shift}">INPUTS</text><text class="port-heading" x="308" y="${82 + shift}" text-anchor="end">OUTPUTS</text>`];
+  const markup = [`${body}${machineLayout}<text class="process-title">${titleMarkup}</text><text class="process-machine" x="12" y="${39 + shift}">${esc(recipe?.machine ?? recipe?.method ?? "process")} · <tspan class="${rateClass(primaryRate)}">${esc(productionRate)}</tspan></text><text class="process-meta" x="12" y="${53 + shift}">${primaryMeta}</text>${secondaryMeta ? `<text class="process-meta" x="12" y="${67 + shift}">${secondaryMeta}</text>` : ""}<text class="port-heading" x="12" y="${82 + shift}">INPUTS</text><text class="port-heading" x="308" y="${82 + shift}" text-anchor="end">OUTPUTS</text>`];
   ins.forEach((input, index) => {
     const target: PlantQuantityRef = { kind: "port-rate", port: { componentId: component.id, direction: "input", resource: input } };
     const rate = rateForPort(state.rateAnalysis, target), targetData = esc(JSON.stringify(target));
     const row = portTop + index * 44;
     const inputIcon = resourceIconMarkup(input, state, "process-port-icon", 10, row - 8, 16) ?? "";
-    markup.push(`<circle class="port-dot ${isPendingPortTarget(state, component.id, "input", input) ? "link-active" : ""}" cx="0" cy="${row}" r="5"/><rect class="port-hit" data-port="input" data-component="${esc(component.id)}" data-resource="${esc(resourceKey(input))}" ${tagAttributes(input)} x="-15" y="${row - 10}" width="160" height="20"/>${inputIcon}<text class="port-label" x="${inputIcon ? 31 : 12}" y="${row + 4}">${esc(resourceLabel(input))} · ${input.amount}</text><rect class="rate-hit" data-constraint-target="${targetData}" x="8" y="${row + 11}" width="140" height="22" rx="5"/><text class="port-rate ${rateClass(rate)}" data-constraint-target="${targetData}" x="12" y="${row + 27}">${esc(rateText(rate, input, state.rateDisplayUnits))}</text>`);
+    markup.push(`${processPortAnchor(state, component.id, "input", input, row)}${inputIcon}<text class="port-label" x="${inputIcon ? 31 : 12}" y="${row + 4}">${esc(resourceLabel(input))} · ${input.amount}</text><rect class="rate-hit" data-constraint-target="${targetData}" x="8" y="${row + 11}" width="140" height="22" rx="5"/><text class="port-rate ${rateClass(rate)}" data-constraint-target="${targetData}" x="12" y="${row + 27}">${esc(rateText(rate, input, state.rateDisplayUnits))}</text>`);
   });
   outs.forEach((output, index) => {
     const target: PlantQuantityRef = { kind: "port-rate", port: { componentId: component.id, direction: "output", resource: output.resource } };
@@ -269,10 +341,19 @@ function processNodeMarkup(component: Extract<PlantComponent, { kind: "process" 
     const probability = output.outcomes.map(({ chance }) => chance === undefined ? "100%" : probabilityText(chance)).join(" + ");
     const probabilityMarkup = output.outcomes.length > 1 || output.outcomes[0]?.chance !== undefined ? `<tspan class="port-probability">${esc(probability)}</tspan> · ` : "";
     const amount = output.outcomes.length > 1 ? `${formatNumber(output.amount)} avg` : output.outcomes[0]?.amount ?? output.amount;
-    markup.push(`<circle class="port-dot ${isPendingPortTarget(state, component.id, "output", output.resource) ? "link-active" : ""}" cx="320" cy="${row}" r="5"/><rect class="port-hit" data-port="output" data-component="${esc(component.id)}" data-resource="${esc(resourceKey(output.resource))}" ${tagAttributes(output.resource)} x="175" y="${row - 10}" width="160" height="20"/><text class="port-label" x="${outputIcon ? 288 : 308}" y="${row + 4}" text-anchor="end">${probabilityMarkup}${esc(resourceLabel(output.resource))} · ${amount}</text>${outputIcon}<rect class="rate-hit" data-constraint-target="${targetData}" x="172" y="${row + 11}" width="140" height="22" rx="5"/><text class="port-rate ${rateClass(rate)}" data-constraint-target="${targetData}" x="308" y="${row + 27}" text-anchor="end">${esc(rateText(rate, output.resource, state.rateDisplayUnits))}</text>`);
+    markup.push(`${processPortAnchor(state, component.id, "output", output.resource, row)}<text class="port-label" x="${outputIcon ? 288 : 308}" y="${row + 4}" text-anchor="end">${probabilityMarkup}${esc(resourceLabel(output.resource))} · ${amount}</text>${outputIcon}<rect class="rate-hit" data-constraint-target="${targetData}" x="172" y="${row + 11}" width="140" height="22" rx="5"/><text class="port-rate ${rateClass(rate)}" data-constraint-target="${targetData}" x="308" y="${row + 27}" text-anchor="end">${esc(rateText(rate, output.resource, state.rateDisplayUnits))}</text>`);
   });
   markup.push("</g>");
   return markup.join("");
+}
+
+function processPortAnchor(state: CanvasState, componentId: string, direction: "input" | "output", resource: Resource, row: number, overview = false): string {
+  const cx = direction === "input" ? 0 : 320;
+  const active = isPendingPortTarget(state, componentId, direction, resource) ? "link-active" : "";
+  const dot = `<circle class="port-dot ${active}" cx="${cx}" cy="${row}" r="5"/>`;
+  const attributes = `class="port-hit" data-port="${direction}" data-component="${esc(componentId)}" data-resource="${esc(resourceKey(resource))}" ${tagAttributes(resource)}`;
+  if (overview) return `${dot}<circle ${attributes} cx="${cx}" cy="${row}" r="14"><title>${esc(resourceLabel(resource))}</title></circle>`;
+  return `${dot}<rect ${attributes} x="${direction === "input" ? -15 : 175}" y="${row - 10}" width="160" height="20"/>`;
 }
 
 export function orderedPorts<T extends Resource | { resource: Resource }>(order: CanvasState["portOrder"], componentId: string, direction: "input" | "output", ports: T[]): T[] {
@@ -805,8 +886,7 @@ function connectionPath(from: CanvasPoint, to: CanvasPoint, returnLaneY?: number
 function formatNumber(value: number): string { return new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(value); }
 function probabilityText(chance: number): string { return `${formatNumber(chance <= 1 ? chance * 100 : chance)}%`; }
 function short(id: string): string { return id.split(":").at(-1)!.replaceAll("_", " "); }
-function wrapProcessTitle(title: string): string[] {
-  const maxLength = 30;
+function wrapProcessTitle(title: string, maxLength = 30): string[] {
   const lines: string[] = [];
   let line = "";
   for (const word of title.split(/\s+/)) {
