@@ -58,6 +58,7 @@ export const gestureDefinitions: GestureDefinition[] = [
     ? state.pendingConnection ? "Shift + double-click · Add and connect matching item" : "Shift + double-click · Add source, sink, or pool"
     : state.pendingConnection ? "Shift + double-tap · Add and connect matching item" : "Shift + double-tap · Add source, sink, or pool" },
   { id: "component.select", context: "component", description: () => "Click/tap body or Enter / Space when focused · Select" },
+  { id: "component.edit", context: "component", description: (state) => state.modality === "mouse" ? "Right-click · Open inline editor" : undefined },
   { id: "component.move", context: "component", description: (state) => state.modality === "mouse" ? "Drag · Move" : "Hold, then drag · Move" },
   { id: "component.cancel-drag", context: "canvas", description: (state) => state.draggingComponent ? "Esc / release off-screen · Cancel move or duplicate" : undefined },
   { id: "component.duplicate", context: "component", description: (state) => state.modality === "mouse" ? "Alt + drag · Duplicate selection" : undefined },
@@ -76,7 +77,8 @@ export const gestureDefinitions: GestureDefinition[] = [
     ? "Drop dragged square here · Merge or connect" : undefined },
   { id: "arrow.select", context: "arrow", description: (state) => state.modality === "mouse"
     ? "Click / Ctrl-click · Select flow / toggle in selection" : "Tap · Select flow" },
-  { id: "arrow.insert-pool", context: "arrow", description: (state) => state.modality === "mouse" ? "Right-click · Insert storage pool" : "Long-press flow · Insert storage pool" },
+  { id: "arrow.edit", context: "arrow", description: (state) => state.modality === "mouse" ? "Right-click · Open inline editor" : "Long-press flow · Open inline editor" },
+  { id: "arrow.insert-pool", context: "selection", exposed: false, description: () => undefined },
   { id: "arrow.split", context: "arrow", description: (state) => state.modality === "mouse" ? "Ctrl/Shift + right-click · Split into source and sink" : "Shift + long-press · Split into source and sink" },
   { id: "selection.secondary", context: "selection", description: (state) => state.selectedKind === "arrow" ? "Selection panel · Insert pool, split flow, or mark primary/secondary" : state.selectedKind === "supply" || state.selectedKind === "demand" ? "Selection panel · Produce or use the resource" : undefined },
   { id: "controls.menu", context: "controls", description: (state) => state.menuOpen ? "More actions · Close menu" : "More actions · Import, export, or reset" },
