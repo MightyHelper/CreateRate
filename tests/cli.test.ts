@@ -14,6 +14,97 @@ function run(args: string[]) {
   return result;
 }
 
+test("chain expands a target and reports the selected producer and rates", () => {
+  const result = run(["chain", "create:andesite_alloy", "--target", "60", "--recipe", recipe]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /Target: create:andesite_alloy at 60 items\/min/);
+  assert.match(result.stdout, /create:mixing\/andesite_alloy · \d+ machine\(s\)/);
+  assert.match(result.stdout, /-> sink-1 · create:andesite_alloy: 60\/min/);
+  const invalid = run(["chain", "create:andesite_alloy", "--target", "0"]);
+  assert.equal(invalid.status, 1);
+  assert.match(invalid.stderr, /Target rate must be greater than zero/);
+});
+
+test("chain defaults to an alloy producer that does not require raw alloy", () => {
+  const result = run(["chain", "create:andesite_alloy", "--target", "60"]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /^  process-2: create:mixing\/andesite_alloy · \d+ machine\(s\)/m);
+  assert.doesNotMatch(result.stdout, /raw input create:andesite_alloy(?:[\s]|$)/);
+});
+
+test("chain defaults to recipes that make new items over timed conversions", () => {
+  for (const [item, productiveRecipe] of [
+    ["create:linear_chassis", "create:crafting/kinetics/linear_chassis"],
+    ["create:speedometer", "create:crafting/kinetics/speedometer"],
+    ["createdeco:blue_bricks", "createdeco:blue_bricks"],
+    ["create:clipboard", "create:crafting/appliances/clipboard"],
+    ["create:filter", "create:crafting/kinetics/filter"],
+  ]) {
+    const result = run(["chain", item, "--target", "60"]);
+    assert.equal(result.status, 0, result.stderr);
+    assert.ok(result.stdout.includes(`process-2: ${productiveRecipe} · ? machine(s)`), result.stdout);
+    assert.ok(result.stdout.includes(`-> sink-1 · ${item}: 60/min (derived)`), result.stdout);
+    assert.ok(!result.stdout.split("\n").some((line) => line.endsWith(`raw input ${item}`)), result.stdout);
+  }
+  const conversion = "createrate:adaptation/mixing/create/crafting/kinetics/linear_chassis_from_conversion";
+  const explicit = run(["chain", "create:linear_chassis", "--target", "60", "--recipe", conversion]);
+  assert.equal(explicit.status, 0, explicit.stderr);
+  assert.ok(explicit.stdout.includes(`process-2: ${conversion} · 1 machine(s)`), explicit.stdout);
+  assert.match(explicit.stdout, /raw input create:linear_chassis$/m);
+});
+
+test("automatic filter and clipboard plans avoid expensive byproducts and upstream round trips", () => {
+  const filter = run(["chain", "create:filter", "--target", "60"]);
+  assert.equal(filter.status, 0, filter.stderr);
+  assert.doesNotMatch(filter.stdout, /horse_armor|crushing\/wool|milling\/wool/);
+  assert.doesNotMatch(filter.stdout, /crimsite_from_stone_types|raw input create:cut_crimsite/);
+  assert.match(filter.stdout, /· create:filter: 60\/min/);
+  const clipboard = run(["chain", "create:clipboard", "--target", "60"]);
+  assert.equal(clipboard.status, 0, clipboard.stderr);
+  assert.doesNotMatch(clipboard.stdout, /andesite_alloy_block|andesite_alloy_from_block/);
+  assert.doesNotMatch(clipboard.stdout, /tuff_from_stone_types|raw input create:cut_tuff/);
+  assert.match(clipboard.stdout, /· create:andesite_alloy: 60\/min/);
+});
+
+test("chain resolves the fluid variant from an explicit recipe or a full resource key", () => {
+  const paint = "fluid:railways:paint";
+  for (const args of [
+    ["chain", paint, "--target", "60", "--recipe", "railways:mixing/palettes/dye/blue"],
+    ["chain", paint + ':{"Color":"blue"}', "--target", "60"],
+  ]) {
+    const result = run(args);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /Target: railways:paint \{"Color":"blue"\} at 60 mB\/min/);
+    assert.match(result.stdout, /railways:mixing\/palettes\/dye\/blue · \d+ machine\(s\)/);
+    assert.match(result.stdout, /-> sink-1 · railways:paint \{"Color":"blue"\}: 60\/min/);
+  }
+  const ambiguous = run(["chain", paint, "--target", "60"]);
+  assert.equal(ambiguous.status, 1);
+  assert.match(ambiguous.stderr, /Multiple variants.*--recipe/);
+});
+
+test("automatic activator rail expansion includes stick and redstone torch production", () => {
+  const result = run(["chain", "minecraft:activator_rail", "--target", "60"]);
+  assert.equal(result.status, 0, result.stderr);
+  for (const input of ["minecraft:stick", "minecraft:redstone_torch"]) {
+    assert.ok(result.stdout.split("\n").some((line) =>
+      line.includes(`-> process-2 · ${input}:`) && line.trimStart().startsWith("process-")), result.stdout);
+  }
+});
+
+test("automatic expansion finds complete routes for precision mechanisms and mechanical arms", () => {
+  for (const item of ["create:precision_mechanism", "create:mechanical_arm"]) {
+    const result = run(["chain", item, "--target", "60"]);
+    assert.equal(result.status, 0, result.stderr);
+    assert.doesNotMatch(result.stdout, /unexpanded input|Automatic recipe search limit/);
+    assert.ok(result.stdout.includes(`-> sink-1 · ${item}: 60/min (derived)`), result.stdout);
+    if (item === "create:mechanical_arm") {
+      assert.match(result.stdout, /createrate:natural\/dripstone_lava/);
+      assert.doesNotMatch(result.stdout, /raw input minecraft:lava/);
+    }
+  }
+});
+
 test("reports optional Blaze Burner fuel rates with --blaze-fuel", () => {
   const fixture = fileURLToPath(new URL("../tests/resources/blaze-burner-fuel.yaml", import.meta.url));
   const off = run(["rates", fixture]);

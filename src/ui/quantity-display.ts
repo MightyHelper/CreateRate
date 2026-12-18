@@ -5,6 +5,7 @@ import { formatNumber } from "./rate-display.ts";
 
 export type QuantityRelation = "exact" | "minimum" | "maximum" | "approximate";
 export type DisplayQuantity = { value: number; relation: QuantityRelation };
+export const unknownMachineCount = "Machine count unavailable without a rate and supported timing, or a machine-count constraint.";
 
 export function quantityText({ value, relation }: DisplayQuantity) {
   const prefix = { exact: "", minimum: "≥ ", maximum: "≤ ", approximate: "≈ " }[relation];
@@ -32,7 +33,8 @@ export function machineCountDisplay(plant: Plant, componentId: string, metrics: 
 
   if (!quantity) {
     const display = processQuantityDisplay(plant, componentId, "machine-count", measured, multiplier);
-    return { ...display, text: !state.constrained && multiplier > 1 ? `? × ${multiplier}` : display.text, quantity };
+    const unknown = multiplier > 1 ? `? × ${multiplier}` : "?";
+    return { ...display, text: state.constrained ? `${unknown} · ${display.text}` : unknown, quantity };
   }
   if (quantity.relation === "exact") {
     return { ...processQuantityDisplay(plant, componentId, "machine-count", measured, multiplier), quantity };

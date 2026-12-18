@@ -123,6 +123,7 @@ state.selectedIds.clear();
 renderCanvas(state);
 assert.match(world.innerHTML, /port-dot link-active/);
 assert.match(world.innerHTML, /chartreuse/);
+assert.match(world.innerHTML, /Machines <tspan class="underconstrained"><title>Machine count unavailable[^<]+<\/title>\?<\/tspan>/);
 const oldFluid = { type: "fluid" as const, id: "railways:paint" };
 const requiredPaint = { ...paintRecipe, inputs: [{ ...colored, amount: 1 }] };
 state.recipesById = new Map([["paint", requiredPaint as never]]);

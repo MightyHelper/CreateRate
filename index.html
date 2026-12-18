@@ -14,6 +14,7 @@
         <span class="toolbar-brand" aria-hidden="true">CreateRate</span>
         <button id="add-process" class="toolbar-primary" type="button" aria-label="Add process"><span aria-hidden="true">+</span> Process</button>
         <button id="add-item" type="button" aria-label="Add item"><span aria-hidden="true">+</span> Item</button>
+        <button id="plan-chain" type="button" disabled>Plan chain</button>
         <button id="fit-view" type="button">Fit view</button>
         <div class="canvas-menu">
           <button id="menu-toggle" class="canvas-menu-toggle" type="button" aria-label="More canvas actions" aria-expanded="false" aria-controls="canvas-menu-items">
@@ -43,7 +44,7 @@
         <rect id="marquee" hidden rx="3"></rect>
       </svg>
       <section id="empty-hint" class="empty-hint">
-        <p>Use the toolbar to add a process or item, or double-click/tap empty space to add a process.</p>
+        <p>Plan a chain from a target item, or add processes and items to build your own plant.</p>
       </section>
       <aside id="selection-info" class="selection-info" aria-labelledby="selection-label" hidden>
         <header class="selection-heading">
@@ -96,9 +97,20 @@
     </dialog>
     <dialog id="item-picker" class="recipe-picker">
       <form method="dialog" class="picker-form">
-        <header><strong>Add item source, sink, or pool</strong><button type="button" value="cancel" aria-label="Close">×</button></header>
+        <header><strong id="item-picker-title">Add item source, sink, or pool</strong><button type="button" value="cancel" aria-label="Close">×</button></header>
         <input id="item-search" type="search" placeholder="Search items" autocomplete="off">
         <div id="item-options" class="recipe-options"></div>
+      </form>
+    </dialog>
+    <dialog id="chain-target" class="constraint-editor" aria-labelledby="chain-target-title">
+      <form id="chain-target-form" class="constraint-form">
+        <header><strong id="chain-target-title">Plan recipe chain</strong><button id="chain-target-close" type="button" aria-label="Close">×</button></header>
+        <div id="chain-target-item"></div>
+        <label id="chain-target-rate-label" for="chain-target-rate">Target rate</label>
+        <input id="chain-target-rate" type="text" value="60" required>
+        <label>Producing recipe <select id="chain-target-recipe"></select></label>
+        <p id="chain-target-error" class="constraint-error" role="alert" hidden></p>
+        <footer><span></span><button type="submit">Expand chain</button></footer>
       </form>
     </dialog>
     <dialog id="constraint-editor" class="constraint-editor">

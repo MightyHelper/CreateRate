@@ -149,6 +149,7 @@ main { position: absolute; inset: 0; }
 #close-selection { flex: none; border-color: transparent; background: transparent; color: #b7c4ba; font-size: 20px; line-height: 1; }
 .selection-actions { display: flex; gap: 7px; align-items: start; justify-content: space-between; margin-top: 10px; padding-top: 10px; border-top: 1px solid #36453a; }
 #selection-actions { display: flex; flex-wrap: wrap; gap: 5px; }
+#swap-recipe-reason { flex-basis: 100%; }
 #delete-selected { flex: none; color: #ffb7af; }
 .gesture-help { position: absolute; z-index: 2; right: 12px; bottom: max(12px, env(safe-area-inset-bottom)); display: grid; gap: 7px; width: min(270px, calc(100vw - 24px)); max-height: min(34dvh, 300px); overflow-y: auto; overscroll-behavior: contain; padding: 10px 12px; border: 1px solid #455247; border-radius: 10px; color: #dce8de; background: #1b221df2; box-shadow: 0 8px 28px #0008; pointer-events: none; }
 .gesture-help h2 { margin: 0; color: #b7f34a; font-size: 12px; }
@@ -178,7 +179,7 @@ main { position: absolute; inset: 0; }
 .selection-advanced { color: #bccac0; }
 .selection-presets { display: flex; width: 100%; gap: 4px; padding-top: 1px; }
 .selection-presets button { flex: 1; min-height: 28px; padding-inline: 3px; }
-.selection-presets button:disabled { color: #7b8a7e; background: #212923; }
+.selection-presets button:disabled, #selection-actions button:disabled { color: #7b8a7e; background: #212923; }
 .selection-presets [aria-pressed="true"] { border-color: #82b78c; background: #344f3a; color: #e3fce7; }
 .selection-field .constraint-error { width: 100%; margin: 2px 0; }
 .selection-controls > .constraint-button { text-align: left; }
@@ -238,6 +239,8 @@ main { position: absolute; inset: 0; }
 .constraint-check input { width: 20px; height: 20px; accent-color: #9bd0a4; }
 .constraint-form footer span { flex: 1; }
 .constraint-error { margin: 0; color: #ffaaa0; }
+#chain-target-item { color: var(--accent); overflow-wrap: anywhere; }
+#chain-target-form :is(input, select) { width: 100%; min-width: 0; min-height: 42px; padding: 0 10px; border: 1px solid #4b584e; border-radius: 8px; color: inherit; background: #101411; }
 
 .edge { fill: none; stroke: #7f9082; stroke-width: 3; marker-end: url(#arrowhead); vector-effect: non-scaling-stroke; }
 .edge.secondary { opacity: .2; stroke-dasharray: 7 5; }

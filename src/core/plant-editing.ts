@@ -12,6 +12,7 @@ import {
   resourceKey,
 } from "../plant.ts";
 import type { Plant, PlantComponent, PlantConnection, PlantConstraint, PortRef, Resource } from "../plant.ts";
+import { byproductPrefix, defaultRecipeRpm, generatedByproductSinkId, isGeneratedByproductOutlet, isGeneratedOperatingConstraint, operatingPrefix } from "./recipe-defaults.ts";
 
 export type PlantEditDependencies = {
   createId: (prefix: string) => string;
@@ -51,7 +52,7 @@ export function addPlantRecipe(plant: Plant, recipe: Recipe, createId: (prefix: 
   const processId = createId("process");
   let next = addPlantComponent(plant, { id: processId, kind: "process", recipeId: recipe.id });
   if (recipe.processKind !== "natural") {
-    next = addPlantConstraint(next, { id: createId("constraint"), target: { kind: "rpm", componentId: processId }, kind: "bound", relation: "equals", value: 256 });
+    next = addPlantConstraint(next, { id: createId(operatingPrefix), target: { kind: "rpm", componentId: processId }, kind: "bound", relation: "equals", value: defaultRecipeRpm });
   }
   const createdComponents: PlantComponent[] = [];
   for (const input of recipe.inputs) {
@@ -253,7 +254,12 @@ export function duplicatePlantSelection(plant: Plant, componentIds: string[], de
   const selected = new Set(componentIds);
   const componentIdMap = new Map(componentIds.map((id) => [id, createId("copy")]));
   const internalConnections = plant.connections.filter((edge) => selected.has(edge.from.componentId) && selected.has(edge.to.componentId));
-  const connectionIdMap = new Map(internalConnections.map(({ id }) => [id, createId("flow-copy")]));
+  const connectionIdMap = new Map(internalConnections.map((edge) => {
+    const byproduct = isGeneratedByproductOutlet(edge);
+    const id = createId(byproduct ? byproductPrefix : "flow-copy");
+    if (byproduct) componentIdMap.set(edge.to.componentId, generatedByproductSinkId(id));
+    return [edge.id, id];
+  }));
   const copies = plant.components.filter(({ id }) => selected.has(id)).map((component) => ({
     ...component,
     id: componentIdMap.get(component.id)!,
@@ -272,7 +278,9 @@ export function duplicatePlantSelection(plant: Plant, componentIds: string[], de
   }
   for (const constraint of plant.constraints) {
     const target = remapTarget(constraint, componentIdMap, connectionIdMap);
-    if (target) next = addPlantConstraint(next, { ...constraint, id: createId("constraint-copy"), target });
+    if (target) next = addPlantConstraint(next, {
+      ...constraint, id: createId(isGeneratedOperatingConstraint(constraint) ? operatingPrefix : "constraint-copy"), target,
+    });
   }
 
   const createdComponentIds = copies.map(({ id }) => id);

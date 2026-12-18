@@ -9,6 +9,7 @@ import {
   canonicalizePlantResources,
   collectRecipeItems,
   createPlant,
+  createRecipeChainPlanner,
   defaultBlazeFuelSettings,
   deletePlantFlow,
   deletePlantSelection,
@@ -38,10 +39,12 @@ import {
   togglePlantConnection,
 } from "../core/index.ts";
 import type { Plant, PlantComponent, PlantConstraint, PlantQuantityRef, PlantTransferMode, PortRef, Resource } from "../core/index.ts";
+import type { RecipeChainRoute } from "../core/recipe-chain.ts";
 import type { Recipe } from "../recipes.ts";
 import type { PlantRateAnalysis } from "../plant-analysis.ts";
 import { createConstraintUi } from "./constraints.ts";
 import { createPickers } from "./pickers.ts";
+import { evaluateNumericExpression } from "./numeric-expression.ts";
 import { canonicalizePortOrder, clampCanvasZoom, fitCanvasView, marqueeSelection, orderedPorts, portPoint, processGeometry, renderCanvas, renderCanvasInteractionPreview, renderCanvasMovement, renderRecipePreview, renderResourceIcon, resolveCanvasPort, updateCanvasView, updateEdgeTooltip } from "./canvas.ts";
 import type { CanvasState } from "./canvas.ts";
 import { flowWarningText, getRateDisplayUnits, pruneRateDisplayOverrides, rateUnitsFor } from "./rate-display.ts";
@@ -51,6 +54,7 @@ import { positionSelectionPopover } from "./selection-position.ts";
 import { normalizeRateDisplayOverrides } from "../core/rate-units.ts";
 import { cancelDrag, createGestureFramework, exceedsDragThreshold, HOLD_MS, isDoubleTap, isDraggingComponent, movedPositions, portGesture, gestureContextPath as resolveGestureContext } from "./gestures.ts";
 import type { GestureContext, GestureModality, GestureState, Tap } from "./gestures.ts";
+import type { ChainTargetRequest, ChainTargetResponse, ChainWorkerRequest } from "./recipe-chain-worker.ts";
 
 type Point = { x: number; y: number };
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
@@ -72,6 +76,10 @@ let machineModels: CanvasState["machineModels"] = {};
 let machineLayoutRules: CanvasState["machineLayoutRules"] = { blockStep: 16, basinMethods: [], basinModel: "", heaterModels: {} };
 let itemIcons: Record<string, string> = {};
 let knownItems: Resource[] = [];
+let chainPlanner: ReturnType<typeof createRecipeChainPlanner> | undefined;
+let chainTarget: { id: number; target: Resource; route?: RecipeChainRoute } | undefined;
+let chainRequestId = 0;
+let chainWorker: Worker | undefined;
 let plant: Plant = loadPlant();
 let rateAnalysis: PlantRateAnalysis | undefined;
 let positions: Record<string, Point> = load("positions", {});
@@ -199,6 +207,8 @@ loadBrowserRecipeCatalog().then((catalog) => {
   machineLayoutRules = catalog.machineLayoutRules;
   knownItems = collectRecipeItems(recipes, itemTags, fluidTags);
   recipesById = new Map(recipes.map((recipe) => [recipe.id, recipe]));
+  chainPlanner = createRecipeChainPlanner(recipes);
+  $("#plan-chain").disabled = false;
   plant = canonicalizePlantResources(plant, itemTags, fluidTags);
   portOrder = canonicalizePortOrder(portOrder, itemTags, fluidTags);
   recipeCatalogLoaded = true;
@@ -264,6 +274,39 @@ updateAnimationPlayback();
 $("#fit-view").addEventListener("click", () => gestureFramework.dispatch("controls.fit-view"));
 $("#add-process").addEventListener("click", () => gestureFramework.dispatch("controls.add-process"));
 $("#add-item").addEventListener("click", () => gestureFramework.dispatch("controls.add-item"));
+$("#plan-chain").addEventListener("click", () => pickers.openTargetPicker(configureChain));
+$("#chain-target-close").addEventListener("click", () => $("#chain-target").close());
+$<HTMLDialogElement>("#chain-target").addEventListener("close", (event) => {
+  if (!(event.currentTarget as HTMLDialogElement).open) chainTarget = undefined;
+});
+$("#chain-target-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (!chainTarget?.route || !chainPlanner) return;
+  try {
+    const rate = evaluateNumericExpression($("#chain-target-rate").value);
+    const recipeId = $("#chain-target-recipe").value || undefined;
+    const chain = chainPlanner.build(chainTarget.target, rate, nextId, recipeId, chainTarget.route);
+    const right = Math.max(0, ...plant.components.map(({ id }) => positions[id]?.x ?? 0));
+    const depth = Math.max(...chain.depths.values());
+    const origin = { x: plant.components.length ? right + (depth + 1) * 460 : 0, y: 0 };
+    placeChain(chain.plant.components, chain.depths, origin, chain.targetId);
+    plant = {
+      ...plant,
+      components: [...plant.components, ...chain.plant.components],
+      connections: [...plant.connections, ...chain.plant.connections],
+      constraints: [...plant.constraints, ...chain.plant.constraints],
+    };
+    $("#chain-target").close();
+    const searchLimit = chain.searchLimitedInputs.length
+      ? ` · Automatic recipe search limit reached at ${chain.searchLimitedInputs.join(", ")} (unexpanded inputs)`
+      : "";
+    finishChainEdit(chain.cycleInputs, `Recipe chain expanded${searchLimit}`);
+  } catch (error) {
+    const message = $("#chain-target-error");
+    message.textContent = error instanceof Error ? error.message : "Could not expand chain";
+    message.hidden = false;
+  }
+});
 $("#reset-plant").addEventListener("click", () => gestureFramework.dispatch("controls.reset"));
 $("#export-full").addEventListener("click", () => gestureFramework.dispatch("controls.export-full"));
 $("#export-graph").addEventListener("click", () => gestureFramework.dispatch("controls.export-graph"));
@@ -273,6 +316,10 @@ $("#close-selection").addEventListener("click", dismissSelection);
 $("#selection-actions").addEventListener("click", (event) => {
   const action = (event.target as Element).closest<HTMLButtonElement>("[data-selection-action]")?.dataset.selectionAction;
   if (!action) return;
+  if (action === "swap-recipe") {
+    openRecipeSwap(selected);
+    return;
+  }
   if (action === "produce" || action === "use") {
     const component = plant.components.find(({ id }) => id === selected);
     if (component?.kind !== "supply" && component?.kind !== "demand") return;
@@ -436,6 +483,112 @@ function placeRecipeBoundaries(components: PlantComponent[], processId: string, 
   }
 }
 
+function configureChain(target: Resource) {
+  const request: ChainTargetRequest = { id: ++chainRequestId, target };
+  chainTarget = request;
+  const choice = $<HTMLSelectElement>("#chain-target-recipe");
+  choice.replaceChildren(new Option("Finding recipes…", ""));
+  choice.disabled = true;
+  $<HTMLButtonElement>("#chain-target-form button[type=submit]").disabled = true;
+  $("#chain-target-item").textContent = target.id + (target.nbt ? ` ${JSON.stringify(target.nbt)}` : "");
+  $("#chain-target-rate-label").textContent = `Target rate (${target.type === "fluid" ? "mB" : "items"}/min)`;
+  $("#chain-target-error").hidden = true;
+  $("#chain-target").showModal();
+  $("#chain-target-rate").focus();
+  $("#chain-target-rate").select();
+  try {
+    if (!chainWorker) {
+      chainWorker = new Worker(new URL("build/recipe-chain-worker.js", document.baseURI), { type: "module" });
+      chainWorker.onmessage = ({ data }: MessageEvent<ChainTargetResponse>) => {
+        if (data.id !== chainTarget?.id || !$<HTMLDialogElement>("#chain-target").open) return;
+        if ("error" in data) {
+          showChainOptionsError(data.error);
+          return;
+        }
+        chainTarget.route = data.route;
+        const automatic = data.route.production?.producer.recipe.id;
+        choice.replaceChildren(
+          new Option(automatic ? `Automatic · ${automatic}` : "Automatic · use as a raw input", ""),
+          ...data.options.map(({ id, method }) => new Option(`${id} · ${method}`, id)),
+        );
+        choice.disabled = !data.options.length;
+        $<HTMLButtonElement>("#chain-target-form button[type=submit]").disabled = false;
+      };
+      chainWorker.onerror = () => {
+        chainWorker?.terminate();
+        chainWorker = undefined;
+        showChainOptionsError("Could not start automatic recipe planning");
+      };
+      chainWorker.postMessage({ recipes } satisfies ChainWorkerRequest);
+    }
+    chainWorker.postMessage(request);
+  } catch {
+    showChainOptionsError("Could not start automatic recipe planning");
+  }
+}
+
+function showChainOptionsError(error: string) {
+  if (!$<HTMLDialogElement>("#chain-target").open) return;
+  $("#chain-target-recipe").replaceChildren(new Option("Recipes unavailable", ""));
+  const message = $("#chain-target-error");
+  message.textContent = error;
+  message.hidden = false;
+}
+
+function openRecipeSwap(processId: string) {
+  const planner = chainPlanner;
+  const options = planner?.swapOptions(plant, processId);
+  if (!planner || !options || "reason" in options) return;
+  pickers.openRecipePicker(`Swap recipe for ${short(options.resource.id)}`, options.recipes, (recipe) => {
+    const origin = positions[processId] ?? { x: 0, y: 0 };
+    const chain = planner.swap(plant, processId, recipe.id, nextId);
+    for (const id of chain.removedComponentIds) {
+      delete positions[id];
+      delete portOrder[id];
+    }
+    placeChain(chain.plant.components, chain.depths, origin);
+    plant = chain.plant;
+    finishChainEdit(chain.cycleInputs, "Recipe swapped and upstream branch rebuilt", chain.rootId);
+  });
+}
+
+function placeChain(components: PlantComponent[], depths: Map<string, number>, origin: Point, targetId?: string) {
+  const byId = new Map(components.map((component) => [component.id, component]));
+  const bottoms = new Map<number, number>();
+  const height = (component?: PlantComponent) => {
+    const recipe = component?.kind === "process" ? recipesById.get(component.recipeId) : undefined;
+    return recipe ? processGeometry(short(recipe.id), Math.max(recipe.inputs.length, recipeOutputPorts(recipe).length)).height : 72;
+  };
+  const occupied = plant.components.flatMap((component) => positions[component.id]
+    ? [{ ...positions[component.id], height: height(component) }] : []);
+  const place = (id: string, depth: number) => {
+    const x = origin.x - depth * 460;
+    const nodeHeight = height(byId.get(id));
+    let y = bottoms.get(depth) ?? origin.y + (nodeHeight === 72 ? 62 : 0);
+    if (depth !== 0 || bottoms.has(depth)) {
+      for (const box of occupied.filter((box) => Math.abs(box.x - x) < 350).sort((a, b) => a.y - b.y)) {
+        if (y + nodeHeight + 30 > box.y && y < box.y + box.height + 30) y = box.y + box.height + 30;
+      }
+    }
+    positions[id] = { x, y };
+    bottoms.set(depth, y + nodeHeight + 46);
+  };
+  if (targetId) place(targetId, -1);
+  for (const [id, depth] of depths) if (id !== targetId) place(id, depth);
+}
+
+function finishChainEdit(cycleInputs: string[], message: string, processId?: string) {
+  selected = processId ?? "";
+  selectedIds = new Set(processId ? [processId] : []);
+  selectedFlowIds.clear();
+  pendingPort = undefined;
+  previewPoint = undefined;
+  save();
+  fitView();
+  setStatus(cycleInputs.length ? `${message} · Cycle stopped at ${cycleInputs.join(", ")} (raw input)` : message);
+  render();
+}
+
 function render(reanalyze = true) {
   if (scheduledNodeMoveFrame !== undefined) {
     cancelAnimationFrame(scheduledNodeMoveFrame);
@@ -498,9 +651,13 @@ function renderSelectionUi() {
       $("#selection-controls").append(note);
     }
   }
+  const swap = selectedIds.size === 1 && picked?.kind === "process" ? chainPlanner?.swapOptions(plant, picked.id) : undefined;
   $("#selection-actions").innerHTML = selectedIds.size > 1 ? "" : picked?.kind === "supply" || picked?.kind === "demand"
     ? '<button type="button" data-selection-action="produce">Produce</button><button type="button" data-selection-action="use">Use</button>'
-    : pickedConnection ? `<button type="button" data-selection-action="secondary">${pickedConnection.secondary ? "Mark primary" : "Mark secondary"}</button><button type="button" data-selection-action="insert-pool">Insert pool</button><button type="button" data-selection-action="split">Split flow</button>` : "";
+    : pickedConnection ? `<button type="button" data-selection-action="secondary">${pickedConnection.secondary ? "Mark primary" : "Mark secondary"}</button><button type="button" data-selection-action="insert-pool">Insert pool</button><button type="button" data-selection-action="split">Split flow</button>`
+      : swap && "reason" in swap
+        ? `<button type="button" disabled aria-describedby="swap-recipe-reason">Swap recipe</button><p id="swap-recipe-reason" class="selection-note">Can't swap: ${escapeHtml(swap.reason)}</p>`
+        : swap ? '<button type="button" data-selection-action="swap-recipe" title="Replace this recipe and rebuild its upstream branch">Swap recipe</button>' : "";
   positionSelectionUi();
   updateGestureHelp();
 }

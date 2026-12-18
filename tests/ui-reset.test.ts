@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs";
 import { listRecipes } from "../src/recipes.ts";
 import { parsePlantTransferYaml, plantTransferYaml } from "../src/core/plant-transfer.ts";
 import { createPlant } from "../src/plant.ts";
+import { createRecipeChainPlanner } from "../src/core/recipe-chain.ts";
+import { setPlantExactConstraints } from "../src/core/plant-constraints.ts";
 import { rateDisplayKey } from "../src/ui/rate-display.ts";
 
 class TestElement extends EventTarget {
@@ -147,3 +149,23 @@ assert.match(element("#plan-content").innerHTML, /Dripstone lava<small>[^<]+<\/s
 bomButton.dispatchEvent(new Event("click"));
 assert.match(element("#bom-content").innerHTML, /Dripstone cauldron<\/th><td class="numeric">≥ 292<\/td>/);
 console.log("Machine-count display regression passed: canvas, Plan, and BOM show ≥ 292 for the edited plant");
+
+let chainId = 0;
+const createId = (prefix: string) => `${prefix}-${++chainId}`;
+const { plant: chain, rootId } = createRecipeChainPlanner(recipes)
+  .build({ type: "item", id: "minecraft:sand" }, 60, createId, "create:crushing/gravel");
+const upstream = chain.components.find((component) => component.kind === "process" && component.recipeId === "create:milling/cobblestone")!;
+const protectedChain = setPlantExactConstraints(chain, [{ kind: "machine-count", componentId: upstream.id }], 30, createId);
+navigator.clipboard.readText = async () => plantTransferYaml(protectedChain, "graph", { positions: {}, portOrder: {} });
+element("#import-plant").dispatchEvent(new Event("click"));
+await new Promise<void>((resolve) => setImmediate(resolve));
+Object.assign(globalThis, { CSS: { escape: (id: string) => id } });
+const selectRoot = new Event("keydown", { cancelable: true });
+Object.defineProperties(selectRoot, {
+  key: { value: "Enter" },
+  target: { value: { closest: () => null, matches: () => true, dataset: { component: rootId } } },
+});
+window.dispatchEvent(selectRoot);
+assert.match(element("#selection-actions").innerHTML, /<button[^>]*disabled aria-describedby="swap-recipe-reason">Swap recipe<\/button>/);
+assert.match(element("#selection-actions").innerHTML, /Can't swap: The branch has a custom constraint\./);
+console.log("Protected upstream chain: Swap recipe stays visible and explains the custom constraint");

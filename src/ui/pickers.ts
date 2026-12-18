@@ -24,6 +24,7 @@ export function createPickers(dependencies: Dependencies) {
   let itemPosition = { x: 0, y: 0 };
   let itemOptions: Resource[] = [];
   let itemKinds: readonly ("supply" | "demand" | "pool")[] = ["supply", "demand", "pool"];
+  let targetAction: ((item: Resource) => void) | undefined;
   let itemLimit = 100;
   let cancelRecipeLink: (() => void) | undefined;
   let cancelItemLink: (() => void) | undefined;
@@ -51,14 +52,15 @@ export function createPickers(dependencies: Dependencies) {
     if (!item) return;
     $("#item-picker").close();
     try {
-      dependencies.addItem(button.dataset.itemKind as "supply" | "demand" | "pool", item, itemPosition);
+      if (targetAction) targetAction(item);
+      else dependencies.addItem(button.dataset.itemKind as "supply" | "demand" | "pool", item, itemPosition);
     } catch (error) {
       cancelItemLink?.(); cancelItemLink = undefined;
       dependencies.setStatus(error instanceof Error ? error.message : "Could not add item");
     }
   });
 
-  return { openRecipePicker, openItemPicker };
+  return { openRecipePicker, openItemPicker, openTargetPicker };
 
   function openRecipePicker(title: string, options: Recipe[], action: (recipe: Recipe) => void, onCancelLink?: () => void) {
     cancelRecipeLink = onCancelLink;
@@ -79,10 +81,22 @@ export function createPickers(dependencies: Dependencies) {
     allowedKinds: readonly ("supply" | "demand" | "pool")[] = ["supply", "demand", "pool"],
     onCancelLink?: () => void,
   ) {
+    targetAction = undefined;
     cancelItemLink = onCancelLink;
     itemPosition = position;
     itemOptions = options;
     itemKinds = allowedKinds;
+    showItemPicker("Add item source, sink, or pool");
+  }
+
+  function openTargetPicker(action: (item: Resource) => void) {
+    targetAction = action;
+    itemOptions = dependencies.getItems();
+    showItemPicker("Choose a target item or fluid");
+  }
+
+  function showItemPicker(title: string) {
+    $("#item-picker-title").textContent = title;
     itemLimit = 100;
     $("#item-search").value = "";
     renderItems();
@@ -100,7 +114,8 @@ export function createPickers(dependencies: Dependencies) {
         ? `<svg class="item-option-icon" viewBox="0 0 28 28" aria-hidden="true">${rendered}</svg>`
         : `<span class="item-icon-fallback">${esc(icon(item.id))}</span>`;
       const labels = { supply: "Source", demand: "Sink", pool: "Pool" };
-      return `<div class="item-option">${iconMarkup}<span>${esc(item.id)}${item.nbt ? ` ${esc(JSON.stringify(item.nbt))}` : ""}${item.type === "fluid" ? " (fluid)" : ""}</span>${itemKinds.map((kind) => `<button type="button" data-item-kind="${kind}" data-item-type="${item.type}" data-item-id="${esc(item.id)}" data-item-key="${esc(resourceKey(item))}">${labels[kind]}</button>`).join("")}</div>`;
+      const choices = targetAction ? [{ kind: "target", label: "Select" }] : itemKinds.map((kind) => ({ kind, label: labels[kind] }));
+      return `<div class="item-option">${iconMarkup}<span>${esc(item.id)}${item.nbt ? ` ${esc(JSON.stringify(item.nbt))}` : ""}${item.type === "fluid" ? " (fluid)" : ""}</span>${choices.map(({ kind, label }) => `<button type="button" data-item-kind="${kind}" data-item-type="${item.type}" data-item-id="${esc(item.id)}" data-item-key="${esc(resourceKey(item))}">${label}</button>`).join("")}</div>`;
     }).join("") || `<p>No matching items</p>`;
     if (matching.length > itemLimit) {
       const more = document.createElement("button");
