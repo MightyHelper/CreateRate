@@ -2,7 +2,8 @@ import unitsData from "../../data/rate-units.json";
 import type { Resource } from "../plant.ts";
 
 export type RatePeriodId = typeof unitsData.periods[number]["id"];
-export type RateDisplayUnits = { amount: "items" | "stacks"; period: RatePeriodId };
+export type RateDisplayUnits = { amount: "items" | "stacks"; period: RatePeriodId; fluidAmount?: "buckets" };
+export type RateDisplayOverrides = Record<string, RateDisplayUnits>;
 export type RatePeriod = typeof unitsData.periods[number];
 
 const periods = new Map(unitsData.periods.map((period) => [period.id, period]));
@@ -16,23 +17,32 @@ export function normalizeRateDisplayUnits(value: unknown): RateDisplayUnits {
   return {
     amount: units.amount === "stacks" ? "stacks" : "items",
     period: periods.has(units.period as RatePeriodId) ? units.period as RatePeriodId : "minute",
+    ...(units.fluidAmount === "buckets" ? { fluidAmount: "buckets" } : {}),
   };
 }
 
+export function normalizeRateDisplayOverrides(value: unknown): RateDisplayOverrides {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  return Object.fromEntries(Object.entries(value)
+    .filter(([, units]) => units && typeof units === "object" && !Array.isArray(units))
+    .map(([key, units]) => [key, normalizeRateDisplayUnits(units)]));
+}
+
+function amountScale(resource: Resource, display: RateDisplayUnits): number {
+  if (resource.type === "fluid") return display.fluidAmount === "buckets" ? unitsData.millibucketsPerBucket : 1;
+  return display.amount === "stacks" ? unitsData.itemsPerStack : 1;
+}
+
 export function perMinuteToDisplayRate(value: number, resource: Resource, display: RateDisplayUnits): number {
-  const periodMinutes = periods.get(display.period)!.minutes;
-  const amountDivisor = resource.type === "item" && display.amount === "stacks" ? unitsData.itemsPerStack : 1;
-  return value * periodMinutes / amountDivisor;
+  return value * periods.get(display.period)!.minutes / amountScale(resource, display);
 }
 
 export function displayToPerMinuteRate(value: number, resource: Resource, display: RateDisplayUnits): number {
-  const periodMinutes = periods.get(display.period)!.minutes;
-  const amountMultiplier = resource.type === "item" && display.amount === "stacks" ? unitsData.itemsPerStack : 1;
-  return value * amountMultiplier / periodMinutes;
+  return value * amountScale(resource, display) / periods.get(display.period)!.minutes;
 }
 
 export function rateDisplayUnit(resource: Resource, display: RateDisplayUnits): string {
-  const amount = resource.type === "fluid" ? "mB" : display.amount;
+  const amount = resource.type === "fluid" ? display.fluidAmount === "buckets" ? "B" : "mB" : display.amount;
   return `${amount}/${periods.get(display.period)!.symbol}`;
 }
 

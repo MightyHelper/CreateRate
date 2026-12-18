@@ -16,6 +16,11 @@ for (const mode of ["graph", "full"] as const) {
 }
 const invalid = plantTransferYaml(plant, "graph", layout).replace('"iron"', '123');
 assert.throws(() => parsePlantTransferYaml(invalid), /Invalid resource alternatives/);
+const rateDisplayOverrides = { '["connection-rate","flow"]': { amount: "stacks", period: "hour" } } as const;
+const layoutWithUnits = { ...layout, rateDisplayOverrides };
+assert.deepEqual(parsePlantTransferYaml(plantTransferYaml(plant, "full", layoutWithUnits)).layout, layoutWithUnits);
+assert.deepEqual(parsePlantTransferYaml(plantTransferYaml(plant, "full", layout)).layout, layout);
+assert.equal(parsePlantTransferYaml(plantTransferYaml(plant, "graph", layoutWithUnits)).layout, undefined);
 
 const { canonicalizePlantResources, ingredientConnectionAccepts } = await import("../src/recipe-queries.ts");
 const tagPlant: Plant = { id: "tag-plant", components: [{ id: "source", kind: "supply", resource: { type: "item", id: "#logs" } }], connections: [], constraints: [] };

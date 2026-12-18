@@ -1,5 +1,6 @@
 {
   "itemsPerStack": 64,
+  "millibucketsPerBucket": 1000,
   "periods": [
     { "id": "second", "label": "second", "symbol": "s", "minutes": 0.016666666666666666 },
     { "id": "minute", "label": "minute", "symbol": "min", "minutes": 1 },

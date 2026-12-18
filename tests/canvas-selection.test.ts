@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { canvasDetailLevel, clampCanvasZoom, fitCanvasView, marqueeSelection, renderCanvas, updateCanvasView } from "../src/ui/canvas.ts";
 import type { CanvasState } from "../src/ui/canvas.ts";
 import { positionSelectionPopover } from "../src/ui/selection-position.ts";
+import { rateDisplayKey } from "../src/ui/rate-display.ts";
 const resource = { type: "item" as const, id: "iron" };
 function node() {
   const attributes = new Map<string, string>();
@@ -28,6 +29,39 @@ const sameFlow = state.plant.connections[0];
 renderCanvas({ ...state, selectedIds: new Set(), selectedFlowIds: new Set(["same", "other"]),
   plant: { ...state.plant, connections: [sameFlow, { ...sameFlow, id: "other" }] } });
 assert.equal([...world.innerHTML.matchAll(/class="edge-group selected"/g)].length, 2);
+
+const water = { type: "fluid" as const, id: "water" };
+const waterFlow = {
+  id: "water-flow",
+  from: { componentId: "water-source", direction: "output" as const, resource: water },
+  to: { componentId: "water-sink", direction: "input" as const, resource: water },
+};
+const itemOutput = state.plant.connections[0].from;
+renderCanvas({
+  ...state,
+  positions: {},
+  plant: {
+    ...state.plant,
+    components: [...state.plant.components, { id: "water-source", kind: "supply", resource: water }, { id: "water-sink", kind: "demand", resource: water }],
+    connections: [...state.plant.connections, waterFlow],
+  },
+  rateAnalysis: {
+    status: "balanced", issues: [],
+    connectionRates: [{ connectionId: waterFlow.id, rate: { state: "constrained", perMinute: 2500 } }],
+    portRates: [
+      { port: itemOutput, rate: { state: "derived", perMinute: 120 } },
+      { port: waterFlow.from, rate: { state: "derived", perMinute: 2500 } },
+    ],
+  },
+  rateDisplayOverrides: {
+    [rateDisplayKey({ kind: "connection-rate", connectionId: waterFlow.id })!]: { amount: "items", period: "hour", fluidAmount: "buckets" },
+    [rateDisplayKey({ kind: "port-rate", port: itemOutput })!]: { amount: "items", period: "second" },
+  },
+});
+assert.match(world.innerHTML, /class="edge-label constrained"[^>]*>water · 150 B\/h</);
+assert.match(world.innerHTML, /class="resource-rate derived"[^>]*>2 items\/s</);
+assert.match(world.innerHTML, /class="resource-rate derived"[^>]*>2,500 mB\/min</);
+console.log("Canvas rates: 150 B/h, 2 items/s, and default mB/min in a single render");
 
 const viewport = { width: 680, height: 500 };
 const widePlant = { ...state, positions: { same: { x: -1000, y: 0 }, sink: { x: 1930, y: 0 } } };
@@ -178,9 +212,14 @@ function startupNode(selector: string) {
   return startupElements.get(selector)!;
 }
 const storedPlant = { id: "saved", components: [{ id: "saved-source", kind: "supply", resource }], connections: [], constraints: [] };
+const savedRateKey = rateDisplayKey({ kind: "port-rate", port: { componentId: "saved-source", direction: "output", resource } })!;
+const missingRateKey = rateDisplayKey({ kind: "port-rate", port: { componentId: "missing-source", direction: "output", resource } })!;
 const storage = new Map([
   ["createrate:plant", JSON.stringify(storedPlant)],
   ["createrate:positions", JSON.stringify({ "saved-source": { x: 4000, y: 3000 } })],
+  ["createrate:rate-display-overrides", JSON.stringify({
+    [savedRateKey]: { amount: "stacks", period: "hour" }, [missingRateKey]: { amount: "items", period: "second" },
+  })],
 ]);
 Object.assign(globalThis, {
   document: { querySelector: startupNode, querySelectorAll: () => [], hidden: true, addEventListener() {}, get activeElement() { return activeElement; } },
@@ -195,6 +234,8 @@ await import("../src/ui/index.ts");
 await new Promise<void>((resolve) => setImmediate(resolve));
 const restoredWorld = startupNode("#world")!;
 assert.match(restoredWorld.innerHTML, /data-component="saved-source" transform="translate\(4000 3000\)"/);
+assert.match(restoredWorld.innerHTML, /\? stacks\/h/);
+assert.deepEqual(JSON.parse(storage.get("createrate:rate-display-overrides")!), { [savedRateKey]: { amount: "stacks", period: "hour" } });
 assert.equal(restoredWorld.attributes.get("transform"), "translate(-5652.5 -4272) scale(1.5)", "startup should center the saved source on the canvas");
 
 class TestRect {

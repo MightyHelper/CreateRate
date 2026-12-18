@@ -41,9 +41,10 @@ import { createConstraintUi } from "./constraints.ts";
 import { createPickers } from "./pickers.ts";
 import { canonicalizePortOrder, clampCanvasZoom, fitCanvasView, marqueeSelection, orderedPorts, portPoint, processGeometry, renderCanvas, renderCanvasInteractionPreview, renderCanvasMovement, renderRecipePreview, renderResourceIcon, resolveCanvasPort, updateCanvasView, updateEdgeTooltip } from "./canvas.ts";
 import type { CanvasState } from "./canvas.ts";
-import { getRateDisplayUnits } from "./rate-display.ts";
+import { getRateDisplayUnits, pruneRateDisplayOverrides } from "./rate-display.ts";
 import { createPlantSummaries } from "./plant-summaries.ts";
 import { positionSelectionPopover } from "./selection-position.ts";
+import { normalizeRateDisplayOverrides } from "../core/rate-units.ts";
 import { cancelDrag, createGestureFramework, exceedsDragThreshold, HOLD_MS, isDoubleTap, isDraggingComponent, movedPositions, portGesture, gestureContextPath as resolveGestureContext } from "./gestures.ts";
 import type { GestureContext, GestureModality, GestureState, Tap } from "./gestures.ts";
 
@@ -70,6 +71,7 @@ let plant: Plant = loadPlant();
 let rateAnalysis: PlantRateAnalysis | undefined;
 let positions: Record<string, Point> = load("positions", {});
 let portOrder: Record<string, { input?: string[]; output?: string[] }> = load("port-order", {});
+let rateDisplayOverrides = normalizeRateDisplayOverrides(load("rate-display-overrides", {}));
 let view = { x: 0, y: 0, scale: 1 };
 let fittedScale = view.scale;
 let scheduledDragRender: number | undefined;
@@ -88,12 +90,18 @@ let gesture: { kind: "pan" | "move" | "duplicate" | "pending" | "pinch" | "box-s
 
 let dispatchGesture!: (id: string, payload?: unknown) => void;
 const summaries = createPlantSummaries(document, () => ({
-  plant, recipesById, rateAnalysis, machineLayoutRules, rateDisplayUnits: getRateDisplayUnits(),
+  plant, recipesById, rateAnalysis, machineLayoutRules, rateDisplayUnits: getRateDisplayUnits(), rateDisplayOverrides,
 }), positionSelectionUi);
 const constraintUi = createConstraintUi({
   getPlant: () => plant,
   setPlant: (next) => { plant = next; },
   getRecipe: (id) => recipesById.get(id),
+  getRateDisplayOverrides: () => rateDisplayOverrides,
+  setRateDisplayOverride: (key, units) => {
+    if (units) rateDisplayOverrides[key] = units;
+    else delete rateDisplayOverrides[key];
+    saveRateDisplayOverrides();
+  },
   save,
   render,
   setStatus,
@@ -552,7 +560,7 @@ function updateAnimationPlayback() {
 
 function canvasState(): CanvasState {
   return {
-    svg, world, interactionPreview, plant, recipesById, itemIcons, itemAnimations, itemModelIds, itemModels, machineModelIds, machineModels, machineLayoutRules, rateAnalysis, rateDisplayUnits: getRateDisplayUnits(), positions, portOrder, view, selectedIds, selectedFlowIds: activeFlowIds(),
+    svg, world, interactionPreview, plant, recipesById, itemIcons, itemAnimations, itemModelIds, itemModels, machineModelIds, machineModels, machineLayoutRules, rateAnalysis, rateDisplayUnits: getRateDisplayUnits(), rateDisplayOverrides, positions, portOrder, view, selectedIds, selectedFlowIds: activeFlowIds(),
     pendingPort, previewPoint, reorderingPort: gesture?.kind === "port-reorder" ? gesture.port : undefined,
   };
 }
@@ -1201,7 +1209,9 @@ function updateGestureHelp(target?: Element | null, modality?: GestureModality) 
 
 async function copyPlantYaml(mode: PlantTransferMode) {
   try {
-    await navigator.clipboard.writeText(plantTransferYaml(plant, mode, { positions, portOrder }));
+    await navigator.clipboard.writeText(plantTransferYaml(plant, mode, {
+      positions, portOrder, ...(Object.keys(rateDisplayOverrides).length ? { rateDisplayOverrides } : {}),
+    }));
     setStatus(`${mode === "full" ? "Full plant" : "Graph-only plant"} YAML copied to clipboard`);
   } catch {
     setStatus("Could not write to clipboard; allow clipboard access and try again");
@@ -1225,6 +1235,7 @@ async function importPlantFromClipboard() {
     portOrder = transfer.mode === "full"
       ? canonicalizePortOrder(Object.fromEntries(Object.entries(transfer.layout!.portOrder).filter(([id]) => componentIds.has(id))), itemTags, fluidTags)
       : {};
+    rateDisplayOverrides = transfer.layout?.rateDisplayOverrides ?? {};
     selected = ""; selectedIds.clear(); pendingPort = undefined; previewPoint = undefined; gesture = undefined;
     ensureOutputDestinations();
     for (const component of plant.components) positions[component.id] ??= defaults[component.id] ?? { x: 80, y: 80 };
@@ -1355,4 +1366,13 @@ function save() {
   localStorage.setItem("createrate:plant", JSON.stringify(plant));
   localStorage.setItem("createrate:positions", JSON.stringify(positions));
   localStorage.setItem("createrate:port-order", JSON.stringify(portOrder));
+  saveRateDisplayOverrides();
+}
+
+function saveRateDisplayOverrides() {
+  rateDisplayOverrides = pruneRateDisplayOverrides(rateDisplayOverrides, plant, recipesById);
+  const key = "createrate:rate-display-overrides";
+  const stored = localStorage.getItem(key);
+  const next = JSON.stringify(rateDisplayOverrides);
+  if (next !== (stored ?? "{}")) localStorage.setItem(key, next);
 }

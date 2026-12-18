@@ -3,13 +3,14 @@ import { resourceKey } from "../plant.ts";
 import { canAttachPlantResource, constraintTargetsFor, legacyFluidPorts, machineLayoutForRecipe, plantProcessMetrics, recipeOutputPorts } from "../core/index.ts";
 import type { MachineLayout } from "../core/index.ts";
 import type { RateDisplayUnits } from "../core/index.ts";
+import type { RateDisplayOverrides } from "../core/rate-units.ts";
 import { resourceChoice } from "../recipe-choices.ts";
 import { tagMembers } from "../resource-tags.ts";
 import type { Ingredient, MachineLayoutRules, MachineModel, MachineModelElement, Recipe, TextureAnimation } from "../recipes.ts";
 import type { PlantRateAnalysis, RateValue } from "../plant-analysis.ts";
 import { rasterizeModel } from "./model-raster.ts";
 import type { RasterModel, RasterTriangle } from "./model-raster.ts";
-import { formatNumber, rateText } from "./rate-display.ts";
+import { formatNumber, rateText, rateUnitsFor } from "./rate-display.ts";
 import { machineCountDisplay, processQuantityDisplay, stressQuantity } from "./quantity-display.ts";
 
 const $ = <T extends Element>(selector: string) => document.querySelector<T>(selector)!;
@@ -40,6 +41,7 @@ export type CanvasState = {
   machineModels: Record<string, MachineModel>;
   machineLayoutRules: MachineLayoutRules;
   rateDisplayUnits: RateDisplayUnits;
+  rateDisplayOverrides?: RateDisplayOverrides;
   rateAnalysis?: PlantRateAnalysis;
   positions: Record<string, CanvasPoint>;
   portOrder: Record<string, { input?: string[]; output?: string[] }>;
@@ -108,7 +110,7 @@ export function renderCanvas(state: CanvasState) {
       const labelX = (a.x + b.x) / 2, labelY = laneY === undefined ? (a.y + b.y) / 2 - 8 : laneY - 8;
       const iconMarkup = resourceIconMarkup(edge.from.resource, state, "edge-icon", labelX - 12, labelY - 22, 24);
       const target: PlantQuantityRef = { kind: "connection-rate", connectionId: edge.id };
-      markup.push(`${iconMarkup ?? ""}<text class="edge-label ${rateClass(edgeRate)}" data-constraint-target="${esc(JSON.stringify(target))}" data-base-x="${labelX}" data-base-y="${labelY}" x="${labelX}" y="${labelY}" text-anchor="middle">${esc(resourceLabel(edge.from.resource))} · ${esc(rateText(edgeRate, edge.from.resource, state.rateDisplayUnits))}</text>`);
+      markup.push(`${iconMarkup ?? ""}<text class="edge-label ${rateClass(edgeRate)}" data-constraint-target="${esc(JSON.stringify(target))}" data-base-x="${labelX}" data-base-y="${labelY}" x="${labelX}" y="${labelY}" text-anchor="middle">${esc(resourceLabel(edge.from.resource))} · ${esc(rateText(edgeRate, edge.from.resource, rateUnitsFor(target, state.rateDisplayOverrides, state.rateDisplayUnits)))}</text>`);
     }
     markup.push("</g>");
   }
@@ -120,7 +122,7 @@ export function renderCanvas(state: CanvasState) {
       const iconMarkup = resourceIconMarkup(component.resource, state, "pool-image", 8, 8, 36)
         || `<text class="pool-fallback" x="26" y="31">${esc(icon(component.resource.id))}</text>`;
       markup.push(`<g class="pool ${selectedIds.has(component.id) ? "selected" : ""}" tabindex="0" data-component="${esc(component.id)}" transform="translate(${p.x} ${p.y})"><circle class="pool-body ${state.pendingPort?.componentId === component.id ? "link-active" : ""}" cx="${POOL_RADIUS}" cy="${POOL_RADIUS}" r="${POOL_RADIUS}"/><circle class="pool-port-hit" data-port="output" data-component="${esc(component.id)}" data-resource="${esc(resourceKey(component.resource))}" cx="26" cy="0" r="14"/><circle class="port-dot boundary-port ${state.pendingPort?.componentId === component.id ? "link-active" : ""}" cx="26" cy="0" r="5"/>${iconMarkup}`);
-      if (!overview) markup.push(`<text class="pool-name" x="26" y="64">${esc(resourceLabel(component.resource))}</text><rect class="rate-hit" data-constraint-target="${esc(JSON.stringify(target))}" x="-8" y="67" width="68" height="22" rx="5"/><text class="pool-rate ${rateClass(rate)}" data-constraint-target="${esc(JSON.stringify(target))}" x="26" y="83" text-anchor="middle">${esc(rateText(rate, component.resource, state.rateDisplayUnits))}</text>`);
+      if (!overview) markup.push(`<text class="pool-name" x="26" y="64">${esc(resourceLabel(component.resource))}</text><rect class="rate-hit" data-constraint-target="${esc(JSON.stringify(target))}" x="-8" y="67" width="68" height="22" rx="5"/><text class="pool-rate ${rateClass(rate)}" data-constraint-target="${esc(JSON.stringify(target))}" x="26" y="83" text-anchor="middle">${esc(rateText(rate, component.resource, rateUnitsFor(target, state.rateDisplayOverrides, state.rateDisplayUnits)))}</text>`);
       else markup.push(`<title>${esc(resourceLabel(component.resource))}</title>`);
       markup.push("</g>");
       continue;
@@ -136,7 +138,7 @@ export function renderCanvas(state: CanvasState) {
       if (!overview) markup.push(`<text class="resource-name" x="35" y="67">${esc(resourceLabel(component.resource))}</text>`);
       else markup.push(`<title>${esc(resourceLabel(component.resource))}</title>`);
       markup.push(`<circle class="port-hit" data-port="${direction}" data-component="${esc(component.id)}" data-resource="${esc(resourceKey(component.resource))}" cx="${portX}" cy="35" r="14"/><circle class="port-dot boundary-port ${isPendingPortTarget(state, component.id, direction, component.resource) ? "link-active" : ""}" cx="${portX}" cy="35" r="5"/>`);
-      if (!overview) markup.push(`<rect class="rate-hit" data-constraint-target="${esc(JSON.stringify(target))}" x="12" y="72" width="46" height="24" rx="5"/><text class="resource-rate ${rateClass(rate)}" data-constraint-target="${esc(JSON.stringify(target))}" x="35" y="89">${esc(rateText(rate, component.resource, state.rateDisplayUnits))}</text>`);
+      if (!overview) markup.push(`<rect class="rate-hit" data-constraint-target="${esc(JSON.stringify(target))}" x="12" y="72" width="46" height="24" rx="5"/><text class="resource-rate ${rateClass(rate)}" data-constraint-target="${esc(JSON.stringify(target))}" x="35" y="89">${esc(rateText(rate, component.resource, rateUnitsFor(target, state.rateDisplayOverrides, state.rateDisplayUnits)))}</text>`);
       markup.push("</g>");
       continue;
     }
@@ -311,8 +313,9 @@ function processNodeMarkup(component: Extract<PlantComponent, { kind: "process" 
     return `${body}<text class="overview-title" text-anchor="middle">${label}</text>${ports.join("")}</g>`;
   }
   const primaryOutput = outs[0];
-  const primaryRate = primaryOutput ? rateForPort(state.rateAnalysis, { kind: "port-rate", port: { componentId: component.id, direction: "output", resource: primaryOutput.resource } }) : undefined;
-  const productionRate = primaryOutput ? rateText(primaryRate, primaryOutput.resource, state.rateDisplayUnits) : "? /min";
+  const primaryTarget = primaryOutput && { kind: "port-rate", port: { componentId: component.id, direction: "output", resource: primaryOutput.resource } } as const;
+  const primaryRate = primaryTarget ? rateForPort(state.rateAnalysis, primaryTarget) : undefined;
+  const productionRate = primaryTarget ? rateText(primaryRate, primaryTarget.port.resource, rateUnitsFor(primaryTarget, state.rateDisplayOverrides, state.rateDisplayUnits)) : "? /min";
   const layout = recipe ? machineLayoutForRecipe(recipe, state.machineModelIds, state.machineLayoutRules) : undefined;
   const machineCountMultiplier = layout?.machineCountMultiplier ?? 1;
   const metrics = plantProcessMetrics(plant, component.id, recipe, state.rateAnalysis);
@@ -337,7 +340,7 @@ function processNodeMarkup(component: Extract<PlantComponent, { kind: "process" 
     const rate = rateForPort(state.rateAnalysis, target), targetData = esc(JSON.stringify(target));
     const row = portTop + index * 44;
     const inputIcon = resourceIconMarkup(input, state, "process-port-icon", 10, row - 8, 16) ?? "";
-    markup.push(`${processPortAnchor(state, component.id, "input", input, row)}${inputIcon}<text class="port-label" x="${inputIcon ? 31 : 12}" y="${row + 4}">${esc(resourceLabel(input))} · ${input.amount}</text><rect class="rate-hit" data-constraint-target="${targetData}" x="8" y="${row + 11}" width="140" height="22" rx="5"/><text class="port-rate ${rateClass(rate)}" data-constraint-target="${targetData}" x="12" y="${row + 27}">${esc(rateText(rate, input, state.rateDisplayUnits))}</text>`);
+    markup.push(`${processPortAnchor(state, component.id, "input", input, row)}${inputIcon}<text class="port-label" x="${inputIcon ? 31 : 12}" y="${row + 4}">${esc(resourceLabel(input))} · ${input.amount}</text><rect class="rate-hit" data-constraint-target="${targetData}" x="8" y="${row + 11}" width="140" height="22" rx="5"/><text class="port-rate ${rateClass(rate)}" data-constraint-target="${targetData}" x="12" y="${row + 27}">${esc(rateText(rate, input, rateUnitsFor(target, state.rateDisplayOverrides, state.rateDisplayUnits)))}</text>`);
   });
   outs.forEach((output, index) => {
     const target: PlantQuantityRef = { kind: "port-rate", port: { componentId: component.id, direction: "output", resource: output.resource } };
@@ -347,7 +350,7 @@ function processNodeMarkup(component: Extract<PlantComponent, { kind: "process" 
     const probability = output.outcomes.map(({ chance }) => chance === undefined ? "100%" : probabilityText(chance)).join(" + ");
     const probabilityMarkup = output.outcomes.length > 1 || output.outcomes[0]?.chance !== undefined ? `<tspan class="port-probability">${esc(probability)}</tspan> · ` : "";
     const amount = output.outcomes.length > 1 ? `${formatNumber(output.amount)} avg` : output.outcomes[0]?.amount ?? output.amount;
-    markup.push(`${processPortAnchor(state, component.id, "output", output.resource, row)}<text class="port-label" x="${outputIcon ? 288 : 308}" y="${row + 4}" text-anchor="end">${probabilityMarkup}${esc(resourceLabel(output.resource))} · ${amount}</text>${outputIcon}<rect class="rate-hit" data-constraint-target="${targetData}" x="172" y="${row + 11}" width="140" height="22" rx="5"/><text class="port-rate ${rateClass(rate)}" data-constraint-target="${targetData}" x="308" y="${row + 27}" text-anchor="end">${esc(rateText(rate, output.resource, state.rateDisplayUnits))}</text>`);
+    markup.push(`${processPortAnchor(state, component.id, "output", output.resource, row)}<text class="port-label" x="${outputIcon ? 288 : 308}" y="${row + 4}" text-anchor="end">${probabilityMarkup}${esc(resourceLabel(output.resource))} · ${amount}</text>${outputIcon}<rect class="rate-hit" data-constraint-target="${targetData}" x="172" y="${row + 11}" width="140" height="22" rx="5"/><text class="port-rate ${rateClass(rate)}" data-constraint-target="${targetData}" x="308" y="${row + 27}" text-anchor="end">${esc(rateText(rate, output.resource, rateUnitsFor(target, state.rateDisplayOverrides, state.rateDisplayUnits)))}</text>`);
   });
   markup.push("</g>");
   return markup.join("");

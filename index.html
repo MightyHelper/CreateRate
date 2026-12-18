@@ -105,8 +105,12 @@
       <form id="constraint-form" class="constraint-form" novalidate>
         <header><strong id="constraint-title">Configure constraint</strong><button id="constraint-close" type="button" aria-label="Close">×</button></header>
         <div id="constraint-rate-units" class="constraint-rate-units" hidden>
-          <label id="constraint-amount-label">Display amount <select id="constraint-amount-unit"></select><span id="constraint-fluid-unit" hidden>mB</span></label>
+          <label id="constraint-amount-label">Display amount <select id="constraint-amount-unit"></select></label>
           <label id="constraint-period-label">Per <select id="constraint-period-unit"></select></label>
+          <div class="constraint-unit-actions">
+            <button id="constraint-units-default" type="button">Make default</button>
+            <button id="constraint-units-reset" type="button">Use default</button>
+          </div>
         </div>
         <label>Equal to <span class="constraint-input"><input id="constraint-equals" type="text"><span id="constraint-unit-equals"></span></span></label>
         <label>Greater than or equal to (GEQ) <span class="constraint-input"><input id="constraint-minimum" type="text"><span id="constraint-unit-minimum"></span></span></label>
