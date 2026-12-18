@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
-import { listRecipes } from "../src/recipes.ts";
+import { listItemIcons, listMachineLayoutRules, listMachineModelIds, listMachineModels, listRecipes } from "../src/recipes.ts";
 import { parsePlantTransferYaml, plantTransferYaml } from "../src/core/plant-transfer.ts";
 import { createPlant } from "../src/plant.ts";
 import { createRecipeChainPlanner } from "../src/core/recipe-chain.ts";
@@ -14,6 +14,8 @@ class TestElement extends EventTarget {
   attributes = new Map<string, string>();
   getAttribute(name: string) { return this.attributes.get(name) ?? null; }
   setAttribute(name: string, value: string) { this.attributes.set(name, value); }
+  removeAttribute(name: string) { this.attributes.delete(name); }
+  insertAdjacentHTML(_position: string, markup: string) { this.innerHTML += markup; }
   querySelector(selector: string) { return element(`${this.id} ${selector}`); }
   contains(target: unknown) { return target === this || target === this.querySelector("[data-summary-close]"); }
   focus() { Object.assign(document, { activeElement: this }); }
@@ -56,6 +58,7 @@ let prompts = 0;
 let plantSaves = 0;
 Object.assign(globalThis, {
   document: Object.assign(new EventTarget(), {
+    baseURI: "http://localhost/",
     querySelector: (selector: string) => selector === "dialog[open]" ? null : element(selector),
     querySelectorAll: (selector: string) => selector === "[data-summary-toggle]" ? [planButton, bomButton] : [],
     hasFocus: () => true,
@@ -67,7 +70,13 @@ Object.assign(globalThis, {
   fetch: async (path: string) => {
     if (path !== "build/browser-recipes.json") return new Response(null, { status: 404 });
     await catalogReady;
-    return Response.json(recipes);
+    return Response.json({
+      recipes,
+      itemIcons: listItemIcons(),
+      machineLayoutRules: listMachineLayoutRules(),
+      machineModelIds: listMachineModelIds(),
+      machineModels: listMachineModels(),
+    });
   },
   localStorage: {
     getItem: (key: string) => storage.get(key),
@@ -145,7 +154,14 @@ await new Promise<void>((resolve) => setImmediate(resolve));
 const dripstoneCard = element("#world").innerHTML.split(`data-component="${dripstone.id}"`)[1]?.split("<g class=\"process")[0];
 assert.match(dripstoneCard, /Machines <tspan[^>]*>≥ 292<\/tspan>/);
 planButton.dispatchEvent(new Event("click"));
-assert.match(element("#plan-content").innerHTML, /Dripstone lava<small>[^<]+<\/small><\/th><td>[^]*?<\/td><td class="numeric">≥ 292<\/td>/);
+const plan = element("#plan-content").innerHTML;
+assert.match(plan, /Dripstone lava<small>[^<]+<\/small><\/span><\/div><\/th><td>[^]*?<\/td><td class="numeric">≥ 292<\/td>/);
+const [processes, flows] = plan.split('<h3 id="plan-flows">');
+assert.match(processes, /<svg class="plan-icon"[^>]*><defs><symbol id="(machine-layout-\d+)"[^]*?<use class="machine-model machine-layout-icon" href="#\1"[^>]*\/><\/svg><span>Andesite alloy<small>P1<\/small>/);
+assert.match(processes, /<svg class="plan-icon"[^>]*><image[^>]*href="[^"]*andesite_alloy\.png"[^>]*\/><\/svg><span>Andesite alloy<small>/);
+assert.match(flows, /<svg class="plan-icon"[^>]*><image[^>]*href="[^"]*andesite_alloy\.png"[^>]*\/><\/svg><span>Andesite alloy<small>P1 → Sink:/);
+assert.match(flows, /<svg class="plan-icon"[^>]*>[^]*?lava_still\.png[^]*?<\/svg><span>Lava<small>/);
+console.log("Plan icons passed: machine model, item output, item flow, and fluid flow");
 bomButton.dispatchEvent(new Event("click"));
 assert.match(element("#bom-content").innerHTML, /Dripstone cauldron<\/th><td class="numeric">≥ 292<\/td>/);
 console.log("Machine-count display regression passed: canvas, Plan, and BOM show ≥ 292 for the edited plant");
@@ -169,3 +185,40 @@ window.dispatchEvent(selectRoot);
 assert.match(element("#selection-actions").innerHTML, /<button[^>]*disabled aria-describedby="swap-recipe-reason">Swap recipe<\/button>/);
 assert.match(element("#selection-actions").innerHTML, /Can't swap: The branch has a custom constraint\./);
 console.log("Protected upstream chain: Swap recipe stays visible and explains the custom constraint");
+
+const marquee = element("#marquee");
+Reflect.deleteProperty(marquee, "hidden");
+marquee.setAttribute("hidden", "");
+Object.assign(globalThis, {
+  Element: TestElement,
+  requestAnimationFrame: setImmediate,
+  cancelAnimationFrame: clearImmediate,
+});
+function shiftPointer(kind: string, clientX: number, clientY: number, pointerId = 1) {
+  canvas.dispatchEvent(Object.assign(new Event(kind, { cancelable: true }), {
+    button: 0, shiftKey: true, pointerId, pointerType: pointerId === 1 ? "mouse" : "touch", clientX, clientY,
+  }));
+}
+function dragMarquee() {
+  shiftPointer("pointerdown", 20, 20);
+  shiftPointer("pointermove", 160, 180);
+  assert.deepEqual(["x", "y", "width", "height"].map((attribute) => marquee.getAttribute(attribute)), ["20", "20", "140", "160"]);
+  assert.equal(marquee.getAttribute("hidden"), null, "Shift-drag must remove the SVG marquee's hidden attribute");
+}
+dragMarquee();
+shiftPointer("pointerup", 160, 180);
+assert.equal(marquee.getAttribute("hidden"), "", "releasing the pointer must hide the marquee");
+dragMarquee();
+shiftPointer("pointercancel", 160, 180);
+assert.equal(marquee.getAttribute("hidden"), "", "cancelling the pointer must hide the marquee");
+dragMarquee();
+shiftPointer("pointerdown", 200, 220, 2);
+assert.equal(marquee.getAttribute("hidden"), "", "switching from box selection to pinch must hide the marquee");
+shiftPointer("pointercancel", 200, 220, 2);
+shiftPointer("pointercancel", 160, 180);
+dragMarquee();
+element("#import-plant").dispatchEvent(new Event("click"));
+await new Promise<void>((resolve) => setImmediate(resolve));
+assert.equal(marquee.getAttribute("hidden"), "", "replacing the plant during a drag must hide the marquee");
+shiftPointer("pointercancel", 160, 180);
+console.log("Shift-drag marquee: outline shown during drag and hidden on release, cancel, pinch, or import");

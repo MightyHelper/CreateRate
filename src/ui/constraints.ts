@@ -1,7 +1,7 @@
 import { constraintTargetsFor, constraintUnit, displayToPerMinuteRate, isDiscretePlantQuantity, normalizeRateDisplayUnits, perMinuteToDisplayRate, rateDisplayUnit, ratePeriods, replacePlantConstraints, resourceKey, samePlantQuantity, savePlantConstraintSet, setPlantExactConstraints } from "../core/index.ts";
 import type { RateDisplayUnits } from "../core/index.ts";
 import type { RateDisplayOverrides } from "../core/rate-units.ts";
-import type { Plant, PlantComponent, PlantConnection, PlantQuantityRef, Resource } from "../plant.ts";
+import type { Plant, PlantComponent, PlantConnection, PlantConstraint, PlantQuantityRef, Resource } from "../plant.ts";
 import type { Recipe } from "../recipes.ts";
 import { minimumOperatingRpm, validateOperatingConditions } from "../timing.ts";
 import { evaluateNumericExpression } from "./numeric-expression.ts";
@@ -25,6 +25,8 @@ type Dependencies = {
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 const boundInputs = ["#constraint-equals", "#constraint-minimum", "#constraint-maximum"];
+const boundRelations = ["equals", "at-least", "at-most"] as const;
+type Bound = Extract<PlantConstraint, { kind: "bound" }>;
 export const RPM_PRESETS = [16, 32, 64, 128, 256] as const;
 
 function bulkTargetKey(target: PlantQuantityRef): string | undefined {
@@ -46,6 +48,7 @@ export function createConstraintUi(dependencies: Dependencies) {
   let editingTarget: PlantQuantityRef | undefined;
   let editingResource: Resource | undefined;
   let cleared = false;
+  const displayedBounds = new Map<string, { text: string; value?: number; expression?: string }>();
   const amountSelect = $("#constraint-amount-unit");
   const periodSelect = $("#constraint-period-unit");
   const makeDefault = $<HTMLButtonElement>("#constraint-units-default");
@@ -62,22 +65,28 @@ export function createConstraintUi(dependencies: Dependencies) {
     try { dependencies.dispatchGesture(JSON.parse(button.dataset.constraintTarget!) as PlantQuantityRef); }
     catch { dependencies.setStatus("Could not open constraint editor"); }
   });
+  $("#selection-controls").addEventListener("input", (event) => {
+    (event.target as HTMLElement).removeAttribute("data-expression-fallback");
+  });
   $("#selection-controls").addEventListener("submit", (event) => {
     event.preventDefault();
     const form = event.target as HTMLFormElement;
     if (!form.matches("[data-inline-targets]")) return;
     const input = form.querySelector<HTMLInputElement>("input")!;
     try {
-      const value = readInlineNumber(input);
+      const value = readDisplayValue(input);
       if (value === undefined) throw new Error("Enter a value to apply");
-      applyInline(form, value);
+      if (input.hasAttribute("data-expression-fallback") && input.value === input.defaultValue) return;
+      applyInline(form, value, inputExpression(input.value));
     } catch (error) { inlineError(form, error); }
   });
   $("#constraint-clear").addEventListener("click", clear);
   $("#constraint-close").addEventListener("click", dependencies.closeDialog);
   $("#constraint-form").addEventListener("submit", (event) => { event.preventDefault(); save(); });
   $("#constraint-form").addEventListener("input", (event) => {
-    if (!(event.target as HTMLElement).matches("input")) return;
+    const input = event.target as HTMLElement;
+    if (!input.matches("input")) return;
+    displayedBounds.delete(`#${input.id}`);
     cleared = false;
     $("#constraint-error").hidden = true;
   });
@@ -87,7 +96,7 @@ export function createConstraintUi(dependencies: Dependencies) {
       if (!editingTarget) return;
       try {
         const value = readDisplayValue(input);
-        input.value = value === undefined ? "" : String(value);
+        if (!inputExpression(input.value)) input.value = value === undefined ? "" : String(value);
       } catch (error) { showError(error); }
     });
   }
@@ -139,10 +148,11 @@ export function createConstraintUi(dependencies: Dependencies) {
     const resource = targetResource(target, plant);
     const units = resource ? inlineRateUnits(targets, resource) : undefined;
     const unit = resource && units ? rateDisplayUnit(resource, units) : constraintUnit(target, plant);
-    const values = targets.map((ref) => plant.constraints.flatMap((constraint) => constraint.kind === "bound" && constraint.relation === "equals"
-      && samePlantQuantity(constraint.target, ref) ? [constraint.value] : [])[0]);
-    const mixed = values.some((value) => value !== values[0]);
-    const exact = mixed ? undefined : values[0];
+    const bounds = targets.map((ref) => findBound(plant, ref, "equals"));
+    const [first] = bounds;
+    const mixed = bounds.some((bound) => bound?.value !== first?.value);
+    const exact = mixed ? undefined : first?.value;
+    const expression = bounds.every((bound) => bound?.expression === first?.expression) ? first?.expression : undefined;
     const data = esc(JSON.stringify(targets));
     const applyLabel = targets.length > 1 ? "Apply to all" : "Set";
     const advanced = targets.length === 1 ? `<button type="button" class="selection-advanced" data-constraint-target="${esc(JSON.stringify(target))}" aria-label="Advanced constraints: ${esc(label)}" title="${esc(constraintSummary(target))}">⋯</button>` : "";
@@ -151,14 +161,16 @@ export function createConstraintUi(dependencies: Dependencies) {
     const presets = target.kind === "rpm" ? `<div class="selection-presets" role="group" aria-label="RPM gear-ratio presets">
       ${RPM_PRESETS.map((rpm) => `<button type="button" data-rpm-preset="${rpm}" aria-pressed="${rpm === exact}" aria-label="Set ${rpm} RPM${targets.length > 1 ? " for all selected nodes" : ""}"${rpm < minimumRpm ? ` disabled title="Requires at least ${minimumRpm} RPM"` : ""}>${rpm}</button>`).join("")}</div>` : "";
     const displayValue = exact !== undefined && resource && units ? perMinuteToDisplayRate(exact, resource, units) : exact;
+    const text = displayInputValue(displayValue, expression);
+    const fallback = displayValue !== undefined && text === String(displayValue) && bounds.some((bound) => bound?.expression);
     return `<form class="selection-field" data-inline-targets="${data}" novalidate>
-      <label><span>${esc(label)}${resource ? `<small>${esc(unit)}</small>` : ""}</span><input type="text" inputmode="decimal" aria-label="${esc(label)}${resource ? ` (${esc(unit)})` : ""}" value="${displayValue ?? ""}" placeholder="${mixed ? "Mixed" : "Not set"}"></label>
+      <label><span>${esc(label)}${resource ? `<small>${esc(unit)}</small>` : ""}</span><input type="text" aria-label="${esc(label)}${resource ? ` (${esc(unit)})` : ""}" value="${esc(text)}" placeholder="${mixed ? "Mixed" : "Not set"}"${fallback ? " data-expression-fallback" : ""}></label>
       <button type="submit">${applyLabel}</button>${advanced}
       ${presets}<p class="constraint-error" role="alert" hidden></p>
     </form>`;
   }
 
-  function applyInline(form: HTMLFormElement, value: number) {
+  function applyInline(form: HTMLFormElement, value: number, expression?: string) {
     try {
       const targets = JSON.parse(form.dataset.inlineTargets!) as PlantQuantityRef[];
       const plant = dependencies.getPlant();
@@ -168,7 +180,7 @@ export function createConstraintUi(dependencies: Dependencies) {
       const focused = form.contains(document.activeElement) ? document.activeElement as HTMLElement : undefined;
       const selector = focused?.dataset.rpmPreset ? `[data-rpm-preset="${focused.dataset.rpmPreset}"]`
         : focused?.matches("button") ? "button[type=submit]" : "input";
-      dependencies.setPlant(setPlantExactConstraints(plant, targets, exact, dependencies.nextId));
+      dependencies.setPlant(setPlantExactConstraints(plant, targets, exact, dependencies.nextId, expression));
       dependencies.save();
       dependencies.render();
       if (focused) {
@@ -229,18 +241,20 @@ export function createConstraintUi(dependencies: Dependencies) {
   function open(target: PlantQuantityRef) {
     cleared = false;
     editingTarget = target;
-    editingResource = targetResource(target, dependencies.getPlant());
-    const current = dependencies.getPlant().constraints.filter((constraint) => samePlantQuantity(constraint.target, target));
-    const valueFor = (relation: "equals" | "at-least" | "at-most") => current.find((constraint) => constraint.kind === "bound" && constraint.relation === relation)?.value;
+    displayedBounds.clear();
+    const plant = dependencies.getPlant();
+    editingResource = targetResource(target, plant);
+    const current = plant.constraints.filter((constraint) => samePlantQuantity(constraint.target, target));
     const units = unitsFor(target);
     amountSelect.innerHTML = editingResource?.type === "fluid"
       ? '<option value="mB">mB</option><option value="buckets">Buckets (B)</option>'
       : '<option value="items">items</option><option value="stacks">stacks</option>';
     $("#constraint-rate-units").hidden = !editingResource;
     updateRateUnitControls(units);
-    setNumberInput("#constraint-equals", valueFor("equals"), editingResource, units);
-    setNumberInput("#constraint-minimum", valueFor("at-least"), editingResource, units);
-    setNumberInput("#constraint-maximum", valueFor("at-most"), editingResource, units);
+    for (const [index, relation] of boundRelations.entries()) {
+      const bound = findBound(plant, target, relation);
+      writeBoundInput(boundInputs[index], units, bound?.value, bound?.expression);
+    }
     const integer = current.some(({ kind }) => kind === "integer") || isDiscretePlantQuantity(target);
     $("#constraint-integer").checked = integer;
     $("#constraint-integer").disabled = isDiscretePlantQuantity(target);
@@ -259,11 +273,12 @@ export function createConstraintUi(dependencies: Dependencies) {
     if (!editingTarget) return;
     try {
       const units = unitsFor(editingTarget);
-      const exact = readNumberInput("#constraint-equals", editingResource, units);
-      const minimum = readNumberInput("#constraint-minimum", editingResource, units);
-      const maximum = readNumberInput("#constraint-maximum", editingResource, units);
-      dependencies.setPlant(cleared ? replacePlantConstraints(dependencies.getPlant(), editingTarget, []) : savePlantConstraintSet(dependencies.getPlant(), editingTarget, {
-        exact, minimum, maximum, integer: $("#constraint-integer").checked, powerOfTwo: $("#constraint-power-two").checked,
+      const plant = dependencies.getPlant();
+      const [exact, minimum, maximum] = boundInputs.map((selector) => readBoundInput(selector, units));
+      dependencies.setPlant(cleared ? replacePlantConstraints(plant, editingTarget, []) : savePlantConstraintSet(plant, editingTarget, {
+        exact: exact.value, minimum: minimum.value, maximum: maximum.value,
+        exactExpression: exact.expression, minimumExpression: minimum.expression, maximumExpression: maximum.expression,
+        integer: $("#constraint-integer").checked, powerOfTwo: $("#constraint-power-two").checked,
       }, dependencies.nextId));
       $("#constraint-editor").close();
       dependencies.save(); dependencies.render(); dependencies.setStatus(cleared ? "Constraints cleared" : "Constraints saved"); editingTarget = undefined;
@@ -273,6 +288,7 @@ export function createConstraintUi(dependencies: Dependencies) {
   function clear() {
     if (!editingTarget) return;
     cleared = true;
+    displayedBounds.clear();
     for (const selector of boundInputs) $(selector).value = "";
     $("#constraint-integer").checked = isDiscretePlantQuantity(editingTarget);
     $("#constraint-power-two").checked = false;
@@ -298,8 +314,8 @@ export function createConstraintUi(dependencies: Dependencies) {
     if (!editingTarget || !editingResource) return;
     const previous = unitsFor(editingTarget);
     try {
-      const values = boundInputs.map((selector) => readNumberInput(selector, editingResource, previous));
-      boundInputs.forEach((selector, index) => setNumberInput(selector, values[index], editingResource, next));
+      const values = boundInputs.map((selector) => readBoundInput(selector, previous));
+      boundInputs.forEach((selector, index) => writeBoundInput(selector, next, values[index].value, values[index].expression));
     } catch (error) {
       updateRateUnitControls(previous);
       showError(error);
@@ -319,6 +335,23 @@ export function createConstraintUi(dependencies: Dependencies) {
     const unit = rateDisplayUnit(editingResource, units);
     for (const selector of ["#constraint-unit-equals", "#constraint-unit-minimum", "#constraint-unit-maximum"]) $(selector).textContent = unit;
     dependencies.render();
+  }
+
+  function writeBoundInput(selector: string, units: RateDisplayUnits, value?: number, expression?: string) {
+    const display = value !== undefined && editingResource ? perMinuteToDisplayRate(value, editingResource, units) : value;
+    const text = displayInputValue(display, expression);
+    $(selector).value = text;
+    displayedBounds.set(selector, { text, value, expression });
+  }
+
+  function readBoundInput(selector: string, units: RateDisplayUnits) {
+    const input = $<HTMLInputElement>(selector);
+    const display = readDisplayValue(input);
+    const previous = displayedBounds.get(selector);
+    if (previous?.text === input.value.trim()) return previous;
+    const value = display === undefined || !editingResource ? display : displayToPerMinuteRate(display, editingResource, units);
+    if (value !== undefined && !Number.isFinite(value)) throw new Error("Values must be finite and non-negative");
+    return { value, expression: inputExpression(input.value) };
   }
 
   function showError(error: unknown) {
@@ -346,29 +379,32 @@ function constraintTitle(target: PlantQuantityRef): string {
   return `Set ${target.port.direction} rate constraint · ${resourceLabel(target.port.resource)}`;
 }
 
-function setNumberInput(selector: string, value: number | undefined, resource: Resource | undefined, units: RateDisplayUnits) { $(selector).value = value === undefined ? "" : String(resource ? perMinuteToDisplayRate(value, resource, units) : value); }
-function readNumberInput(selector: string, resource: Resource | undefined, units: RateDisplayUnits): number | undefined {
-  const value = readDisplayValue($<HTMLInputElement>(selector));
-  if (value === undefined || !resource) return value;
-  const perMinute = displayToPerMinuteRate(value, resource, units);
-  if (!Number.isFinite(perMinute)) throw new Error("Values must be finite and non-negative");
-  return perMinute;
+function findBound(plant: Plant, target: PlantQuantityRef, relation: Bound["relation"]): Bound | undefined {
+  return plant.constraints.find((constraint): constraint is Bound => constraint.kind === "bound" && constraint.relation === relation && samePlantQuantity(constraint.target, target));
 }
+
+function inputExpression(value: string): string | undefined {
+  const raw = value.trim();
+  return raw && !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(raw) ? raw : undefined;
+}
+
+function displayInputValue(value: number | undefined, expression?: string): string {
+  if (value === undefined) return "";
+  if (typeof expression === "string" && expression) {
+    try {
+      const evaluated = evaluateNumericExpression(expression);
+      if (evaluated >= 0 && Math.abs(evaluated - value) <= 1e-9 * Math.abs(value) && Number.isFinite(value)) return expression;
+    } catch {}
+  }
+  return String(value);
+}
+
 function readDisplayValue(input: HTMLInputElement): number | undefined {
   if (input.validity.badInput) throw new Error("Enter a valid number");
   const raw = input.value.trim();
   if (!raw) return undefined;
   const value = evaluateNumericExpression(raw);
   if (value < 0) throw new Error("Values must be finite and non-negative");
-  return value;
-}
-function readInlineNumber(input: HTMLInputElement): number | undefined {
-  if (input.validity.badInput) throw new Error("Enter a valid number");
-  const raw = input.value.trim();
-  if (!raw) return undefined;
-  if (!/^-?(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?$/i.test(raw)) throw new Error("Enter a valid number");
-  const value = Number(raw);
-  if (!Number.isFinite(value) || value < 0) throw new Error("Values must be finite and non-negative");
   return value;
 }
 function resourceLabel(resource: Resource): string {

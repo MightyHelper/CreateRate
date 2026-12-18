@@ -7,6 +7,7 @@ import type { Plant, PlantConstraint } from "../src/plant.ts";
 import type { Recipe } from "../src/recipes.ts";
 
 const uiStyles = readFileSync(new URL("../src/ui.css", import.meta.url), "utf8");
+assert.match(uiStyles, /\.canvas-toolbar\s*\{[^}]*\buser-select:\s*none\s*;/, "dragging across the toolbar should not select page content");
 assert.match(uiStyles, /\.canvas-menu-items\s*\{[^}]*\boverflow-y:\s*auto\s*;/, "canvas actions should scroll when they don't fit");
 assert.match(uiStyles, /\.canvas-menu\s*\{[^}]*\bmax-height:\s*[^;}]*\b100dvh\b/, "the canvas menu should be constrained by the viewport height");
 
