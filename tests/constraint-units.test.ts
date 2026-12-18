@@ -4,6 +4,8 @@ import type { Recipe } from "../src/recipes.ts";
 import { evaluateNumericExpression } from "../src/ui/numeric-expression.ts";
 
 assert.equal(evaluateNumericExpression("9 * 3.38"), 30.42);
+assert.equal(evaluateNumericExpression("0.3 - 0.2"), 0.1);
+assert.equal(evaluateNumericExpression("0.07 * 100"), 7);
 assert.equal(evaluateNumericExpression("2 + 3 * 4"), 14);
 assert.equal(evaluateNumericExpression(" (2 + 3) * -(-.5 + 1.) "), -2.5);
 assert.equal(evaluateNumericExpression("20 / 2 / 5 - 1 - 0.5"), 0.5);
@@ -145,6 +147,25 @@ form.handlers.submit({ preventDefault() {} });
 assert.equal(element("#constraint-editor").open, false);
 assert.ok(plant.constraints.some((constraint) => constraint.kind === "bound" && constraint.relation === "at-least" && constraint.value === 2));
 assert.ok(plant.constraints.some((constraint) => constraint.kind === "bound" && constraint.relation === "at-most" && constraint.value === 12));
+
+setRateDisplayUnits({ amount: "items", period: "minute" });
+ui.open(target);
+equals.value = "0.3 - 0.2";
+minimum.value = "0.1";
+maximum.value = "";
+form.handlers.submit({ preventDefault() {} });
+assert.equal(element("#constraint-editor").open, false);
+assert.ok(plant.constraints.some((constraint) => constraint.kind === "bound" && constraint.relation === "equals" && constraint.value === 0.1));
+assert.ok(plant.constraints.some((constraint) => constraint.kind === "bound" && constraint.relation === "at-least" && constraint.value === 0.1));
+
+ui.open(target);
+equals.value = "0.07 * 100";
+minimum.value = "";
+element("#constraint-integer").checked = true;
+form.handlers.submit({ preventDefault() {} });
+assert.equal(element("#constraint-editor").open, false);
+assert.ok(plant.constraints.some((constraint) => constraint.kind === "bound" && constraint.relation === "equals" && constraint.value === 7));
+assert.ok(plant.constraints.some((constraint) => constraint.kind === "integer"));
 setRateDisplayUnits({ amount: "stacks", period: "minute" });
 
 const paintRecipe: Recipe = {

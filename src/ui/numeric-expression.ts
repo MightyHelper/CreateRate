@@ -66,5 +66,5 @@ export function evaluateNumericExpression(source: string): number {
   const value = sum(0);
   if (peek() !== undefined) invalid();
   if (!calculated || Number.isInteger(value)) return value;
-  return Number(value.toPrecision(16));
+  return Number(value.toPrecision(12));
 }
