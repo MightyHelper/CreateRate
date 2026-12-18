@@ -253,6 +253,28 @@ await test("1/3 B/s saves as 20000 mB/min with Integer enabled, with or without 
   }
 });
 
+await test("1.01 - 1 B/min saves as exactly 10 mB/min with Integer enabled after blur", () => {
+  openIntegerBucketConstraint("minute");
+  equals.value = "1.01 - 1";
+  equals.handlers.blur();
+  form.handlers.submit({ preventDefault() {} });
+  assert.equal(element("#constraint-editor").open, false, element("#constraint-error").textContent);
+  assert.equal(equals.value, "0.01");
+  assert.deepEqual(plant.constraints.flatMap((c) => c.kind === "bound" ? [c.value] : []), [10]);
+});
+
+await test("item/hour equality expression and matching literal minimum convert identically on submit", () => {
+  ui.close();
+  plant = { ...plant, constraints: [] };
+  overrides[rateDisplayKey(target)!] = { amount: "items", period: "hour" };
+  ui.open(target);
+  minimum.value = "2";
+  equals.value = "1 + 1";
+  form.handlers.submit({ preventDefault() {} });
+  assert.equal(element("#constraint-editor").open, false, element("#constraint-error").textContent);
+  assert.deepEqual(plant.constraints.flatMap((c) => c.kind === "bound" ? [c.value] : []), [2 / 60, 2 / 60]);
+});
+
 const paintRecipe: Recipe = {
   id: "railways:mixing/palettes/dye/gray_from_black_white",
   method: "mixing",

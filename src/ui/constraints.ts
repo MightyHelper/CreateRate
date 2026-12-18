@@ -52,8 +52,7 @@ export function createConstraintUi(dependencies: Dependencies) {
     input.addEventListener("blur", () => {
       if (!editingTarget) return;
       try {
-        const round = !editingResource || displayToPerMinuteRate(1, editingResource, unitsFor(editingTarget)) === 1;
-        const value = readNumberExpression(input, { round });
+        const value = readDisplayValue(input);
         input.value = value === undefined ? "" : String(value);
       } catch (error) { showError(error); }
     });
@@ -226,14 +225,17 @@ function constraintTitle(target: PlantQuantityRef): string {
 
 function setNumberInput(selector: string, value: number | undefined, resource: Resource | undefined, units: RateDisplayUnits) { $(selector).value = value === undefined ? "" : String(resource ? perMinuteToDisplayRate(value, resource, units) : value); }
 function readNumberInput(selector: string, resource: Resource | undefined, units: RateDisplayUnits): number | undefined {
-  const convert = resource ? (value: number) => displayToPerMinuteRate(value, resource, units) : undefined;
-  return readNumberExpression($<HTMLInputElement>(selector), { convert });
+  const value = readDisplayValue($<HTMLInputElement>(selector));
+  if (value === undefined || !resource) return value;
+  const perMinute = displayToPerMinuteRate(value, resource, units);
+  if (!Number.isFinite(perMinute)) throw new Error("Values must be finite and non-negative");
+  return perMinute;
 }
-function readNumberExpression(input: HTMLInputElement, options: Parameters<typeof evaluateNumericExpression>[1]): number | undefined {
+function readDisplayValue(input: HTMLInputElement): number | undefined {
   if (input.validity.badInput) throw new Error("Enter a valid number");
   const raw = input.value.trim();
   if (!raw) return undefined;
-  const value = evaluateNumericExpression(raw, options);
+  const value = evaluateNumericExpression(raw);
   if (value < 0) throw new Error("Values must be finite and non-negative");
   return value;
 }
