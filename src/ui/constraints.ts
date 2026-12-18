@@ -1,6 +1,7 @@
 import { constraintTargetsFor, constraintUnit, displayToPerMinuteRate, isDiscretePlantQuantity, normalizeRateDisplayUnits, perMinuteToDisplayRate, rateDisplayUnit, ratePeriods, replacePlantConstraints, resourceKey, samePlantQuantity, savePlantConstraintSet, setPlantExactConstraints } from "../core/index.ts";
 import type { RateDisplayUnits } from "../core/index.ts";
 import type { RateDisplayOverrides } from "../core/rate-units.ts";
+import { isGeneratedOperatingConstraint } from "../core/recipe-defaults.ts";
 import type { Plant, PlantComponent, PlantConnection, PlantConstraint, PlantQuantityRef, Resource } from "../plant.ts";
 import type { Recipe } from "../recipes.ts";
 import { minimumOperatingRpm, validateOperatingConditions } from "../timing.ts";
@@ -59,7 +60,7 @@ export function createConstraintUi(dependencies: Dependencies) {
     const element = event.target as Element;
     const preset = element.closest<HTMLButtonElement>("[data-rpm-preset]");
     const form = preset?.closest<HTMLFormElement>("form");
-    if (preset && form) { applyInline(form, Number(preset.dataset.rpmPreset)); return; }
+    if (preset && form) { applyInline(form, Number(preset.dataset.rpmPreset), undefined, true); return; }
     const button = element.closest<HTMLButtonElement>("[data-constraint-target]");
     if (!button) return;
     try { dependencies.dispatchGesture(JSON.parse(button.dataset.constraintTarget!) as PlantQuantityRef); }
@@ -170,18 +171,24 @@ export function createConstraintUi(dependencies: Dependencies) {
     </form>`;
   }
 
-  function applyInline(form: HTMLFormElement, value: number, expression?: string) {
+  function applyInline(form: HTMLFormElement, value: number, expression?: string, fromPreset = false) {
     try {
       const targets = JSON.parse(form.dataset.inlineTargets!) as PlantQuantityRef[];
       const plant = dependencies.getPlant();
       const resource = targetResource(targets[0], plant);
       const exact = resource ? displayToPerMinuteRate(value, resource, inlineRateUnits(targets, resource)) : value;
-      for (const recipe of recipesForRpmTargets(plant, targets)) validateOperatingConditions(recipe, exact);
+      const matchesGeneratedDefault = fromPreset && targets.every((target) => {
+        const bound = findBound(plant, target, "equals");
+        return bound?.value === exact && isGeneratedOperatingConstraint(bound);
+      });
       const focused = form.contains(document.activeElement) ? document.activeElement as HTMLElement : undefined;
       const selector = focused?.dataset.rpmPreset ? `[data-rpm-preset="${focused.dataset.rpmPreset}"]`
         : focused?.matches("button") ? "button[type=submit]" : "input";
-      dependencies.setPlant(setPlantExactConstraints(plant, targets, exact, dependencies.nextId, expression));
-      dependencies.save();
+      if (!matchesGeneratedDefault) {
+        for (const recipe of recipesForRpmTargets(plant, targets)) validateOperatingConditions(recipe, exact);
+        dependencies.setPlant(setPlantExactConstraints(plant, targets, exact, dependencies.nextId, expression));
+        dependencies.save();
+      }
       dependencies.render();
       if (focused) {
         const replacement = $(`[data-inline-targets="${CSS.escape(form.dataset.inlineTargets!)}"]`);

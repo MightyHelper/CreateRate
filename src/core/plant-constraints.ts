@@ -3,6 +3,7 @@ import type { Plant, PlantComponent, PlantConstraint, PlantQuantityRef, Resource
 import type { Recipe } from "../recipes.ts";
 import { requiredOperatingConditions } from "../timing.ts";
 import { validateConstraintSet } from "./constraint-validation.ts";
+import { isGeneratedOperatingConstraint } from "./recipe-defaults.ts";
 export { validateConstraintSet } from "./constraint-validation.ts";
 import { recipeOutputPorts } from "../recipe-queries.ts";
 
@@ -49,13 +50,19 @@ export function savePlantConstraintSet(plant: Plant, target: PlantQuantityRef, v
     ["at-least", values.minimum, values.minimumExpression],
     ["at-most", values.maximum, values.maximumExpression],
   ];
-  return replacePlantConstraints(plant, target, [
+  const desired = [
     ...bounds.flatMap(([relation, value, expression]) => value === undefined ? [] : [{
-      id: createId("constraint"), target, kind: "bound" as const, relation, value, ...(expression !== undefined ? { expression } : {}),
+      kind: "bound" as const, relation, value, ...(expression !== undefined ? { expression } : {}),
     }]),
-    ...(integer ? [{ id: createId("constraint"), target, kind: "integer" as const }] : []),
-    ...(values.powerOfTwo ? [{ id: createId("constraint"), target, kind: "power-of-two" as const }] : []),
-  ]);
+    ...(integer ? [{ kind: "integer" as const }] : []),
+    ...(values.powerOfTwo ? [{ kind: "power-of-two" as const }] : []),
+  ];
+  const current = plant.constraints.filter((constraint) => samePlantQuantity(constraint.target, target));
+  if (current.length === desired.length && desired.every((next) => current.some((constraint) =>
+    !isGeneratedOperatingConstraint(constraint) && constraint.kind === next.kind &&
+    (next.kind !== "bound" || constraint.kind === "bound" && constraint.relation === next.relation &&
+      constraint.value === next.value && constraint.expression === next.expression)))) return plant;
+  return replacePlantConstraints(plant, target, desired.map((constraint) => ({ ...constraint, id: createId("constraint"), target })));
 }
 
 export function setPlantExactConstraints(plant: Plant, targets: readonly PlantQuantityRef[], exact: number, createId: (prefix: string) => string, exactExpression?: string): Plant {

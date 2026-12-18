@@ -58,6 +58,8 @@ test: node_modules/.bin/esbuild node_modules/yaml/package.json
 	node build/legacy-fluid-repair.test.mjs
 	$(ESBUILD) tests/ui-reset.test.ts --bundle --platform=node --format=esm --outfile=build/ui-reset.test.mjs
 	node build/ui-reset.test.mjs
+	$(ESBUILD) tests/ui-history.test.ts --bundle --platform=node --format=esm --outfile=build/ui-history.test.mjs
+	node build/ui-history.test.mjs
 	$(ESBUILD) tests/blaze-burner-fuel.test.ts --bundle --platform=node --format=esm --outfile=build/blaze-burner-fuel.test.mjs
 	node build/blaze-burner-fuel.test.mjs
 	$(ESBUILD) src/cli.ts --bundle --platform=node --format=esm --outfile=build/cli-under-test.mjs
