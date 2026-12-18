@@ -25,6 +25,30 @@ test("chain expands a target and reports the selected producer and rates", () =>
   assert.match(invalid.stderr, /Target rate must be greater than zero/);
 });
 
+test("chain defaults to an alloy producer that does not require raw alloy", () => {
+  const result = run(["chain", "create:andesite_alloy", "--target", "60"]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /^  process-2: create:mixing\/andesite_alloy · \d+ machine\(s\)/m);
+  assert.doesNotMatch(result.stdout, /raw input create:andesite_alloy(?:[\s]|$)/);
+});
+
+test("chain resolves the fluid variant from an explicit recipe or a full resource key", () => {
+  const paint = "fluid:railways:paint";
+  for (const args of [
+    ["chain", paint, "--target", "60", "--recipe", "railways:mixing/palettes/dye/blue"],
+    ["chain", paint + ':{"Color":"blue"}', "--target", "60"],
+  ]) {
+    const result = run(args);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /Target: railways:paint \{"Color":"blue"\} at 60 mB\/min/);
+    assert.match(result.stdout, /railways:mixing\/palettes\/dye\/blue · \d+ machine\(s\)/);
+    assert.match(result.stdout, /-> sink-1 · railways:paint \{"Color":"blue"\}: 60\/min/);
+  }
+  const ambiguous = run(["chain", paint, "--target", "60"]);
+  assert.equal(ambiguous.status, 1);
+  assert.match(ambiguous.stderr, /Multiple variants.*--recipe/);
+});
+
 test("reports optional Blaze Burner fuel rates with --blaze-fuel", () => {
   const fixture = fileURLToPath(new URL("../tests/resources/blaze-burner-fuel.yaml", import.meta.url));
   const off = run(["rates", fixture]);

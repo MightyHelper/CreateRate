@@ -492,7 +492,7 @@ function configureChain(target: Resource) {
 function openRecipeSwap(processId: string) {
   const planner = chainPlanner;
   const options = planner?.swapOptions(plant, processId);
-  if (!planner || !options) return;
+  if (!planner || !options || "reason" in options) return;
   pickers.openRecipePicker(`Swap recipe for ${short(options.resource.id)}`, options.recipes, (recipe) => {
     const origin = positions[processId] ?? { x: 0, y: 0 };
     const chain = planner.swap(plant, processId, recipe.id, nextId);
@@ -605,11 +605,13 @@ function renderSelectionUi() {
       $("#selection-controls").append(note);
     }
   }
+  const swap = selectedIds.size === 1 && picked?.kind === "process" ? chainPlanner?.swapOptions(plant, picked.id) : undefined;
   $("#selection-actions").innerHTML = selectedIds.size > 1 ? "" : picked?.kind === "supply" || picked?.kind === "demand"
     ? '<button type="button" data-selection-action="produce">Produce</button><button type="button" data-selection-action="use">Use</button>'
     : pickedConnection ? `<button type="button" data-selection-action="secondary">${pickedConnection.secondary ? "Mark primary" : "Mark secondary"}</button><button type="button" data-selection-action="insert-pool">Insert pool</button><button type="button" data-selection-action="split">Split flow</button>`
-      : picked?.kind === "process" && chainPlanner?.swapOptions(plant, picked.id)
-        ? '<button type="button" data-selection-action="swap-recipe" title="Replace this recipe and rebuild its upstream branch">Swap recipe</button>' : "";
+      : swap && "reason" in swap
+        ? `<button type="button" disabled aria-describedby="swap-recipe-reason">Swap recipe</button><p id="swap-recipe-reason" class="selection-note">Can't swap: ${escapeHtml(swap.reason)}</p>`
+        : swap ? '<button type="button" data-selection-action="swap-recipe" title="Replace this recipe and rebuild its upstream branch">Swap recipe</button>' : "";
   positionSelectionUi();
   updateGestureHelp();
 }

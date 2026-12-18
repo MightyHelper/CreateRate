@@ -1,6 +1,7 @@
 import { strict as assert } from "node:assert";
 import { deletePlantFlow, deletePlantSelection, ensurePlantOutputDestinations } from "../src/core/plant-editing.ts";
 import { analyzePlantRates, plantProcessMetrics } from "../src/core/plant-analysis.ts";
+import { setPlantExactConstraints } from "../src/core/plant-constraints.ts";
 import { createRecipeChainPlanner } from "../src/core/recipe-chain.ts";
 import type { Plant, Resource } from "../src/plant.ts";
 import type { Recipe } from "../src/recipes.ts";
@@ -301,7 +302,11 @@ const recycle = make("recycle", stone, [{ ...sheet, amount: 1 }]);
 const chainRecipes = [press, smelt, wash, dig, recycle];
 const planner = createRecipeChainPlanner(chainRecipes);
 const planned = planner.build(sheet, 60, createId);
-assert.deepEqual(planner.alternatives(resource).map(({ id }) => id), [smelt.id, wash.id]);
+assert.deepEqual(planner.alternatives(resource).map(({ id }) => id), [wash.id, smelt.id]);
+const defaultMetal = planner.build(resource, 60, createId);
+assert.ok(defaultMetal.plant.components.some((component) => component.id === defaultMetal.rootId && component.kind === "process" && component.recipeId === wash.id));
+assert.deepEqual(defaultMetal.cycleInputs, []);
+assert.ok(planner.build(resource, 60, createId, smelt.id).cycleInputs.includes(metal.id));
 assert.deepEqual(planned.cycleInputs, [sheet.id]);
 const lookup = new Map(chainRecipes.map((entry) => [entry.id, entry]));
 const analysis = analyzePlantRates(planned.plant, lookup);
@@ -325,9 +330,26 @@ assert.deepEqual(swapped.plant.constraints.filter(({ target }) => target.kind ==
 assert.equal(rateOn(swapped.plant, resource), 120);
 assert.equal(rateOn(swapped.plant, sand), 480);
 assert.deepEqual(swapped.cycleInputs, []);
-assert.equal(planner.swapOptions({ ...planned.plant, constraints: [...planned.plant.constraints, {
-  id: "custom", kind: "bound", relation: "at-least", value: 3, target: { kind: "machine-count", componentId: smeltNode.id },
-}] }, smeltNode.id), undefined);
+const oreNode = planned.plant.components.find((component) => component.kind === "process" && component.recipeId === dig.id)!;
+const customCount = setPlantExactConstraints(planned.plant, [{ kind: "machine-count", componentId: oreNode.id }], 30, createId);
+const defaultValueButCustom = setPlantExactConstraints(planned.plant, [{ kind: "rpm", componentId: oreNode.id }], 256, createId);
+for (const protectedPlant of [customCount, defaultValueButCustom]) {
+  assert.deepEqual(planner.swapOptions(protectedPlant, smeltNode.id), { reason: "The branch has a custom constraint." });
+  assert.throws(() => planner.swap(protectedPlant, smeltNode.id, wash.id, createId), /custom constraint/);
+}
+
+const extraSink = { id: "extra-sink", kind: "demand" as const, resource };
+const secondSink: Plant = { ...planned.plant, components: [...planned.plant.components, extraSink], connections: [...planned.plant.connections, {
+  id: "manual-secondary", from: downstreamFlow.from, to: { componentId: extraSink.id, direction: "input", resource }, secondary: true,
+}] };
+assert.deepEqual(planner.swapOptions(secondSink, smeltNode.id), { reason: "The upstream branch isn't exclusive to this output." });
+assert.throws(() => planner.swap(secondSink, smeltNode.id, wash.id, createId), /isn't exclusive/);
+
+const oreSink = { id: "ore-sink", kind: "demand" as const, resource: ore };
+const sharedInput: Plant = { ...planned.plant, components: [...planned.plant.components, oreSink], connections: [...planned.plant.connections, {
+  id: "shared-input", from: { componentId: oreNode.id, direction: "output", resource: ore }, to: { componentId: oreSink.id, direction: "input", resource: ore },
+}] };
+assert.deepEqual(planner.swapOptions(sharedInput, smeltNode.id), { reason: "The upstream branch isn't exclusive to this output." });
 
 const raw = planner.build(sand, 20, createId);
 assert.deepEqual(raw.plant.components.map(({ kind }) => kind), ["supply", "demand"]);

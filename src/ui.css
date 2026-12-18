@@ -149,6 +149,7 @@ main { position: absolute; inset: 0; }
 #close-selection { flex: none; border-color: transparent; background: transparent; color: #b7c4ba; font-size: 20px; line-height: 1; }
 .selection-actions { display: flex; gap: 7px; align-items: start; justify-content: space-between; margin-top: 10px; padding-top: 10px; border-top: 1px solid #36453a; }
 #selection-actions { display: flex; flex-wrap: wrap; gap: 5px; }
+#swap-recipe-reason { flex-basis: 100%; }
 #delete-selected { flex: none; color: #ffb7af; }
 .gesture-help { position: absolute; z-index: 2; right: 12px; bottom: max(12px, env(safe-area-inset-bottom)); display: grid; gap: 7px; width: min(270px, calc(100vw - 24px)); max-height: min(34dvh, 300px); overflow-y: auto; overscroll-behavior: contain; padding: 10px 12px; border: 1px solid #455247; border-radius: 10px; color: #dce8de; background: #1b221df2; box-shadow: 0 8px 28px #0008; pointer-events: none; }
 .gesture-help h2 { margin: 0; color: #b7f34a; font-size: 12px; }
