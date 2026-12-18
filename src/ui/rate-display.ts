@@ -34,7 +34,16 @@ export function pruneRateDisplayOverrides(overrides: RateDisplayOverrides, plant
   return Object.fromEntries(Object.entries(overrides).filter(([key]) => keys.has(key)));
 }
 
-export function formatNumber(value: number): string { return new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(value); }
+const standardNumberFormat = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
+const smallNumberFormat = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 2 });
+const tinyNumberFormat = new Intl.NumberFormat(undefined, { notation: "scientific", maximumSignificantDigits: 2 });
+
+export function formatNumber(value: number): string {
+  if (value === 0) return "0";
+  const magnitude = Math.abs(value);
+  if (!Number.isFinite(value) || magnitude >= 0.01) return standardNumberFormat.format(value);
+  return (magnitude >= 1e-4 ? smallNumberFormat : tinyNumberFormat).format(value);
+}
 
 export function flowWarningText(warning: ThroughputWarning, resource: Resource, units: RateDisplayUnits): string {
   return throughputWarningText(warning, (capacity) =>

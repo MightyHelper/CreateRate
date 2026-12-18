@@ -29,7 +29,7 @@ function element(selector: string) {
 (globalThis as any).localStorage = { getItem: () => null, setItem() {} };
 const { createConstraintUi, RPM_PRESETS, sharedSelectionTargets } = await import("../src/ui/constraints.ts");
 const { setPlantExactConstraints } = await import("../src/core/plant-constraints.ts");
-const { pruneRateDisplayOverrides, rateDisplayKey, rateUnitsFor, setRateDisplayUnits } = await import("../src/ui/rate-display.ts");
+const { formatNumber, pruneRateDisplayOverrides, rateDisplayKey, rateText, rateUnitsFor, setRateDisplayUnits } = await import("../src/ui/rate-display.ts");
 setRateDisplayUnits({ amount: "items", period: "minute" });
 const resource = { type: "item" as const, id: "minecraft:iron_ingot" };
 const target: PlantQuantityRef = { kind: "port-rate", port: { componentId: "source", direction: "output", resource } };
@@ -349,3 +349,24 @@ assert.match(inlineUi.flowControls([waterConnection, otherConnection]), /aria-la
 inlineForm([waterRate, { kind: "connection-rate", connectionId: otherConnection.id }], "5").submit();
 assert.deepEqual(exactValues().slice(-2), [300, 300]);
 assert.match(inlineUi.flowControls([waterConnection]), /aria-label="Flow rate \(B\/min\)" value="0.3"/);
+
+const stacksPerSecond = { amount: "stacks" as const, period: "second" as const };
+assert.equal(formatNumber(0), "0");
+assert.equal(formatNumber(-0), "0");
+assert.equal(formatNumber(0.5), "0.5");
+assert.equal(formatNumber(0.01), "0.01");
+assert.equal(formatNumber(0.005), "0.005");
+assert.equal(rateText({ state: "derived", perMinute: 0 }, resource, stacksPerSecond), "0 stacks/s");
+assert.equal(rateText({ state: "constrained", perMinute: 0.5 }, resource, stacksPerSecond), "0.00013 stacks/s");
+assert.equal(rateText({ state: "underconstrained", minimum: 0.5 }, resource, stacksPerSecond), "≥ 0.00013 stacks/s");
+assert.equal(rateText({ state: "underconstrained", minimum: 0, maximum: 0.5 }, resource, stacksPerSecond), "≤ 0.00013 stacks/s");
+assert.notEqual(rateText({ state: "constrained", perMinute: 1e-6 }, resource, stacksPerSecond), "0 stacks/s");
+const tinyFlow = { id: "tiny-item-flow", from: { componentId: "source", direction: "output" as const, resource }, to: { componentId: "sink", direction: "input" as const, resource } };
+const tinyTarget: PlantQuantityRef = { kind: "connection-rate", connectionId: tinyFlow.id };
+plant = {
+  ...plant,
+  connections: [...plant.connections, tinyFlow],
+  constraints: [...plant.constraints, { id: "tiny-bound", target: tinyTarget, kind: "bound", relation: "equals", value: 0.5 }],
+};
+overrides[rateDisplayKey(tinyTarget)!] = stacksPerSecond;
+assert.match(inlineUi.flowControls([tinyFlow]), /title="= 0\.00013 stacks\/s"/);

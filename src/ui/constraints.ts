@@ -5,7 +5,7 @@ import type { Plant, PlantComponent, PlantConnection, PlantQuantityRef, Resource
 import type { Recipe } from "../recipes.ts";
 import { minimumOperatingRpm, validateOperatingConditions } from "../timing.ts";
 import { evaluateNumericExpression } from "./numeric-expression.ts";
-import { getRateDisplayUnits, rateDisplayKey, rateUnitsFor, setRateDisplayUnits } from "./rate-display.ts";
+import { formatNumber, getRateDisplayUnits, rateDisplayKey, rateUnitsFor, setRateDisplayUnits } from "./rate-display.ts";
 
 type Dependencies = {
   getPlant: () => Plant;
@@ -216,7 +216,7 @@ export function createConstraintUi(dependencies: Dependencies) {
       if (constraint.kind === "power-of-two") return ["2ⁿ"];
       const symbol = constraint.relation === "equals" ? "=" : constraint.relation === "at-least" ? "≥" : "≤";
       const value = resource ? perMinuteToDisplayRate(constraint.value, resource, units) : constraint.value;
-      return [`${symbol} ${formatValue(value)} ${unit}`];
+      return [`${symbol} ${formatNumber(value)} ${unit}`];
     });
     if (!constraints.some(({ kind }) => kind === "bound")) parts.unshift(`? ${unit}`);
     if (isDiscretePlantQuantity(target) && !constraints.some(({ kind }) => kind === "integer")) parts.push("integer");
@@ -365,7 +365,6 @@ function readInlineNumber(input: HTMLInputElement): number | undefined {
   if (!Number.isFinite(value) || value < 0) throw new Error("Values must be finite and non-negative");
   return value;
 }
-function formatValue(value: number): string { return new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(value); }
 function resourceLabel(resource: Resource): string {
   const name = resource.id.split(":").at(-1)!.replaceAll("_", " ");
   return resource.nbt ? `${name} ${JSON.stringify(resource.nbt)}` : name;
