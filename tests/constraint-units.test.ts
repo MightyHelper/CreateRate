@@ -2,7 +2,7 @@ import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import type { Plant, PlantQuantityRef } from "../src/plant.ts";
 import type { Recipe } from "../src/recipes.ts";
-import type { RateDisplayOverrides } from "../src/core/rate-units.ts";
+import type { RateDisplayOverrides, RateDisplayUnits } from "../src/core/rate-units.ts";
 import { evaluateNumericExpression } from "../src/ui/numeric-expression.ts";
 
 assert.equal(evaluateNumericExpression("9 * 3.38"), 30.42);
@@ -225,55 +225,37 @@ assert.ok(plant.constraints.some((constraint) => constraint.kind === "bound" && 
 assert.ok(plant.constraints.some((constraint) => constraint.kind === "integer"));
 setRateDisplayUnits({ amount: "stacks", period: "minute" });
 
-function openIntegerBucketConstraint(period: "minute" | "second") {
-  ui.close();
-  plant = { ...plant, constraints: [] };
-  overrides[rateDisplayKey(flow)!] = { amount: "items", period, fluidAmount: "buckets" };
-  ui.open(flow);
-  element("#constraint-integer").checked = true;
-}
-
-await test("1.001 B/min saves as exactly 1001 mB/min with Integer enabled", () => {
-  openIntegerBucketConstraint("minute");
-  equals.value = "1.001";
-  minimum.value = maximum.value = "1.001";
-  form.handlers.submit({ preventDefault() {} });
-  assert.equal(element("#constraint-editor").open, false, element("#constraint-error").textContent);
-  assert.deepEqual(plant.constraints.flatMap((c) => c.kind === "bound" ? [c.value] : []), [1001, 1001, 1001]);
-});
-
-await test("1/3 B/s saves as 20000 mB/min with Integer enabled, with or without blur", () => {
+const buckets = { amount: "items", period: "minute", fluidAmount: "buckets" } as const;
+const items = { amount: "items", period: "minute" } as const;
+const rateCases: { unit: string; rate: string; bounds: number[]; integer: boolean; units: RateDisplayUnits; displayMinimum?: string; displayMaximum?: string; blurred?: string }[] = [
+  { unit: "B/min", rate: "1.2 - 1.1", bounds: [100], integer: true, units: buckets, blurred: "0.1" },
+  { unit: "B/min", rate: "1.001", bounds: [1001, 1001, 1001], integer: true, units: buckets, displayMinimum: "1.001", displayMaximum: "1.001" },
+  { unit: "B/s", rate: "1/3", bounds: [20000], integer: true, units: { ...buckets, period: "second" } },
+  { unit: "B/min", rate: "1.01 - 1", bounds: [10], integer: true, units: buckets, blurred: "0.01" },
+  { unit: "items/h", rate: "1 + 1", bounds: [2 / 60, 2 / 60], integer: false, units: { ...items, period: "hour" }, displayMinimum: "2" },
+  { unit: "items/min", rate: "0.3 - 0.2", bounds: [0.1, 0.1], integer: false, units: items, displayMinimum: "0.1" },
+  { unit: "items/min", rate: "0.07 * 100", bounds: [7], integer: true, units: items },
+];
+for (const { unit, rate, bounds, integer, units, displayMinimum, displayMaximum, blurred } of rateCases) {
   for (const blur of [false, true]) {
-    openIntegerBucketConstraint("second");
-    equals.value = "1/3";
-    if (blur) equals.handlers.blur();
-    form.handlers.submit({ preventDefault() {} });
-    assert.equal(element("#constraint-editor").open, false, element("#constraint-error").textContent);
-    assert.deepEqual(plant.constraints.flatMap((c) => c.kind === "bound" ? [c.value] : []), [20000]);
+    await test(`${rate} ${unit} saves ${blur ? "after blur" : "without blur"}`, () => {
+      ui.close();
+      plant = { ...plant, constraints: [] };
+      const quantity = units.fluidAmount ? flow : target;
+      overrides[rateDisplayKey(quantity)!] = units;
+      ui.open(quantity);
+      element("#constraint-integer").checked = integer;
+      equals.value = rate;
+      minimum.value = displayMinimum ?? "";
+      maximum.value = displayMaximum ?? "";
+      if (blur) equals.handlers.blur();
+      form.handlers.submit({ preventDefault() {} });
+      assert.equal(element("#constraint-editor").open, false, element("#constraint-error").textContent);
+      if (blur && blurred) assert.equal(equals.value, blurred);
+      assert.deepEqual(plant.constraints.flatMap((c) => c.kind === "bound" ? [c.value] : []), bounds);
+    });
   }
-});
-
-await test("1.01 - 1 B/min saves as exactly 10 mB/min with Integer enabled after blur", () => {
-  openIntegerBucketConstraint("minute");
-  equals.value = "1.01 - 1";
-  equals.handlers.blur();
-  form.handlers.submit({ preventDefault() {} });
-  assert.equal(element("#constraint-editor").open, false, element("#constraint-error").textContent);
-  assert.equal(equals.value, "0.01");
-  assert.deepEqual(plant.constraints.flatMap((c) => c.kind === "bound" ? [c.value] : []), [10]);
-});
-
-await test("item/hour equality expression and matching literal minimum convert identically on submit", () => {
-  ui.close();
-  plant = { ...plant, constraints: [] };
-  overrides[rateDisplayKey(target)!] = { amount: "items", period: "hour" };
-  ui.open(target);
-  minimum.value = "2";
-  equals.value = "1 + 1";
-  form.handlers.submit({ preventDefault() {} });
-  assert.equal(element("#constraint-editor").open, false, element("#constraint-error").textContent);
-  assert.deepEqual(plant.constraints.flatMap((c) => c.kind === "bound" ? [c.value] : []), [2 / 60, 2 / 60]);
-});
+}
 
 const paintRecipe: Recipe = {
   id: "railways:mixing/palettes/dye/gray_from_black_white",
