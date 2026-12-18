@@ -1,8 +1,9 @@
 import { plantProcessMetrics, recipeOutputPorts, resourceKey } from "../core/index.ts";
 import type { Plant, PlantComponent, RateDisplayUnits, Resource } from "../core/index.ts";
+import type { RateDisplayOverrides } from "../core/rate-units.ts";
 import type { PlantRateAnalysis } from "../plant-analysis.ts";
 import type { MachineLayoutRules, Recipe } from "../recipes.ts";
-import { rateText } from "./rate-display.ts";
+import { rateText, rateUnitsFor } from "./rate-display.ts";
 import { addQuantities, machineCountDisplay, quantityText, stressQuantity } from "./quantity-display.ts";
 import type { DisplayQuantity } from "./quantity-display.ts";
 
@@ -12,6 +13,7 @@ type SummaryState = {
   rateAnalysis?: PlantRateAnalysis;
   machineLayoutRules: MachineLayoutRules;
   rateDisplayUnits: RateDisplayUnits;
+  rateDisplayOverrides?: RateDisplayOverrides;
 };
 type EquipmentCount = { quantity?: DisplayQuantity; unresolved: boolean };
 
@@ -60,7 +62,7 @@ function processRows({ plant, recipesById, rateAnalysis }: SummaryState) {
 }
 
 function planMarkup(state: SummaryState) {
-  const { plant, rateAnalysis, rateDisplayUnits } = state;
+  const { plant, rateAnalysis, rateDisplayUnits, rateDisplayOverrides } = state;
   if (!plant.components.length) return "<p>Add a process or item to see your plant plan.</p>";
   const aliases = new Map<string, string>();
   const portRates = new Map((rateAnalysis?.portRates ?? []).filter(({ port }) => port.direction === "output")
@@ -68,8 +70,10 @@ function planMarkup(state: SummaryState) {
   const processes = processRows(state).map(({ component, recipe, metrics }, index) => {
     const alias = `P${index + 1}`;
     aliases.set(component.id, alias);
-    const outputs = recipeOutputPorts(recipe).map(({ resource }) =>
-      `${escapeHtml(resourceName(resource))}<small>${rateText(portRates.get(JSON.stringify([component.id, resourceKey(resource)])), resource, rateDisplayUnits)}</small>`);
+    const outputs = recipeOutputPorts(recipe).map(({ resource }) => {
+      const units = rateUnitsFor({ kind: "port-rate", port: { componentId: component.id, direction: "output", resource } }, rateDisplayOverrides, rateDisplayUnits);
+      return `${escapeHtml(resourceName(resource))}<small>${rateText(portRates.get(JSON.stringify([component.id, resourceKey(resource)])), resource, units)}</small>`;
+    });
     const display = machineCountDisplay(plant, component.id, metrics.machineCount);
     const count = display.quantity?.relation === "exact" ? quantityText(display.quantity) : display.text;
     return `<tr><th scope="row">${escapeHtml(label(component.recipeId))}<small>${alias}</small></th><td>${outputs.join("<br>") || "—"}</td><td class="numeric">${count}</td></tr>`;
@@ -79,7 +83,8 @@ function planMarkup(state: SummaryState) {
   const flows = plant.connections.map(({ id, from, to, secondary }) => {
     const endpoint = (componentId: string) => escapeHtml(aliases.get(componentId) ?? boundaryName(components.get(componentId)));
     const resource = escapeHtml(resourceName(from.resource));
-    return `<tr><th scope="row">${resource}<small>${endpoint(from.componentId)} → ${endpoint(to.componentId)}${secondary ? " · Secondary" : ""}</small></th><td class="numeric">${rateText(rates.get(id), from.resource, rateDisplayUnits)}</td></tr>`;
+    const units = rateUnitsFor({ kind: "connection-rate", connectionId: id }, rateDisplayOverrides, rateDisplayUnits);
+    return `<tr><th scope="row">${resource}<small>${endpoint(from.componentId)} → ${endpoint(to.componentId)}${secondary ? " · Secondary" : ""}</small></th><td class="numeric">${rateText(rates.get(id), from.resource, units)}</td></tr>`;
   });
   return `<h3 id="plan-processes">Processes</h3>${processes.length
     ? table("plan-processes", ["Process", "Outputs", "Setups"], processes, [2]) : "<p>No processes yet.</p>"}

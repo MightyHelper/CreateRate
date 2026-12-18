@@ -202,6 +202,8 @@ main { position: absolute; inset: 0; }
 .constraint-rate-units[hidden] { display: none; }
 .constraint-rate-units label { display: grid; gap: 4px; color: #9eaca1; font-size: 12px; }
 .constraint-rate-units select { min-height: 36px; padding: 0 8px; border: 1px solid #4b584e; border-radius: 8px; color: inherit; background: #101411; }
+.constraint-unit-actions { display: flex; gap: 6px; }
+.constraint-unit-actions button { min-height: 36px; padding: 0 8px; font-size: 12px; }
 .constraint-input { display: flex; align-items: center; gap: 8px; }
 .constraint-input input { min-width: 0; width: 140px; max-width: 48vw; height: 42px; border: 1px solid #4b584e; border-radius: 8px; padding: 0 10px; background: #101411; }
 .constraint-check { display: flex; align-items: center; gap: 9px; min-height: 36px; }

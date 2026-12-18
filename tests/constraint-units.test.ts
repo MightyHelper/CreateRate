@@ -1,6 +1,7 @@
 import { strict as assert } from "node:assert";
 import type { Plant, PlantQuantityRef } from "../src/plant.ts";
 import type { Recipe } from "../src/recipes.ts";
+import type { RateDisplayOverrides } from "../src/core/rate-units.ts";
 import { evaluateNumericExpression } from "../src/ui/numeric-expression.ts";
 
 assert.equal(evaluateNumericExpression("9 * 3.38"), 30.42);
@@ -27,14 +28,17 @@ function element(selector: string) {
 (globalThis as any).document = { querySelector: element };
 (globalThis as any).localStorage = { getItem: () => null, setItem() {} };
 const { createConstraintUi } = await import("../src/ui/constraints.ts");
-const { setRateDisplayUnits } = await import("../src/ui/rate-display.ts");
+const { pruneRateDisplayOverrides, rateDisplayKey, rateUnitsFor, setRateDisplayUnits } = await import("../src/ui/rate-display.ts");
 setRateDisplayUnits({ amount: "items", period: "minute" });
 const resource = { type: "item" as const, id: "minecraft:iron_ingot" };
 const target: PlantQuantityRef = { kind: "port-rate", port: { componentId: "source", direction: "output", resource } };
 let plant: Plant = { id: "plant", components: [{ id: "source", kind: "supply", resource }], connections: [], constraints: [] };
 let counter = 0;
+const overrides: RateDisplayOverrides = {};
 const ui = createConstraintUi({
   getPlant: () => plant, setPlant: (next) => { plant = next; }, getRecipe: () => undefined,
+  getRateDisplayOverrides: () => overrides,
+  setRateDisplayOverride: (key, units) => { if (units) overrides[key] = units; else delete overrides[key]; },
   save() {}, render() {}, setStatus() {}, nextId: (prefix) => `${prefix}-${counter++}`,
   dispatchGesture() {}, closeDialog() {},
 });
@@ -57,7 +61,9 @@ ui.save();
 assert.ok(plant.constraints.some((constraint) => constraint.kind === "bound" && constraint.relation === "equals" && constraint.value === 120));
 
 // Amount changes must provide the same atomic behavior.
-setRateDisplayUnits({ amount: "items", period: "minute" });
+ui.open(target);
+element("#constraint-units-reset").handlers.click();
+ui.close();
 plant = { ...plant, constraints: [] };
 ui.open(target);
 element("#constraint-equals").value = "128";
@@ -112,6 +118,55 @@ element("#constraint-form").handlers.submit({ preventDefault: () => { submitted 
 assert.equal(submitted, true);
 assert.equal(plant.constraints.length, 0);
 
+const water = { type: "fluid" as const, id: "minecraft:water" };
+const waterSource = { componentId: "water-source", direction: "output" as const, resource: water };
+const waterSink = { componentId: "water-sink", direction: "input" as const, resource: water };
+const flow = { kind: "connection-rate" as const, connectionId: "water-flow" };
+const waterPort = { kind: "port-rate" as const, port: waterSink };
+plant = {
+  ...plant,
+  components: [...plant.components, { id: "water-source", kind: "supply", resource: water }, { id: "water-sink", kind: "demand", resource: water }],
+  connections: [{ id: flow.connectionId, from: waterSource, to: waterSink }],
+  constraints: [{ id: "water-limit", target: flow, kind: "bound", relation: "equals", value: 2500 }],
+};
+ui.open(flow);
+assert.equal(element("#constraint-unit-equals").textContent, "mB/min");
+element("#constraint-amount-unit").value = "buckets";
+element("#constraint-amount-unit").handlers.change();
+element("#constraint-period-unit").value = "hour";
+element("#constraint-period-unit").handlers.change();
+assert.equal(Number(element("#constraint-equals").value), 150);
+assert.equal(element("#constraint-unit-equals").textContent, "B/h");
+assert.equal(rateUnitsFor(target, overrides).amount, "stacks");
+assert.deepEqual(rateUnitsFor(waterPort, overrides), { amount: "items", period: "minute" });
+ui.save();
+assert.match(ui.controlFor(flow, "Flow rate"), /= 150 B\/h/);
+assert.ok(plant.constraints.some((constraint) => constraint.kind === "bound" && constraint.value === 2500));
+assert.deepEqual(pruneRateDisplayOverrides(overrides, { ...plant, connections: [] }, new Map()), {
+  [rateDisplayKey(target)!]: overrides[rateDisplayKey(target)!],
+});
+ui.open(flow);
+assert.equal(Number(element("#constraint-equals").value), 150);
+element("#constraint-equals").value = "75 * 2";
+element("#constraint-period-unit").value = "minute";
+element("#constraint-period-unit").handlers.change();
+assert.equal(element("#constraint-unit-equals").textContent, "B/min");
+assert.equal(Number(element("#constraint-equals").value), 2.5);
+element("#constraint-equals").value = "5 / 2";
+ui.save();
+assert.ok(plant.constraints.some((constraint) => constraint.kind === "bound" && constraint.value === 2500));
+ui.open(flow);
+element("#constraint-period-unit").value = "hour";
+element("#constraint-period-unit").handlers.change();
+element("#constraint-units-default").handlers.click();
+assert.equal(overrides[rateDisplayKey(flow)!], undefined);
+assert.deepEqual(rateUnitsFor(waterPort, overrides), { amount: "items", period: "hour", fluidAmount: "buckets" });
+assert.equal(rateUnitsFor(target, overrides).period, "minute");
+ui.open(target);
+element("#constraint-units-reset").handlers.click();
+assert.equal(element("#constraint-unit-equals").textContent, "items/h");
+assert.equal(overrides[rateDisplayKey(target)!], undefined);
+
 setRateDisplayUnits({ amount: "items", period: "minute" });
 ui.open(target);
 const beforeExpression = plant;
@@ -150,6 +205,7 @@ assert.ok(plant.constraints.some((constraint) => constraint.kind === "bound" && 
 
 setRateDisplayUnits({ amount: "items", period: "minute" });
 ui.open(target);
+element("#constraint-units-reset").handlers.click();
 equals.value = "0.3 - 0.2";
 minimum.value = "0.1";
 maximum.value = "";
@@ -183,9 +239,11 @@ const mixer = { id: "mixer", kind: "process", recipeId: paintRecipe.id } as cons
 const paintUi = createConstraintUi({
   getPlant: () => ({ ...plant, components: [mixer] }),
   getRecipe: (id) => id === paintRecipe.id ? paintRecipe : undefined,
+  getRateDisplayOverrides: () => overrides, setRateDisplayOverride() {},
   setPlant() {}, save() {}, render() {}, setStatus() {}, nextId: (prefix) => prefix,
   dispatchGesture() {}, closeDialog() {},
 });
+console.log("Constraint units: expressions, mixed overrides, default fallback, and canonical bucket bounds verified");
 const paintButtons = [...paintUi.controlsFor(mixer).matchAll(/>Input paint([^<]*)<\/button>/g)].map((match) => match[1]);
 const paintTitles = paintRecipe.inputs.map((resource) => {
   paintUi.open({ kind: "port-rate", port: { componentId: mixer.id, direction: "input", resource } });
