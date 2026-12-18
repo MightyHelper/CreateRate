@@ -179,14 +179,23 @@ const equals = element("#constraint-equals");
 const minimum = element("#constraint-minimum");
 const maximum = element("#constraint-maximum");
 const form = element("#constraint-form");
-equals.value = "9 * 3.38";
+equals.value = "  9 * 3.38  ";
 equals.handlers.blur();
-assert.equal(equals.value, "30.42");
-assert.equal(plant, beforeExpression, "blur commits the field value but does not apply the dialog");
+assert.equal(equals.value.trim(), "9 * 3.38");
+assert.equal(plant, beforeExpression, "blur validates the field value but does not apply the dialog");
 form.handlers.submit({ preventDefault() {} });
 assert.ok(plant.constraints.some((constraint) => constraint.kind === "bound" && constraint.relation === "equals" && constraint.value === 30.42));
+assert.ok(plant.constraints.some((constraint) => constraint.kind === "bound" && constraint.relation === "equals"
+  && constraint.value === 30.42 && constraint.expression === "9 * 3.38"));
+
+setRateDisplayUnits({ amount: "items", period: "hour" });
+ui.open(target);
+assert.equal(equals.value, String(30.42 * 60));
+form.handlers.submit({ preventDefault() {} });
+setRateDisplayUnits({ amount: "items", period: "minute" });
 
 ui.open(target);
+assert.equal(equals.value, "9 * 3.38");
 const savedExpression = plant;
 equals.value = "";
 minimum.value = "1 / (2 - 2)";
@@ -207,10 +216,15 @@ form.handlers.submit({ preventDefault() {} });
 assert.equal(element("#constraint-editor").open, false);
 assert.ok(plant.constraints.some((constraint) => constraint.kind === "bound" && constraint.relation === "at-least" && constraint.value === 2));
 assert.ok(plant.constraints.some((constraint) => constraint.kind === "bound" && constraint.relation === "at-most" && constraint.value === 12));
+ui.open(target);
+assert.equal(equals.value, "");
+assert.equal(minimum.value, String(2 / 60));
+assert.equal(maximum.value, ".1 * 2");
 
 setRateDisplayUnits({ amount: "items", period: "minute" });
 ui.open(target);
 element("#constraint-units-reset").handlers.click();
+assert.equal(minimum.value, "1 + 1");
 equals.value = "0.3 - 0.2";
 minimum.value = "0.1";
 maximum.value = "";
@@ -232,15 +246,15 @@ setRateDisplayUnits({ amount: "stacks", period: "minute" });
 const buckets = { amount: "items", period: "minute", fluidAmount: "buckets" } as const;
 const items = { amount: "items", period: "minute" } as const;
 const rateCases: { unit: string; rate: string; bounds: number[]; integer: boolean; units: RateDisplayUnits; displayMinimum?: string; displayMaximum?: string; blurred?: string }[] = [
-  { unit: "B/min", rate: "1.2 - 1.1", bounds: [100], integer: true, units: buckets, blurred: "0.1" },
+  { unit: "B/min", rate: "1.2 - 1.1", bounds: [100], integer: true, units: buckets, blurred: "1.2 - 1.1" },
   { unit: "B/min", rate: "1.001", bounds: [1001, 1001, 1001], integer: true, units: buckets, displayMinimum: "1.001", displayMaximum: "1.001" },
   { unit: "B/s", rate: "1/3", bounds: [20000], integer: true, units: { ...buckets, period: "second" } },
-  { unit: "B/min", rate: "1.01 - 1", bounds: [10], integer: true, units: buckets, blurred: "0.01" },
+  { unit: "B/min", rate: "1.01 - 1", bounds: [10], integer: true, units: buckets, blurred: "1.01 - 1" },
   { unit: "items/h", rate: "1 + 1", bounds: [2 / 60, 2 / 60], integer: false, units: { ...items, period: "hour" }, displayMinimum: "2" },
   { unit: "items/min", rate: "0.3 - 0.2", bounds: [0.1, 0.1], integer: false, units: items, displayMinimum: "0.1" },
   { unit: "items/min", rate: "0.07 * 100", bounds: [7], integer: true, units: items },
-  { unit: "items/min", rate: "1 / 3 * 3 - 1", bounds: [0], integer: false, units: items, blurred: "0" },
-  { unit: "items/min", rate: "1 - 1 / 3 * 3", bounds: [0, 0], integer: false, units: items, displayMaximum: "0", blurred: "0" },
+  { unit: "items/min", rate: "1 / 3 * 3 - 1", bounds: [0], integer: false, units: items, blurred: "1 / 3 * 3 - 1" },
+  { unit: "items/min", rate: "1 - 1 / 3 * 3", bounds: [0, 0], integer: false, units: items, displayMaximum: "0", blurred: "1 - 1 / 3 * 3" },
 ];
 for (const { unit, rate, bounds, integer, units, displayMinimum, displayMaximum, blurred } of rateCases) {
   for (const blur of [false, true]) {
@@ -313,7 +327,8 @@ assert.deepEqual(sharedSelectionTargets([
 
 setRateDisplayUnits({ amount: "stacks", period: "second" });
 plant = { ...plant, components: [...plant.components, mixer, second], constraints: [
-  { id: "maximum", kind: "bound", target: machines(second.id), relation: "at-most", value: 4 },
+  { id: "minimum", kind: "bound", target: machines(second.id), relation: "at-least", value: 2, expression: "1 + 1" },
+  { id: "maximum", kind: "bound", target: machines(second.id), relation: "at-most", value: 4, expression: "2 * 2" },
 ] };
 const nextId = (prefix: string) => `${prefix}-${counter++}`;
 const inlineUi = createConstraintUi({
@@ -338,38 +353,49 @@ function inlineForm(targets: PlantQuantityRef[], value: string) {
 }
 const flowRate: PlantQuantityRef = { kind: "connection-rate", connectionId: "flow" };
 assert.doesNotMatch(paintUi.controlsFor([mixer]), /type="number"/);
-assert.match(paintUi.controlsFor([mixer]), /type="text" inputmode="decimal"/);
+assert.match(paintUi.controlsFor([mixer]), /type="text" aria-label="RPM"/);
 for (const targets of [[machines(mixer.id)], [rpm(mixer.id)], [target], [flowRate], [machines(mixer.id), machines(second.id)]]) {
-  for (const value of ["1.", "-3", "abc"]) {
+  for (const value of ["1e", "-3", "abc", "1 +", "1 / 0", " "]) {
     const invalid = inlineForm(targets, value);
     const before = plant;
     invalid.submit();
     assert.equal(plant, before, `${targets[0].kind} must not commit ${value}`);
     assert.equal(invalid.error.hidden, false);
-    assert.match(invalid.error.textContent, /valid number|non-negative/);
+    assert.match(invalid.error.textContent, /valid number|non-negative|Enter a value to apply/);
   }
 }
-const bulkMachines = inlineForm([machines(mixer.id), machines(second.id)], "3");
+const bulkMachines = inlineForm([machines(mixer.id), machines(second.id)], " 1 + 2 ");
 bulkMachines.submit();
 assert.equal(bulkMachines.error.hidden, true);
 assert.deepEqual(exactValues(), [3, 3]);
 assert.equal(plant.constraints.filter(({ kind }) => kind === "integer").length, 2);
 assert.ok(plant.constraints.some((constraint) => constraint.kind === "bound" && constraint.relation === "at-most" && constraint.value === 4));
+assert.deepEqual(plant.constraints.flatMap((constraint) => constraint.kind === "bound" && constraint.relation !== "equals" ? [constraint.expression] : []), ["1 + 1", "2 * 2"]);
+assert.match(inlineUi.controlsFor([mixer, second]), /aria-label="Machines" value="1 \+ 2"/);
+inlineForm([machines(mixer.id)], "6 / 2").submit();
+assert.match(inlineUi.controlsFor([mixer, second]), /aria-label="Machines" value="3"/);
 const invalidBulk = inlineForm([machines(mixer.id), machines(second.id)], "6");
 const beforeInvalid = plant;
 invalidBulk.submit();
 assert.equal(plant, beforeInvalid);
 assert.equal(invalidBulk.error.hidden, false);
 
+const trailingDecimal = inlineForm([machines(mixer.id)], "3.");
+trailingDecimal.submit();
+assert.equal(trailingDecimal.error.hidden, true);
+
 const inlineRate = inlineForm([target], "2");
 inlineRate.submit();
 assert.equal(inlineRate.error.hidden, true);
 assert.deepEqual(exactValues(), [3, 3, 7680]);
 const inlineRpm = inlineForm([rpm(mixer.id), rpm(second.id)], "");
+inlineForm([rpm(mixer.id), rpm(second.id)], "2 * 32").submit();
+assert.match(inlineUi.controlsFor([mixer, second]), /aria-label="RPM" value="2 \* 32"/);
 const preset = { dataset: { rpmPreset: String(RPM_PRESETS[2]) }, closest: () => inlineRpm.form };
 element("#selection-controls").handlers.click({ target: { closest: () => preset } });
 assert.equal(inlineRpm.error.hidden, true);
 assert.deepEqual(exactValues(), [3, 3, 7680, 64, 64]);
+assert.match(inlineUi.controlsFor([mixer, second]), /aria-label="RPM" value="64"/);
 const fractionalRate = inlineForm([target], "0.5");
 fractionalRate.submit();
 assert.equal(fractionalRate.error.hidden, true);
@@ -379,6 +405,11 @@ overrides[rateDisplayKey(target)!] = { amount: "items", period: "minute" };
 assert.match(inlineUi.controlsFor([plant.components[0]]), /aria-label="Supply rate \(items\/min\)" value="1920"/);
 inlineForm([target], "30").submit();
 assert.deepEqual(exactValues(), [3, 3, 64, 64, 30]);
+inlineForm([target], "9 * 3.38").submit();
+assert.deepEqual(exactValues(), [3, 3, 64, 64, 30.42]);
+assert.match(inlineUi.controlsFor([plant.components[0]]), /aria-label="Supply rate \(items\/min\)" value="9 \* 3\.38"/);
+overrides[rateDisplayKey(target)!] = { amount: "items", period: "hour" };
+assert.match(inlineUi.controlsFor([plant.components[0]]), /aria-label="Supply rate \(items\/h\)" value="1825\.2"/);
 
 const waterConnection = plant.connections.find(({ from }) => from.resource.type === "fluid")!;
 const waterRate: PlantQuantityRef = { kind: "connection-rate", connectionId: waterConnection.id };

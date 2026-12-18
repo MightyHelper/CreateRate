@@ -112,7 +112,10 @@ function parseConstraint(value: unknown): PlantConstraint {
 
   if (value.kind === "integer" || value.kind === "power-of-two") return { id: value.id, kind: value.kind, target: parsedTarget };
   if (value.kind === "bound" && ["equals", "at-least", "at-most"].includes(String(value.relation)) && isFiniteNonNegative(value.value)) {
-    return { id: value.id, kind: "bound", relation: value.relation as "equals" | "at-least" | "at-most", value: value.value, target: parsedTarget };
+    if (value.expression !== undefined && !isString(value.expression)) throw new Error(`Invalid constraint expression ${value.id}`);
+    return { id: value.id, kind: "bound", relation: value.relation as "equals" | "at-least" | "at-most", value: value.value, target: parsedTarget,
+      ...(value.expression !== undefined ? { expression: value.expression } : {}),
+    };
   }
   throw new Error(`Invalid constraint ${value.id}`);
 }
