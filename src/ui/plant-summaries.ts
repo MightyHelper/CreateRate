@@ -15,7 +15,7 @@ import type { RateDisplayOverrides } from "../core/rate-units.ts";
 import type { PlantRateAnalysis } from "../plant-analysis.ts";
 import type { MachineLayoutRules, Recipe } from "../recipes.ts";
 import { flowWarningText, formatNumber, rateText, rateUnitsFor } from "./rate-display.ts";
-import { addQuantities, machineCountDisplay, quantityText, stressQuantity } from "./quantity-display.ts";
+import { addQuantities, machineCountDisplay, quantityText, stressQuantity, unknownMachineCount } from "./quantity-display.ts";
 import type { DisplayQuantity } from "./quantity-display.ts";
 
 type SummaryState = {
@@ -105,7 +105,8 @@ function planMarkup(state: SummaryState) {
     });
     const display = machineCountDisplay(plant, component.id, metrics);
     const count = display.quantity?.relation === "exact" ? quantityText(display.quantity) : display.text;
-    return `<tr><th scope="row">${escapeHtml(label(component.recipeId))}<small>${alias}</small></th><td>${outputs.join("<br>") || "—"}</td><td class="numeric">${count}</td></tr>`;
+    const hint = display.quantity ? "" : ` title="${unknownMachineCount}"`;
+    return `<tr><th scope="row">${escapeHtml(label(component.recipeId))}<small>${alias}</small></th><td>${outputs.join("<br>") || "—"}</td><td class="numeric"${hint}>${count}</td></tr>`;
   });
   const components = new Map(plant.components.map((component) => [component.id, component]));
   const rates = new Map(rateAnalysis?.connectionRates.map((entry) => [entry.connectionId, entry]));

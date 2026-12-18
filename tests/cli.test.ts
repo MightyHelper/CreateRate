@@ -53,6 +53,17 @@ test("chain defaults to recipes that make new items over timed conversions", () 
   assert.match(explicit.stdout, /raw input create:linear_chassis$/m);
 });
 
+test("automatic filter and clipboard plans avoid expensive byproducts and upstream round trips", () => {
+  const filter = run(["chain", "create:filter", "--target", "60"]);
+  assert.equal(filter.status, 0, filter.stderr);
+  assert.doesNotMatch(filter.stdout, /horse_armor|crushing\/wool|milling\/wool/);
+  assert.match(filter.stdout, /· create:filter: 60\/min/);
+  const clipboard = run(["chain", "create:clipboard", "--target", "60"]);
+  assert.equal(clipboard.status, 0, clipboard.stderr);
+  assert.doesNotMatch(clipboard.stdout, /andesite_alloy_block|andesite_alloy_from_block/);
+  assert.match(clipboard.stdout, /· create:andesite_alloy: 60\/min/);
+});
+
 test("chain resolves the fluid variant from an explicit recipe or a full resource key", () => {
   const paint = "fluid:railways:paint";
   for (const args of [

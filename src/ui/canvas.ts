@@ -11,7 +11,7 @@ import type { PlantRateAnalysis, RateValue } from "../plant-analysis.ts";
 import { rasterizeModel } from "./model-raster.ts";
 import type { RasterModel, RasterTriangle } from "./model-raster.ts";
 import { flowWarningText, formatNumber, rateText, rateUnitsFor } from "./rate-display.ts";
-import { machineCountDisplay, processQuantityDisplay, stressQuantity } from "./quantity-display.ts";
+import { machineCountDisplay, processQuantityDisplay, stressQuantity, unknownMachineCount } from "./quantity-display.ts";
 
 const $ = <T extends Element>(selector: string) => document.querySelector<T>(selector)!;
 
@@ -340,7 +340,7 @@ function processNodeMarkup(component: Extract<PlantComponent, { kind: "process" 
   const stress = processQuantityDisplay(plant, component.id, "stress", stressQuantity(metrics));
   const primaryMeta = [
     ...(metrics.requiresRpm ? [`RPM <tspan class="${rpm.state}">${esc(rpm.text)}</tspan>`] : []),
-    `Machines <tspan class="${machines.state}">${esc(machines.text)}</tspan>`,
+    `Machines <tspan class="${machines.state}">${machines.text.startsWith("?") ? `<title>${unknownMachineCount}</title>` : ""}${esc(machines.text)}</tspan>`,
   ].join(" · ");
   const supportsStackSize = recipe && constraintTargetsFor(component, recipe).some((target) => target.kind === "stack-size");
   const stackSize = supportsStackSize ? processQuantityDisplay(plant, component.id, "stack-size", metrics.stackSize) : undefined;

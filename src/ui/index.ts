@@ -478,8 +478,10 @@ function configureChain(target: Resource) {
   chainTarget = target;
   const choice = $("#chain-target-recipe");
   const options = chainPlanner?.alternatives(target) ?? [];
-  choice.innerHTML = options.map(({ id, method }) => `<option value="${escapeHtml(id)}">${escapeHtml(id)} · ${escapeHtml(method)}</option>`).join("")
-    || "<option value=''>No recipe — use as a raw input</option>";
+  const automatic = chainPlanner?.defaultRecipe(target);
+  const automaticLabel = automatic ? `Automatic · ${escapeHtml(automatic.id)}` : "Automatic · use as a raw input";
+  choice.innerHTML = `<option value="">${automaticLabel}</option>` +
+    options.map(({ id, method }) => `<option value="${escapeHtml(id)}">${escapeHtml(id)} · ${escapeHtml(method)}</option>`).join("");
   choice.disabled = !options.length;
   $("#chain-target-item").textContent = target.id + (target.nbt ? ` ${JSON.stringify(target.nbt)}` : "");
   $("#chain-target-rate-label").textContent = `Target rate (${target.type === "fluid" ? "mB" : "items"}/min)`;
