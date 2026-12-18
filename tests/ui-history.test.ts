@@ -306,13 +306,22 @@ await test("clicking the highlighted default RPM preset after undoing a delete p
   assert.ok(key("z"));
   assert.deepEqual(snapshot(), before);
   pointer("contextmenu", node(from.componentId));
-  const markup = element("#selection-controls").innerHTML;
+  const controls = element("#selection-controls");
+  const markup = controls.innerHTML;
   const pressed = /data-rpm-preset="256" aria-pressed="(true|false)"/.exec(markup)?.[1];
   assert.equal(pressed, "true", "the generated default RPM should be highlighted");
   const ref = { kind: "rpm", componentId: from.componentId };
-  const form = Object.assign(new TestElement(), { dataset: { inlineTargets: JSON.stringify([ref]) } });
+  const form = Object.assign(new TestElement(), { dataset: { inlineTargets: JSON.stringify([ref]) }, matches: () => true });
+  element("input").value = "";
+  send(controls, "submit", form);
+  const error = element(".constraint-error");
+  assert.equal(error.hidden, false);
+  assert.equal(error.textContent, "Enter a value to apply");
+  controls.innerHTML = markup.replace('aria-label="RPM" value="256"', 'aria-label="RPM" value=""')
+    .replace('class="constraint-error" role="alert" hidden></p>', 'class="constraint-error" role="alert">Enter a value to apply</p>');
   const button = { dataset: { rpmPreset: "256" }, closest: (selector: string) => selector === "form" ? form : null };
   click("#selection-controls", { closest: (selector: string) => selector === "[data-rpm-preset]" ? button : null });
+  assert.equal(controls.innerHTML, markup, "the preset must replace the invalid input and hide the error");
   assert.deepEqual(snapshot(), before, "the highlighted preset must not turn a generated default into a user constraint");
   assert.ok(key("Z", { shiftKey: true }));
   assert.deepEqual(snapshot(), after, "the delete must still be redoable");

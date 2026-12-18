@@ -177,16 +177,18 @@ export function createConstraintUi(dependencies: Dependencies) {
       const plant = dependencies.getPlant();
       const resource = targetResource(targets[0], plant);
       const exact = resource ? displayToPerMinuteRate(value, resource, inlineRateUnits(targets, resource)) : value;
-      if (fromPreset && targets.every((target) => {
+      const matchesGeneratedDefault = fromPreset && targets.every((target) => {
         const bound = findBound(plant, target, "equals");
         return bound?.value === exact && isGeneratedOperatingConstraint(bound);
-      })) return;
-      for (const recipe of recipesForRpmTargets(plant, targets)) validateOperatingConditions(recipe, exact);
+      });
       const focused = form.contains(document.activeElement) ? document.activeElement as HTMLElement : undefined;
       const selector = focused?.dataset.rpmPreset ? `[data-rpm-preset="${focused.dataset.rpmPreset}"]`
         : focused?.matches("button") ? "button[type=submit]" : "input";
-      dependencies.setPlant(setPlantExactConstraints(plant, targets, exact, dependencies.nextId, expression));
-      dependencies.save();
+      if (!matchesGeneratedDefault) {
+        for (const recipe of recipesForRpmTargets(plant, targets)) validateOperatingConditions(recipe, exact);
+        dependencies.setPlant(setPlantExactConstraints(plant, targets, exact, dependencies.nextId, expression));
+        dependencies.save();
+      }
       dependencies.render();
       if (focused) {
         const replacement = $(`[data-inline-targets="${CSS.escape(form.dataset.inlineTargets!)}"]`);
