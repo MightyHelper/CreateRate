@@ -307,6 +307,10 @@ assert.deepEqual(planner.alternatives(resource).map(({ id }) => id), [wash.id, s
 const defaultMetal = planner.build(resource, 60, createId);
 assert.ok(defaultMetal.plant.components.some((component) => component.id === defaultMetal.rootId && component.kind === "process" && component.recipeId === wash.id));
 assert.deepEqual(defaultMetal.cycleInputs, []);
+const untimed = { ...wash, id: "craft", machine: "crafting_table" };
+const conditionalTimed = { ...wash, conditional: true };
+const timingPreference = createRecipeChainPlanner([untimed, conditionalTimed]);
+assert.deepEqual(timingPreference.alternatives(resource).map(({ id }) => id), [conditionalTimed.id, untimed.id]);
 assert.ok(planner.build(resource, 60, createId, smelt.id).cycleInputs.includes(metal.id));
 assert.deepEqual(planned.cycleInputs, [sheet.id]);
 const lookup = new Map(chainRecipes.map((entry) => [entry.id, entry]));

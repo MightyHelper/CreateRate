@@ -32,15 +32,25 @@ test("chain defaults to an alloy producer that does not require raw alloy", () =
   assert.doesNotMatch(result.stdout, /raw input create:andesite_alloy(?:[\s]|$)/);
 });
 
-test("chain keeps machine estimates when only untimed recipes avoid a target cycle", () => {
-  for (const item of ["create:linear_chassis", "create:speedometer", "createdeco:blue_bricks"]) {
+test("chain defaults to recipes that make new items over timed conversions", () => {
+  for (const [item, productiveRecipe] of [
+    ["create:linear_chassis", "create:crafting/kinetics/linear_chassis"],
+    ["create:speedometer", "create:crafting/kinetics/speedometer"],
+    ["createdeco:blue_bricks", "createdeco:blue_bricks"],
+    ["create:clipboard", "create:crafting/appliances/clipboard"],
+    ["create:filter", "create:crafting/kinetics/filter"],
+  ]) {
     const result = run(["chain", item, "--target", "60"]);
     assert.equal(result.status, 0, result.stderr);
-    assert.match(result.stdout, /^  process-2: .+ · \d+ machine\(s\)$/m, item);
+    assert.ok(result.stdout.includes(`process-2: ${productiveRecipe} · ? machine(s)`), result.stdout);
+    assert.ok(result.stdout.includes(`-> sink-1 · ${item}: 60/min (derived)`), result.stdout);
+    assert.ok(!result.stdout.split("\n").some((line) => line.endsWith(`raw input ${item}`)), result.stdout);
   }
-  const explicit = run(["chain", "create:linear_chassis", "--target", "60", "--recipe", "create:crafting/kinetics/linear_chassis"]);
+  const conversion = "createrate:adaptation/mixing/create/crafting/kinetics/linear_chassis_from_conversion";
+  const explicit = run(["chain", "create:linear_chassis", "--target", "60", "--recipe", conversion]);
   assert.equal(explicit.status, 0, explicit.stderr);
-  assert.match(explicit.stdout, /^  process-2: create:crafting\/kinetics\/linear_chassis · \? machine\(s\)$/m);
+  assert.ok(explicit.stdout.includes(`process-2: ${conversion} · 1 machine(s)`), explicit.stdout);
+  assert.match(explicit.stdout, /raw input create:linear_chassis$/m);
 });
 
 test("chain resolves the fluid variant from an explicit recipe or a full resource key", () => {

@@ -57,7 +57,6 @@ export function createRecipeChainPlanner(recipes: Recipe[]) {
     const ranked = [...choices].sort((a, b) => Number(b.timed) - Number(a.timed));
     let preferred: Producer | undefined;
     for (const choice of ranked) {
-      if (preferred?.timed && !choice.timed) break;
       try {
         const { plant } = grow(port, (prefix) => `${prefix}-${++index}`, emptyPath(), choice.recipe.id);
         preferred ??= choice;
