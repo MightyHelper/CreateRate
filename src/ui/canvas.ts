@@ -336,7 +336,7 @@ function processNodeMarkup(component: Extract<PlantComponent, { kind: "process" 
   const machineCountMultiplier = layout?.machineCountMultiplier ?? 1;
   const metrics = plantProcessMetrics(plant, component.id, recipe, state.rateAnalysis);
   const rpm = recipe ? processQuantityDisplay(plant, component.id, "rpm", metrics.rpm) : { text: "?", state: "underconstrained" };
-  const machines = recipe ? machineCountDisplay(plant, component.id, metrics.machineCount, machineCountMultiplier) : { text: "?", state: "underconstrained" };
+  const machines = recipe ? machineCountDisplay(plant, component.id, metrics, machineCountMultiplier) : { text: "?", state: "underconstrained" };
   const stress = processQuantityDisplay(plant, component.id, "stress", stressQuantity(metrics));
   const primaryMeta = [
     ...(metrics.requiresRpm ? [`RPM <tspan class="${rpm.state}">${esc(rpm.text)}</tspan>`] : []),

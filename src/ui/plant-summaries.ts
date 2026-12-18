@@ -2,7 +2,6 @@ import {
   HEATED_BLAZE_FUELS,
   defaultBlazeFuelSettings,
   fuelPerMinutePerBurner,
-  machineCountQuantity,
   parseHeatedBlazeFuelId,
   perMinuteToDisplayRate,
   plantBlazeFuelSummary,
@@ -104,7 +103,7 @@ function planMarkup(state: SummaryState) {
       const units = rateUnitsFor({ kind: "port-rate", port: { componentId: component.id, direction: "output", resource } }, rateDisplayOverrides, rateDisplayUnits);
       return `${escapeHtml(resourceName(resource))}<small>${rateText(portRates.get(JSON.stringify([component.id, resourceKey(resource)])), resource, units)}</small>`;
     });
-    const display = machineCountDisplay(plant, component.id, metrics.machineCount);
+    const display = machineCountDisplay(plant, component.id, metrics);
     const count = display.quantity?.relation === "exact" ? quantityText(display.quantity) : display.text;
     return `<tr><th scope="row">${escapeHtml(label(component.recipeId))}<small>${alias}</small></th><td>${outputs.join("<br>") || "—"}</td><td class="numeric">${count}</td></tr>`;
   });
@@ -137,7 +136,7 @@ export function summarizeEquipment(state: SummaryState) {
       else stress = addQuantities(stress, demand);
     }
     if (!recipe) continue;
-    const quantity = machineCountQuantity(state.plant, component.id, metrics);
+    const { quantity } = machineCountDisplay(state.plant, component.id, metrics);
     function add(id: string, units = 1) {
       const entry: EquipmentCount = equipment.get(id) ?? { unresolved: false };
       if (!quantity) entry.unresolved = true;
