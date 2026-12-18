@@ -2,6 +2,7 @@ import { strict as assert } from "node:assert";
 import { deletePlantFlow, deletePlantSelection, ensurePlantOutputDestinations } from "../src/core/plant-editing.ts";
 import { analyzePlantRates, plantProcessMetrics } from "../src/core/plant-analysis.ts";
 import { setPlantExactConstraints } from "../src/core/plant-constraints.ts";
+import { parsePlantTransferYaml, plantTransferYaml } from "../src/core/plant-transfer.ts";
 import { createRecipeChainPlanner } from "../src/core/recipe-chain.ts";
 import type { Plant, Resource } from "../src/plant.ts";
 import type { Recipe } from "../src/recipes.ts";
@@ -330,12 +331,27 @@ assert.deepEqual(swapped.plant.constraints.filter(({ target }) => target.kind ==
 assert.equal(rateOn(swapped.plant, resource), 120);
 assert.equal(rateOn(swapped.plant, sand), 480);
 assert.deepEqual(swapped.cycleInputs, []);
+const manual = addPlantRecipe({ id: "manual", components: [], connections: [], constraints: [] }, wash, createId);
+assert.deepEqual(planner.swapOptions(manual.plant, manual.processId), { resource, recipes: [smelt] });
+const manuallySetRpm = setPlantExactConstraints(manual.plant, [{ kind: "rpm", componentId: manual.processId }], 256, createId);
+assert.deepEqual(planner.swapOptions(manuallySetRpm, manual.processId), { reason: "The branch has a custom constraint." });
+const duplicateChain = (graph: Plant) =>
+  duplicatePlantSelection(graph, graph.components.map(({ id }) => id), { createId, findRecipe: (id) => lookup.get(id) });
+const plannedCopy = duplicateChain(planned.plant);
+const copiedSmelt = plannedCopy.componentIdMap.get(smeltNode.id)!;
+const importedCopy = parsePlantTransferYaml(plantTransferYaml(plannedCopy.plant, "graph", { positions: {}, portOrder: {} })).plant;
+assert.deepEqual(planner.swapOptions(importedCopy, copiedSmelt), { resource, recipes: [wash] });
+const swappedCopy = planner.swap(plannedCopy.plant, copiedSmelt, wash.id, createId);
+assert.ok(swappedCopy.plant.components.some(({ id }) => id === smeltNode.id));
+assert.ok(!swappedCopy.plant.components.some(({ id }) => id === copiedSmelt));
 const oreNode = planned.plant.components.find((component) => component.kind === "process" && component.recipeId === dig.id)!;
 const customCount = setPlantExactConstraints(planned.plant, [{ kind: "machine-count", componentId: oreNode.id }], 30, createId);
 const defaultValueButCustom = setPlantExactConstraints(planned.plant, [{ kind: "rpm", componentId: oreNode.id }], 256, createId);
 for (const protectedPlant of [customCount, defaultValueButCustom]) {
   assert.deepEqual(planner.swapOptions(protectedPlant, smeltNode.id), { reason: "The branch has a custom constraint." });
   assert.throws(() => planner.swap(protectedPlant, smeltNode.id, wash.id, createId), /custom constraint/);
+  const copy = duplicateChain(protectedPlant);
+  assert.deepEqual(planner.swapOptions(copy.plant, copy.componentIdMap.get(smeltNode.id)!), { reason: "The branch has a custom constraint." });
 }
 
 const extraSink = { id: "extra-sink", kind: "demand" as const, resource };

@@ -3,12 +3,9 @@ import type { Plant, PlantConnection, PortRef, Resource } from "../plant.ts";
 import { ingredientAccepts, ingredientConnectionAccepts, recipeOutputPorts } from "../recipe-queries.ts";
 import type { Ingredient, Recipe } from "../recipes.ts";
 import { calculateTiming, requiredOperatingConditions } from "../timing.ts";
+import { byproductPrefix, defaultRecipeRpm, defaultRecipeStackSize, generatedByproductSinkId, isGeneratedByproductOutlet, isGeneratedOperatingConstraint, operatingPrefix } from "./recipe-defaults.ts";
 
-const chainRpm = 256;
-const chainStackSize = 1;
 const chainComponentLimit = 250;
-const byproductPrefix = "chain-byproduct";
-const operatingPrefix = "chain-operating";
 
 class RecipeChainTooLarge extends Error {}
 
@@ -22,7 +19,7 @@ export function createRecipeChainPlanner(recipes: Recipe[]) {
   const defaults = new Map<string, Producer>();
   for (const recipe of recipes) {
     let timed = true;
-    try { calculateTiming(recipe, chainRpm, chainStackSize); }
+    try { calculateTiming(recipe, defaultRecipeRpm, defaultRecipeStackSize); }
     catch { timed = false; }
     for (const { resource, amount } of recipeOutputPorts(recipe)) {
       if (!(amount > 0)) continue;
@@ -57,15 +54,22 @@ export function createRecipeChainPlanner(recipes: Recipe[]) {
     if (cached) return cached;
     const port: PortRef = { componentId: "target", direction: "input", resource: target };
     let index = 0;
-    const preferred = choices.find(({ recipe }) => {
+    const ranked = [...choices].sort((a, b) => Number(b.timed) - Number(a.timed));
+    let preferred: Producer | undefined;
+    for (const choice of ranked) {
+      if (preferred?.timed && !choice.timed) break;
       try {
-        const { plant } = grow(port, (prefix) => `${prefix}-${++index}`, emptyPath(), recipe.id);
-        return !plant.components.some((component) => component.kind === "supply" && ingredientAccepts(component.resource, target));
+        const { plant } = grow(port, (prefix) => `${prefix}-${++index}`, emptyPath(), choice.recipe.id);
+        preferred ??= choice;
+        if (!plant.components.some((component) => component.kind === "supply" && ingredientAccepts(component.resource, target))) {
+          preferred = choice;
+          break;
+        }
       } catch (error) {
-        if (error instanceof RecipeChainTooLarge) return false;
-        throw error;
+        if (!(error instanceof RecipeChainTooLarge)) throw error;
       }
-    }) ?? choices[0];
+    }
+    preferred ??= ranked[0];
     defaults.set(key, preferred);
     return preferred;
   }
@@ -144,9 +148,9 @@ export function createRecipeChainPlanner(recipes: Recipe[]) {
       for (const edge of plant.connections) {
         if (edge.from.componentId === id && edge.id !== outgoing.id) {
           const sink = components.get(edge.to.componentId);
-          if (!edge.secondary || !edge.id.startsWith(`${byproductPrefix}-`) || sink?.id !== `${edge.id}-sink` ||
+          if (!isGeneratedByproductOutlet(edge) ||
             resourceKey(edge.from.resource) === resourceKey(outgoing.from.resource) ||
-            sink.kind !== "demand" || componentIds.has(sink.id) ||
+            sink?.kind !== "demand" || componentIds.has(sink.id) ||
             plant.connections.some((other) => other.id !== edge.id && other.to.componentId === sink.id)) return false;
           componentIds.add(sink.id);
           connectionIds.add(edge.id);
@@ -162,15 +166,14 @@ export function createRecipeChainPlanner(recipes: Recipe[]) {
       return { reason: "The upstream branch isn't exclusive to this output." };
     }
     for (const constraint of plant.constraints) {
-      const { kind, target } = constraint;
+      const { target } = constraint;
       if (target.kind === "connection-rate") {
         if (!connectionIds.has(target.connectionId)) continue;
         return { reason: "The branch has a custom flow constraint." };
       }
       const id = target.kind === "port-rate" ? target.port.componentId : target.componentId;
       if (!componentIds.has(id)) continue;
-      if (!constraint.id.startsWith(`${operatingPrefix}-`) || kind !== "bound" || constraint.relation !== "equals" ||
-        !(target.kind === "rpm" && constraint.value === chainRpm || target.kind === "stack-size" && constraint.value === chainStackSize)) {
+      if (!isGeneratedOperatingConstraint(constraint)) {
         return { reason: "The branch has a custom constraint." };
       }
     }
@@ -236,7 +239,7 @@ export function createRecipeChainPlanner(recipes: Recipe[]) {
         plant.constraints.push({
           id: createId(operatingPrefix), kind: "bound", relation: "equals",
           target: { kind: condition === "rpm" ? "rpm" : "stack-size", componentId: id },
-          value: condition === "rpm" ? chainRpm : chainStackSize,
+          value: condition === "rpm" ? defaultRecipeRpm : defaultRecipeStackSize,
         });
       }
       for (const input of recipe.inputs) {
@@ -247,7 +250,7 @@ export function createRecipeChainPlanner(recipes: Recipe[]) {
       for (const output of recipeOutputPorts(recipe)) {
         if (resourceKey(output.resource) === resourceKey(resource)) continue;
         const connectionId = createId(byproductPrefix);
-        const sink = `${connectionId}-sink`;
+        const sink = generatedByproductSinkId(connectionId);
         add({ id: sink, kind: "demand", resource: output.resource }, depth - 1);
         connect(id, output.resource, { componentId: sink, direction: "input", resource: output.resource }, connectionId, true);
       }
