@@ -1,9 +1,20 @@
-import { plantProcessMetrics, recipeOutputPorts, resourceKey } from "../core/index.ts";
-import type { Plant, PlantComponent, RateDisplayUnits, Resource } from "../core/index.ts";
+import {
+  HEATED_BLAZE_FUELS,
+  defaultBlazeFuelSettings,
+  fuelPerMinutePerBurner,
+  parseHeatedBlazeFuelId,
+  perMinuteToDisplayRate,
+  plantBlazeFuelSummary,
+  plantProcessMetrics,
+  rateDisplayUnit,
+  recipeOutputPorts,
+  resourceKey,
+} from "../core/index.ts";
+import type { BlazeFuelSettings, BlazeFuelSummary, FuelQuantity, Plant, PlantComponent, RateDisplayUnits, Resource } from "../core/index.ts";
 import type { RateDisplayOverrides } from "../core/rate-units.ts";
 import type { PlantRateAnalysis } from "../plant-analysis.ts";
 import type { MachineLayoutRules, Recipe } from "../recipes.ts";
-import { flowWarningText, rateText, rateUnitsFor } from "./rate-display.ts";
+import { flowWarningText, formatNumber, rateText, rateUnitsFor } from "./rate-display.ts";
 import { addQuantities, machineCountDisplay, quantityText, stressQuantity } from "./quantity-display.ts";
 import type { DisplayQuantity } from "./quantity-display.ts";
 
@@ -14,10 +25,16 @@ type SummaryState = {
   machineLayoutRules: MachineLayoutRules;
   rateDisplayUnits: RateDisplayUnits;
   rateDisplayOverrides?: RateDisplayOverrides;
+  blazeFuel?: BlazeFuelSettings;
 };
 type EquipmentCount = { quantity?: DisplayQuantity; unresolved: boolean };
 
-export function createPlantSummaries(root: Document, getState: () => SummaryState, onPanelChange: () => void) {
+export function createPlantSummaries(
+  root: Document,
+  getState: () => SummaryState,
+  onPanelChange: () => void,
+  onBlazeFuelChange?: (next: BlazeFuelSettings) => void,
+) {
   const views = Array.from(root.querySelectorAll<HTMLButtonElement>("[data-summary-toggle]"), (button) => ({
     button,
     panel: root.querySelector<HTMLElement>(`#${button.getAttribute("aria-controls")}`)!,
@@ -51,6 +68,17 @@ export function createPlantSummaries(root: Document, getState: () => SummaryStat
     view.button.addEventListener("click", () => active === view ? close() : show(view));
     view.panel.querySelector("[data-summary-close]")!.addEventListener("click", close);
   }
+  root.querySelector("#bom-content")?.addEventListener("change", (event) => {
+    const target = event.target as HTMLElement | null;
+    if (!target || !onBlazeFuelChange) return;
+    const current = getState().blazeFuel ?? defaultBlazeFuelSettings();
+    if (target.matches("[data-blaze-fuel-toggle]")) {
+      onBlazeFuelChange({ ...current, enabled: (target as HTMLInputElement).checked });
+    } else if (target.matches("[data-blaze-fuel-select]")) {
+      const heatedFuel = parseHeatedBlazeFuelId((target as HTMLSelectElement).value);
+      if (heatedFuel) onBlazeFuelChange({ ...current, heatedFuel });
+    }
+  });
   return { render, close, get activePanel() { return active?.panel; } };
 }
 
@@ -132,6 +160,12 @@ export function summarizeEquipment(state: SummaryState) {
 function bomMarkup(state: SummaryState) {
   const { equipment, stress, missingStress, processes, missingRecipes } = summarizeEquipment(state);
   if (!processes) return "<p>Add a process to see its equipment and stress demand.</p>";
+  const fuelSummary = plantBlazeFuelSummary(
+    state.plant,
+    (id) => state.recipesById.get(id),
+    state.rateAnalysis,
+    state.blazeFuel ?? defaultBlazeFuelSettings(),
+  );
   const summary = [
     missingStress ? `${missingStress} ${missingStress === 1 ? "process has" : "processes have"} unresolved stress and ${missingStress === 1 ? "is" : "are"} not included.` : "",
     stress.relation === "approximate" ? "Includes inferred setup counts." : "",
@@ -140,12 +174,55 @@ function bomMarkup(state: SummaryState) {
     const amount = quantity ? `${quantityText(quantity)}${unresolved ? " + ?" : ""}` : "?";
     return `<tr><th scope="row">${escapeHtml(label(id))}</th><td class="numeric">${amount}</td></tr>`;
   });
+  const equipmentNote = fuelSummary.enabled && fuelSummary.hasBurners
+    ? "Recipe equipment only. Does not include belts or shafts."
+    : "Recipe equipment only. Does not include belts, shafts, or fuel.";
   return `<div class="stress-total"><h3>${missingStress ? "Modeled stress subtotal" : "Modeled stress demand"}</h3>
     <strong>${quantityText(stress)} SU</strong><p>${summary || "Based on the plant’s configured operating points."}</p></div>
     <h3 id="bom-equipment">Equipment</h3>
-    <p>Recipe equipment only. Does not include belts, shafts, or fuel.</p>
+    <p>${equipmentNote}</p>
     ${missingRecipes ? "<p>Equipment for missing recipes is not included.</p>" : ""}
-    ${rows.length ? table("bom-equipment", ["Equipment", "Count"], rows, [1]) : "<p>No modeled equipment.</p>"}`;
+    ${rows.length ? table("bom-equipment", ["Equipment", "Count"], rows, [1]) : "<p>No modeled equipment.</p>"}
+    ${blazeFuelMarkup(fuelSummary, state.rateDisplayUnits)}`;
+}
+
+function blazeFuelMarkup(summary: BlazeFuelSummary, units: RateDisplayUnits) {
+  if (!summary.hasBurners) return "";
+  const toggle = `<label class="fuel-toggle"><input type="checkbox" data-blaze-fuel-toggle${summary.enabled ? " checked" : ""}> Account for Blaze Burner fuel</label>`;
+  if (!summary.enabled) {
+    return `<section class="fuel-section" aria-labelledby="bom-fuel"><h3 id="bom-fuel">Blaze Burner fuel</h3>${toggle}<p class="fuel-note">Ignored (assuming infinite fuel).</p></section>`;
+  }
+  const fuelSelect = summary.heatedProcesses > 0
+    ? `<label class="fuel-select"><span>Regular heated fuel</span><select data-blaze-fuel-select>${HEATED_BLAZE_FUELS.map((option) => {
+        const resource: Resource = { type: "item", id: option.itemId };
+        const rate = formatFuelRate({ value: fuelPerMinutePerBurner(option), relation: "exact" }, resource, units);
+        return `<option value="${option.id}"${option.id === summary.heatedFuel ? " selected" : ""}>${escapeHtml(option.label)} · ${escapeHtml(rate)}/burner</option>`;
+      }).join("")}</select></label>`
+    : "";
+  const notes = [...new Set(summary.totals.flatMap(({ notes }) => notes))];
+  const rows = summary.totals.map((total) => {
+    const resource: Resource = { type: "item", id: total.itemId };
+    const burners = total.burners ? `${quantityText(total.burners)}${total.unresolved ? " + ?" : ""}` : "?";
+    const rate = total.perMinute ? `${formatFuelRate(total.perMinute, resource, units)}${total.unresolved ? " + ?" : ""}` : "?";
+    return `<tr><th scope="row">${escapeHtml(total.label)}</th><td class="numeric">${burners}</td><td class="numeric">${escapeHtml(rate)}</td></tr>`;
+  });
+  const missingNote = summary.missingBurners
+    ? `<p class="fuel-note">${summary.missingBurners} heated ${summary.missingBurners === 1 ? "process has" : "processes have"} an unresolved burner count and ${summary.missingBurners === 1 ? "is" : "are"} not included.</p>`
+    : "";
+  return `<section class="fuel-section" aria-labelledby="bom-fuel">
+    <h3 id="bom-fuel">Blaze Burner fuel</h3>
+    ${toggle}
+    ${fuelSelect}
+    ${notes.map((note) => `<p class="fuel-note">${escapeHtml(note)}</p>`).join("")}
+    ${missingNote}
+    ${rows.length ? table("bom-fuel", ["Fuel", "Burners", "Rate"], rows, [1, 2]) : ""}
+  </section>`;
+}
+
+export function formatFuelRate(quantity: FuelQuantity, resource: Resource, units: RateDisplayUnits): string {
+  const prefix = { exact: "", minimum: "≥ ", maximum: "≤ ", approximate: "≈ " }[quantity.relation];
+  const value = perMinuteToDisplayRate(quantity.value, resource, units);
+  return `${prefix}${formatNumber(value)} ${rateDisplayUnit(resource, units)}`;
 }
 
 function table(labelId: string, columns: string[], rows: string[], numericColumns: number[]) {

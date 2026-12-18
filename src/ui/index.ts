@@ -9,6 +9,7 @@ import {
   canonicalizePlantResources,
   collectRecipeItems,
   createPlant,
+  defaultBlazeFuelSettings,
   deletePlantFlow,
   deletePlantSelection,
   duplicatePlantSelection,
@@ -19,6 +20,7 @@ import {
   legacyFluidConstraints,
   legacyFluidPorts,
   mergePlantResourceComponents,
+  normalizeBlazeFuelSettings,
   removeDisconnectedPlantBoundaries,
   recipesForPlantBoundary,
   recipeOutputPorts,
@@ -28,6 +30,7 @@ import {
   repairLegacyFluidPort,
   parsePlantTransferYaml,
   plantTransferYaml,
+  plantBlazeFuelSummary,
   plantProcessMetrics,
   splitPlantConnection,
   splitAndRepairLegacyFluidPort,
@@ -42,7 +45,8 @@ import { createPickers } from "./pickers.ts";
 import { canonicalizePortOrder, clampCanvasZoom, fitCanvasView, marqueeSelection, orderedPorts, portPoint, processGeometry, renderCanvas, renderCanvasInteractionPreview, renderCanvasMovement, renderRecipePreview, renderResourceIcon, resolveCanvasPort, updateCanvasView, updateEdgeTooltip } from "./canvas.ts";
 import type { CanvasState } from "./canvas.ts";
 import { flowWarningText, getRateDisplayUnits, pruneRateDisplayOverrides, rateUnitsFor } from "./rate-display.ts";
-import { createPlantSummaries } from "./plant-summaries.ts";
+import { createPlantSummaries, formatFuelRate } from "./plant-summaries.ts";
+import { quantityText } from "./quantity-display.ts";
 import { positionSelectionPopover } from "./selection-position.ts";
 import { normalizeRateDisplayOverrides } from "../core/rate-units.ts";
 import { cancelDrag, createGestureFramework, exceedsDragThreshold, HOLD_MS, isDoubleTap, isDraggingComponent, movedPositions, portGesture, gestureContextPath as resolveGestureContext } from "./gestures.ts";
@@ -73,6 +77,7 @@ let rateAnalysis: PlantRateAnalysis | undefined;
 let positions: Record<string, Point> = load("positions", {});
 let portOrder: Record<string, { input?: string[]; output?: string[] }> = load("port-order", {});
 let rateDisplayOverrides = normalizeRateDisplayOverrides(load("rate-display-overrides", {}));
+let blazeFuel = normalizeBlazeFuelSettings(load("blaze-fuel", null));
 let view = { x: 0, y: 0, scale: 1 };
 let fittedScale = view.scale;
 let scheduledDragRender: number | undefined;
@@ -91,8 +96,13 @@ let gesture: { kind: "pan" | "move" | "duplicate" | "pending" | "pinch" | "box-s
 
 let dispatchGesture!: (id: string, payload?: unknown) => void;
 const summaries = createPlantSummaries(document, () => ({
-  plant, recipesById, rateAnalysis, machineLayoutRules, rateDisplayUnits: getRateDisplayUnits(), rateDisplayOverrides,
-}), positionSelectionUi);
+  plant, recipesById, rateAnalysis, machineLayoutRules, rateDisplayUnits: getRateDisplayUnits(), rateDisplayOverrides, blazeFuel,
+}), positionSelectionUi, (next) => {
+  blazeFuel = normalizeBlazeFuelSettings(next);
+  saveBlazeFuel();
+  summaries.render();
+  renderSelectionUi();
+});
 const constraintUi = createConstraintUi({
   getPlant: () => plant,
   setPlant: (next) => { plant = next; },
@@ -470,6 +480,21 @@ function renderSelectionUi() {
       const note = document.createElement("p");
       note.className = "selection-note flow-warning";
       note.textContent = `⚠ ${flowWarningText(warning, pickedConnection.from.resource, units)}`;
+      $("#selection-controls").append(note);
+    }
+  } else if (picked?.kind === "process" && selectedIds.size === 1 && blazeFuel.enabled) {
+    const fuelEntry = plantBlazeFuelSummary(plant, (id) => recipesById.get(id), rateAnalysis, blazeFuel)
+      .byProcess.find(({ componentId }) => componentId === picked.id);
+    if (fuelEntry) {
+      const note = document.createElement("p");
+      note.className = "selection-note fuel-note";
+      const rate = fuelEntry.perMinute
+        ? formatFuelRate(fuelEntry.perMinute, { type: "item", id: fuelEntry.fuel.itemId }, getRateDisplayUnits())
+        : "?";
+      const burners = fuelEntry.burners
+        ? `${quantityText(fuelEntry.burners)} burner${fuelEntry.burners.value === 1 && fuelEntry.burners.relation === "exact" ? "" : "s"}`
+        : "burner count unresolved";
+      note.textContent = `Blaze Burner fuel: ${fuelEntry.fuel.shortLabel} · ${rate} (${burners})`;
       $("#selection-controls").append(note);
     }
   }
@@ -1167,7 +1192,7 @@ function setMenuOpen(open: boolean) {
 function resetPlant() {
   if (!confirm("Reset the plant? This clears the canvas and the plant saved in this browser.")) return;
   setMenuOpen(false);
-  plant = createPlant("main"); positions = {}; portOrder = {}; selected = ""; selectedIds.clear(); pendingPort = undefined;
+  plant = createPlant("main"); positions = {}; portOrder = {}; blazeFuel = defaultBlazeFuelSettings(); selected = ""; selectedIds.clear(); pendingPort = undefined;
   save(); render(); setStatus("Plant reset");
 }
 
@@ -1222,7 +1247,10 @@ function updateGestureHelp(target?: Element | null, modality?: GestureModality) 
 async function copyPlantYaml(mode: PlantTransferMode) {
   try {
     await navigator.clipboard.writeText(plantTransferYaml(plant, mode, {
-      positions, portOrder, ...(Object.keys(rateDisplayOverrides).length ? { rateDisplayOverrides } : {}),
+      positions,
+      portOrder,
+      ...(Object.keys(rateDisplayOverrides).length ? { rateDisplayOverrides } : {}),
+      ...(blazeFuel.enabled || blazeFuel.heatedFuel !== defaultBlazeFuelSettings().heatedFuel ? { blazeFuel } : {}),
     }));
     setStatus(`${mode === "full" ? "Full plant" : "Graph-only plant"} YAML copied to clipboard`);
   } catch {
@@ -1248,6 +1276,7 @@ async function importPlantFromClipboard() {
       ? canonicalizePortOrder(Object.fromEntries(Object.entries(transfer.layout!.portOrder).filter(([id]) => componentIds.has(id))), itemTags, fluidTags)
       : {};
     rateDisplayOverrides = transfer.layout?.rateDisplayOverrides ?? {};
+    blazeFuel = normalizeBlazeFuelSettings(transfer.layout?.blazeFuel);
     selected = ""; selectedIds.clear(); pendingPort = undefined; previewPoint = undefined; gesture = undefined;
     ensureOutputDestinations();
     for (const component of plant.components) positions[component.id] ??= defaults[component.id] ?? { x: 80, y: 80 };
@@ -1379,6 +1408,15 @@ function save() {
   localStorage.setItem("createrate:positions", JSON.stringify(positions));
   localStorage.setItem("createrate:port-order", JSON.stringify(portOrder));
   saveRateDisplayOverrides();
+  saveBlazeFuel();
+}
+
+function saveBlazeFuel() {
+  const key = "createrate:blaze-fuel";
+  const stored = localStorage.getItem(key);
+  const defaults = JSON.stringify(defaultBlazeFuelSettings());
+  const next = JSON.stringify(blazeFuel);
+  if (next !== (stored ?? defaults)) localStorage.setItem(key, next);
 }
 
 function saveRateDisplayOverrides() {

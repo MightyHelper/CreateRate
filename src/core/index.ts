@@ -33,3 +33,33 @@ export {
 export type { PlantEditDependencies } from "./plant-editing.ts";
 export { legacyFluidPorts, repairLegacyFluidPort, splitAndRepairLegacyFluidPort, legacyFluidConstraints, repairLegacyFluidConstraint } from './legacy-fluid-repair.ts';
 export type { LegacyFluidPort, LegacyFluidConstraint } from './legacy-fluid-repair.ts';
+export {
+  BLAZE_CAKE_HEATED_TAIL_TICKS,
+  BLAZE_CAKE_SUPERHEATED_TICKS,
+  HEATED_BLAZE_FUELS,
+  MAX_BLAZE_BURNER_HEAT_TICKS,
+  SUPERHEATED_BLAZE_FUEL,
+  TICKS_PER_MINUTE,
+  blazeHeatLevel,
+  defaultBlazeFuelSettings,
+  fuelForHeatLevel,
+  fuelPerMinutePerBurner,
+  heatedBlazeFuelOption,
+  normalizeBlazeFuelSettings,
+  parseHeatedBlazeFuelId,
+  plantBlazeFuelSummary,
+  processBurnerQuantity,
+  summarizePlantBlazeFuel,
+} from "./blaze-burner-fuel.ts";
+export type {
+  BlazeBurnerProcessInput,
+  BlazeFuelOption,
+  BlazeFuelProcessSummary,
+  BlazeFuelSettings,
+  BlazeFuelSummary,
+  BlazeFuelTotal,
+  BlazeHeatLevel,
+  FuelQuantity,
+  FuelQuantityRelation,
+  HeatedBlazeFuelId,
+} from "./blaze-burner-fuel.ts";

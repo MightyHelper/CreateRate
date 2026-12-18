@@ -4,12 +4,15 @@ import type { Plant, PlantComponent, PlantConnection, PlantConstraint, PortRef, 
 import { normalizeNbt } from "../resource-nbt.ts";
 import { normalizeRateDisplayOverrides } from "./rate-units.ts";
 import type { RateDisplayOverrides } from "./rate-units.ts";
+import { normalizeBlazeFuelSettings, parseHeatedBlazeFuelId } from "./blaze-burner-fuel.ts";
+import type { BlazeFuelSettings } from "./blaze-burner-fuel.ts";
 
 export type PlantTransferMode = "full" | "graph";
 export type PlantTransferLayout = {
   positions: Record<string, { x: number; y: number }>;
   portOrder: Record<string, { input?: string[]; output?: string[] }>;
   rateDisplayOverrides?: RateDisplayOverrides;
+  blazeFuel?: BlazeFuelSettings;
 };
 export type PlantTransferDocument = {
   mode: PlantTransferMode;
@@ -134,7 +137,24 @@ function parseLayout(value: unknown): PlantTransferLayout {
     };
   }
   const rateDisplayOverrides = normalizeRateDisplayOverrides(value.rateDisplayOverrides);
-  return { positions, portOrder, ...(Object.keys(rateDisplayOverrides).length ? { rateDisplayOverrides } : {}) };
+  const blazeFuel = parseBlazeFuel(value.blazeFuel);
+  return {
+    positions,
+    portOrder,
+    ...(Object.keys(rateDisplayOverrides).length ? { rateDisplayOverrides } : {}),
+    ...(blazeFuel ? { blazeFuel } : {}),
+  };
+}
+
+function parseBlazeFuel(value: unknown): BlazeFuelSettings | undefined {
+  if (value === undefined) return undefined;
+  if (!isRecord(value) || typeof value.enabled !== "boolean") {
+    throw new Error("Invalid blazeFuel settings in plant layout");
+  }
+  if (value.heatedFuel !== undefined && !parseHeatedBlazeFuelId(value.heatedFuel)) {
+    throw new Error(`Invalid blazeFuel.heatedFuel: ${String(value.heatedFuel)}`);
+  }
+  return normalizeBlazeFuelSettings(value);
 }
 
 function parseYaml(source: string): unknown {

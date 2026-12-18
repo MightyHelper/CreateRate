@@ -14,6 +14,33 @@ function run(args: string[]) {
   return result;
 }
 
+test("reports optional Blaze Burner fuel rates with --blaze-fuel", () => {
+  const fixture = fileURLToPath(new URL("../tests/resources/blaze-burner-fuel.yaml", import.meta.url));
+  const off = run(["rates", fixture]);
+  assert.equal(off.status, 0, off.stderr);
+  assert.doesNotMatch(off.stdout, /Blaze Burner fuel:/);
+
+  const coal = run(["rates", fixture, "--blaze-fuel", "coal"]);
+  assert.equal(coal.status, 0, coal.stderr);
+  assert.match(coal.stdout, /Blaze Burner fuel:/);
+  assert.match(coal.stdout, /Total minecraft:coal: 1\.5\/min \(2 burners\)/);
+  assert.match(coal.stdout, /Total create:blaze_cake: 0\.38\/min \(1 burner\)/);
+
+  const cakeArm = run(["rates", fixture, "--blaze-fuel=blaze_cake"]);
+  assert.equal(cakeArm.status, 0, cakeArm.stderr);
+  assert.match(cakeArm.stdout, /Total create:blaze_cake: 1\.13\/min \(3 burners\)/);
+  assert.match(cakeArm.stdout, /Mechanical arm refeeds as soon as superheated decays to heated/);
+
+  const cakeFull = run(["rates", fixture, "--blaze-fuel=blaze_cake_full"]);
+  assert.equal(cakeFull.status, 0, cakeFull.stderr);
+  assert.match(cakeFull.stdout, /Total create:blaze_cake: 0\.67\/min \(3 burners\)/);
+  assert.match(cakeFull.stdout, /8,200 ticks \/ 410 s/);
+
+  const invalid = run(["rates", fixture, "--blaze-fuel", "not-a-fuel"]);
+  assert.equal(invalid.status, 1);
+  assert.match(invalid.stderr, /Invalid --blaze-fuel value/);
+});
+
 test("reports transport limits on over-capacity flows without changing plant balance", () => {
   const fixture = fileURLToPath(new URL("../tests/resources/throughput-warnings.yaml", import.meta.url));
   const result = run(["rates", fixture]);
