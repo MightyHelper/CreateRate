@@ -419,13 +419,14 @@ window.addEventListener("keydown", (event) => {
     }
     return;
   }
-  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "a" && !event.altKey && !isTextEntry(target)) {
+  const formEntry = isTextEntry(target) || target?.tagName === "SELECT";
+  if ((event.ctrlKey || event.metaKey) && key === "a" && !event.altKey && !formEntry) {
     event.preventDefault();
     gestureFramework.dispatch("canvas.select-all");
     return;
   }
   if (event.key !== "Delete" && event.key !== "Backspace") return;
-  if (isTextEntry(target)) return;
+  if (formEntry) return;
   if (selectedIds.size === 0 && activeFlowIds().size === 0) return;
   event.preventDefault(); gestureFramework.dispatch("selection.delete");
 });
@@ -1532,7 +1533,7 @@ function positionsForImportedGraph(graph: Plant): Record<string, Point> {
 }
 
 function isTextEntry(target: HTMLElement | null): boolean {
-  return !!target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
+  return !!target && (target.isContentEditable || /^(INPUT|TEXTAREA)$/.test(target.tagName));
 }
 
 function fitView() {
@@ -1607,6 +1608,9 @@ function restoreEdit(direction: "undo" | "redo") {
   if (JSON.stringify(getRateDisplayUnits()) !== JSON.stringify(state.rateDisplayUnits)) setRateDisplayUnits(state.rateDisplayUnits);
   persist();
   render();
+  const { width, height } = svg.getBoundingClientRect();
+  if (plant.components.length && width > 0 && height > 0 &&
+      !marqueeSelection(canvasState(), toWorld({ x: 0, y: 0 }), toWorld({ x: width, y: height })).size) fitView();
   setStatus(direction === "undo" ? "Undid last edit" : "Redid last edit");
 }
 

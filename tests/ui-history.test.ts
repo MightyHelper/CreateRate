@@ -1,5 +1,6 @@
 import { strict as assert } from "node:assert";
 import { webcrypto } from "node:crypto";
+import { test } from "node:test";
 import { defaultBlazeFuelSettings } from "../src/core/blaze-burner-fuel.ts";
 import { createRecipeChainPlanner } from "../src/core/recipe-chain.ts";
 import { plantTransferYaml } from "../src/core/plant-transfer.ts";
@@ -21,12 +22,13 @@ class TestElement extends EventTarget {
   clientWidth = 1000;
   clientHeight = 700;
   private markup = "";
+  private attributes = new Map<string, string>();
   private recipeButtons = new Map<string, TestElement>();
   constructor(readonly id = "") { super(); }
   get innerHTML() { return this.markup; }
   set innerHTML(value: string) { this.markup = value; this.recipeButtons.clear(); }
-  setAttribute() {}
-  getAttribute(name: string) { return name === "aria-controls" ? "bom-panel" : null; }
+  setAttribute(name: string, value: string) { this.attributes.set(name, value); }
+  getAttribute(name: string) { return name === "aria-controls" ? "bom-panel" : this.attributes.get(name) ?? null; }
   querySelector(selector: string) { return this.id === "world" ? null : element(selector); }
   querySelectorAll(selector: string) {
     return this.id === "recipe-options" && selector === "[data-recipe]"
@@ -223,8 +225,8 @@ await edit("build chain", () => {
   send(element("#chain-target-form"), "submit");
 });
 
-const importGraph = async (value: Plant, mode: "graph" | "full") => {
-  clipboard = plantTransferYaml(value, mode, { positions: { tank: { x: 80, y: 111 } }, portOrder: {} });
+const importGraph = async (value: Plant, mode: "graph" | "full", x = 80) => {
+  clipboard = plantTransferYaml(value, mode, { positions: { tank: { x, y: 111 } }, portOrder: {} });
   click("#import-plant");
   await settle();
 };
@@ -252,7 +254,7 @@ await edit("full import", () => importGraph(legacy, "full"));
 await edit("legacy fluid repair", () => click("#legacy-repair-options", target({ legacyKind: "connection", legacyPort: "0", legacyCandidate: "0" }, "[data-legacy-port]")));
 await edit("reset", () => click("#reset-plant"));
 const empty = snapshot();
-for (const tagName of ["INPUT", "TEXTAREA", "SELECT"]) assert.equal(key("z", {}, Object.assign(new TestElement(), { tagName })), false);
+for (const tagName of ["INPUT", "TEXTAREA"]) assert.equal(key("z", {}, Object.assign(new TestElement(), { tagName })), false);
 assert.equal(key("z", {}, Object.assign(new TestElement(), { isContentEditable: true })), false);
 assert.deepEqual(snapshot(), empty);
 assert.ok(key("z"));
@@ -264,3 +266,85 @@ assert.notDeepEqual(branched, original);
 assert.ok(key("y"));
 assert.deepEqual(snapshot(), branched, "new edit invalidates redo");
 console.log("UI edit history: topology, drag/merge, rates and units, fuel, chain, imports, repair, reset, and native text undo passed");
+
+await test("undo and redo accept shortcuts from a focused rate-unit dropdown", async () => {
+  await importGraph(legacy, "full");
+  const before = snapshot();
+  constraint({ kind: "connection-rate", connectionId: "paint" });
+  const dropdown = element("#constraint-period-unit");
+  dropdown.tagName = "SELECT";
+  dropdown.value = "hour";
+  send(dropdown, "change");
+  const after = snapshot();
+  assert.notDeepEqual(after, before);
+  assert.ok(key("z", {}, dropdown), "Ctrl+Z must be handled from the open dropdown");
+  assert.deepEqual(snapshot(), before);
+  constraint({ kind: "connection-rate", connectionId: "paint" });
+  assert.ok(key("y", {}, dropdown), "Ctrl+Y must be handled from the open dropdown");
+  assert.deepEqual(snapshot(), after);
+});
+
+await test("re-applying the same RPM preset or advanced constraint preserves IDs and redo", async (t) => {
+  const setup = async () => {
+    click("#reset-plant");
+    click("#add-process");
+    chooseRecipe(mixer.id);
+    const process = plant().components.find(({ kind }) => kind === "process")!.id;
+    const ref = { kind: "rpm", componentId: process };
+    const form = Object.assign(new TestElement(), { dataset: { inlineTargets: JSON.stringify([ref]) } });
+    const preset = (rpm: number) => {
+      const button = { dataset: { rpmPreset: String(rpm) }, closest: (selector: string) => selector === "form" ? form : null };
+      click("#selection-controls", { closest: (selector: string) => selector === "[data-rpm-preset]" ? button : null });
+    };
+    preset(64);
+    const before = snapshot();
+    preset(128);
+    const after = snapshot();
+    assert.notDeepEqual(after, before);
+    assert.ok(key("z"));
+    assert.deepEqual(snapshot(), before);
+    return { ref, preset, before, after };
+  };
+  await t.test("unchanged preset", async () => {
+    const { preset, before, after } = await setup();
+    preset(64);
+    assert.deepEqual(snapshot(), before, "unchanged preset must keep constraint IDs");
+    assert.ok(key("y"));
+    assert.deepEqual(snapshot(), after, "unchanged preset must not clear redo");
+  });
+  await t.test("unchanged advanced Apply", async () => {
+    const { ref, before, after } = await setup();
+    constraint(ref);
+    send(element("#constraint-form"), "submit");
+    assert.deepEqual(snapshot(), before, "unchanged Apply must keep constraint IDs");
+    assert.ok(key("y"));
+    assert.deepEqual(snapshot(), after, "unchanged Apply must not clear redo");
+  });
+});
+
+await test("undo and redo refit offscreen plants but keep a view that shows a restored node", async () => {
+  const single = { ...legacy, components: [legacy.components[0]], connections: [] };
+  const transform = () => element("#world").getAttribute("transform");
+  const assertVisible = (x: number) => {
+    const [, left, top, scale] = /^translate\(([^ ]+) ([^ ]+)\) scale\(([^)]+)\)$/.exec(transform()!)!.map(Number);
+    const centerX = left + (x + 35) * scale;
+    const centerY = top + (111 + 35) * scale;
+    assert.ok(centerX > 0 && centerX < 1000 && centerY > 0 && centerY < 700, `restored tank at x=${x} must be on screen`);
+  };
+  await importGraph(single, "full");
+  assertVisible(80);
+  await importGraph(single, "full", 4000);
+  assertVisible(4000);
+  assert.ok(key("z"));
+  assertVisible(80);
+  assert.ok(key("y"));
+  assertVisible(4000);
+
+  drag(new TestElement(), {}, 240);
+  assertVisible(4000);
+  const panned = transform();
+  select({ component: "tank" });
+  click("#delete-selected");
+  assert.ok(key("z"));
+  assert.equal(transform(), panned, "undo must keep the panned view when the restored node is already visible");
+});
