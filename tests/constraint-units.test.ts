@@ -2,6 +2,18 @@ import { strict as assert } from "node:assert";
 import type { Plant, PlantQuantityRef } from "../src/plant.ts";
 import type { Recipe } from "../src/recipes.ts";
 import type { RateDisplayOverrides } from "../src/core/rate-units.ts";
+import { evaluateNumericExpression } from "../src/ui/numeric-expression.ts";
+
+assert.equal(evaluateNumericExpression("9 * 3.38"), 30.42);
+assert.equal(evaluateNumericExpression("0.3 - 0.2"), 0.1);
+assert.equal(evaluateNumericExpression("0.07 * 100"), 7);
+assert.equal(evaluateNumericExpression("2 + 3 * 4"), 14);
+assert.equal(evaluateNumericExpression(" (2 + 3) * -(-.5 + 1.) "), -2.5);
+assert.equal(evaluateNumericExpression("20 / 2 / 5 - 1 - 0.5"), 0.5);
+assert.equal(evaluateNumericExpression("1.2345678901234567e-12"), 1.2345678901234567e-12);
+for (const invalid of ["1e", "1 +", "1 2", "2**3", "(2+3", "2+3)", "2(3)", "2*x", "Math.PI", "1/0", "0/0", "1e308 * 2", "1e309", "(".repeat(129) + "1" + ")".repeat(129)]) {
+  assert.throws(() => evaluateNumericExpression(invalid), Error, invalid);
+}
 
 const elements = new Map<string, any>();
 function element(selector: string) {
@@ -135,6 +147,17 @@ assert.deepEqual(pruneRateDisplayOverrides(overrides, { ...plant, connections: [
 });
 ui.open(flow);
 assert.equal(Number(element("#constraint-equals").value), 150);
+element("#constraint-equals").value = "75 * 2";
+element("#constraint-period-unit").value = "minute";
+element("#constraint-period-unit").handlers.change();
+assert.equal(element("#constraint-unit-equals").textContent, "B/min");
+assert.equal(Number(element("#constraint-equals").value), 2.5);
+element("#constraint-equals").value = "5 / 2";
+ui.save();
+assert.ok(plant.constraints.some((constraint) => constraint.kind === "bound" && constraint.value === 2500));
+ui.open(flow);
+element("#constraint-period-unit").value = "hour";
+element("#constraint-period-unit").handlers.change();
 element("#constraint-units-default").handlers.click();
 assert.equal(overrides[rateDisplayKey(flow)!], undefined);
 assert.deepEqual(rateUnitsFor(waterPort, overrides), { amount: "items", period: "hour", fluidAmount: "buckets" });
@@ -143,7 +166,63 @@ ui.open(target);
 element("#constraint-units-reset").handlers.click();
 assert.equal(element("#constraint-unit-equals").textContent, "items/h");
 assert.equal(overrides[rateDisplayKey(target)!], undefined);
+
 setRateDisplayUnits({ amount: "items", period: "minute" });
+ui.open(target);
+const beforeExpression = plant;
+const equals = element("#constraint-equals");
+const minimum = element("#constraint-minimum");
+const maximum = element("#constraint-maximum");
+const form = element("#constraint-form");
+equals.value = "9 * 3.38";
+equals.handlers.blur();
+assert.equal(equals.value, "30.42");
+assert.equal(plant, beforeExpression, "blur commits the field value but does not apply the dialog");
+form.handlers.submit({ preventDefault() {} });
+assert.ok(plant.constraints.some((constraint) => constraint.kind === "bound" && constraint.relation === "equals" && constraint.value === 30.42));
+
+ui.open(target);
+const savedExpression = plant;
+equals.value = "";
+minimum.value = "1 / (2 - 2)";
+minimum.handlers.blur();
+assert.equal(minimum.value, "1 / (2 - 2)");
+assert.equal(element("#constraint-error").hidden, false);
+form.handlers.submit({ preventDefault() {} });
+assert.equal(plant, savedExpression);
+assert.equal(element("#constraint-editor").open, true);
+minimum.value = "1 + 1";
+maximum.value = "3 * 2";
+element("#constraint-period-unit").value = "second";
+element("#constraint-period-unit").handlers.change();
+assert.equal(Number(minimum.value), 2 / 60);
+assert.equal(Number(maximum.value), 6 / 60);
+maximum.value = ".1 * 2";
+form.handlers.submit({ preventDefault() {} });
+assert.equal(element("#constraint-editor").open, false);
+assert.ok(plant.constraints.some((constraint) => constraint.kind === "bound" && constraint.relation === "at-least" && constraint.value === 2));
+assert.ok(plant.constraints.some((constraint) => constraint.kind === "bound" && constraint.relation === "at-most" && constraint.value === 12));
+
+setRateDisplayUnits({ amount: "items", period: "minute" });
+ui.open(target);
+element("#constraint-units-reset").handlers.click();
+equals.value = "0.3 - 0.2";
+minimum.value = "0.1";
+maximum.value = "";
+form.handlers.submit({ preventDefault() {} });
+assert.equal(element("#constraint-editor").open, false);
+assert.ok(plant.constraints.some((constraint) => constraint.kind === "bound" && constraint.relation === "equals" && constraint.value === 0.1));
+assert.ok(plant.constraints.some((constraint) => constraint.kind === "bound" && constraint.relation === "at-least" && constraint.value === 0.1));
+
+ui.open(target);
+equals.value = "0.07 * 100";
+minimum.value = "";
+element("#constraint-integer").checked = true;
+form.handlers.submit({ preventDefault() {} });
+assert.equal(element("#constraint-editor").open, false);
+assert.ok(plant.constraints.some((constraint) => constraint.kind === "bound" && constraint.relation === "equals" && constraint.value === 7));
+assert.ok(plant.constraints.some((constraint) => constraint.kind === "integer"));
+setRateDisplayUnits({ amount: "stacks", period: "minute" });
 
 const paintRecipe: Recipe = {
   id: "railways:mixing/palettes/dye/gray_from_black_white",
@@ -164,7 +243,7 @@ const paintUi = createConstraintUi({
   setPlant() {}, save() {}, render() {}, setStatus() {}, nextId: (prefix) => prefix,
   dispatchGesture() {}, closeDialog() {},
 });
-console.log("Constraint units: mixed overrides, default fallback, and canonical bucket bounds verified");
+console.log("Constraint units: expressions, mixed overrides, default fallback, and canonical bucket bounds verified");
 const paintButtons = [...paintUi.controlsFor(mixer).matchAll(/>Input paint([^<]*)<\/button>/g)].map((match) => match[1]);
 const paintTitles = paintRecipe.inputs.map((resource) => {
   paintUi.open({ kind: "port-rate", port: { componentId: mixer.id, direction: "input", resource } });

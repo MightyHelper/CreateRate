@@ -3,6 +3,7 @@ import type { RateDisplayUnits } from "../core/index.ts";
 import type { RateDisplayOverrides } from "../core/rate-units.ts";
 import type { Plant, PlantComponent, PlantQuantityRef, Resource } from "../plant.ts";
 import type { Recipe } from "../recipes.ts";
+import { evaluateNumericExpression } from "./numeric-expression.ts";
 import { getRateDisplayUnits, rateDisplayKey, rateUnitsFor, setRateDisplayUnits } from "./rate-display.ts";
 
 type Dependencies = {
@@ -20,6 +21,7 @@ type Dependencies = {
 };
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
+const boundInputs = ["#constraint-equals", "#constraint-minimum", "#constraint-maximum"];
 
 export function createConstraintUi(dependencies: Dependencies) {
   let editingTarget: PlantQuantityRef | undefined;
@@ -40,7 +42,21 @@ export function createConstraintUi(dependencies: Dependencies) {
   $("#constraint-clear").addEventListener("click", clear);
   $("#constraint-close").addEventListener("click", dependencies.closeDialog);
   $("#constraint-form").addEventListener("submit", (event) => { event.preventDefault(); save(); });
-  $("#constraint-form").addEventListener("input", (event) => { if ((event.target as HTMLElement).matches("input")) cleared = false; });
+  $("#constraint-form").addEventListener("input", (event) => {
+    if (!(event.target as HTMLElement).matches("input")) return;
+    cleared = false;
+    $("#constraint-error").hidden = true;
+  });
+  for (const selector of boundInputs) {
+    const input = $<HTMLInputElement>(selector);
+    input.addEventListener("blur", () => {
+      if (!editingTarget) return;
+      try {
+        const value = readDisplayValue(input);
+        input.value = value === undefined ? "" : String(value);
+      } catch (error) { showError(error); }
+    });
+  }
   amountSelect.addEventListener("change", selectRateUnits);
   periodSelect.addEventListener("change", selectRateUnits);
   makeDefault.addEventListener("click", () => {
@@ -132,17 +148,13 @@ export function createConstraintUi(dependencies: Dependencies) {
       }, dependencies.nextId));
       $("#constraint-editor").close();
       dependencies.save(); dependencies.render(); dependencies.setStatus(cleared ? "Constraints cleared" : "Constraints saved"); editingTarget = undefined;
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "Invalid constraint";
-      $("#constraint-error").textContent = message;
-      $("#constraint-error").hidden = false;
-    }
+    } catch (error) { showError(error); }
   }
 
   function clear() {
     if (!editingTarget) return;
     cleared = true;
-    for (const selector of ["#constraint-equals", "#constraint-minimum", "#constraint-maximum"]) $(selector).value = "";
+    for (const selector of boundInputs) $(selector).value = "";
     $("#constraint-integer").checked = isDiscretePlantQuantity(editingTarget);
     $("#constraint-power-two").checked = false;
     $("#constraint-error").hidden = true;
@@ -166,14 +178,12 @@ export function createConstraintUi(dependencies: Dependencies) {
   function changeRateUnits(next: RateDisplayUnits, override = false) {
     if (!editingTarget || !editingResource) return;
     const previous = unitsFor(editingTarget);
-    const selectors = ["#constraint-equals", "#constraint-minimum", "#constraint-maximum"];
     try {
-      const values = selectors.map((selector) => readNumberInput(selector, editingResource, previous));
-      selectors.forEach((selector, index) => setNumberInput(selector, values[index], editingResource, next));
+      const values = boundInputs.map((selector) => readNumberInput(selector, editingResource, previous));
+      boundInputs.forEach((selector, index) => setNumberInput(selector, values[index], editingResource, next));
     } catch (error) {
       updateRateUnitControls(previous);
-      $("#constraint-error").textContent = error instanceof Error ? error.message : "Invalid constraint";
-      $("#constraint-error").hidden = false;
+      showError(error);
       return;
     }
     $("#constraint-error").hidden = true;
@@ -192,6 +202,10 @@ export function createConstraintUi(dependencies: Dependencies) {
     dependencies.render();
   }
 
+  function showError(error: unknown) {
+    $("#constraint-error").textContent = error instanceof Error ? error.message : "Invalid constraint";
+    $("#constraint-error").hidden = false;
+  }
 }
 
 function targetResource(target: PlantQuantityRef, plant: Plant): Resource | undefined {
@@ -209,15 +223,18 @@ function constraintTitle(target: PlantQuantityRef): string {
   return `Set ${target.port.direction} rate constraint · ${resourceLabel(target.port.resource)}`;
 }
 
-function setNumberInput(selector: string, value: number | undefined, resource?: Resource, units = getRateDisplayUnits()) { $(selector).value = value === undefined ? "" : String(resource ? perMinuteToDisplayRate(value, resource, units) : value); }
-function readNumberInput(selector: string, resource?: Resource, units = getRateDisplayUnits()): number | undefined {
-  const input = $<HTMLInputElement>(selector);
+function setNumberInput(selector: string, value: number | undefined, resource: Resource | undefined, units: RateDisplayUnits) { $(selector).value = value === undefined ? "" : String(resource ? perMinuteToDisplayRate(value, resource, units) : value); }
+function readNumberInput(selector: string, resource: Resource | undefined, units: RateDisplayUnits): number | undefined {
+  const value = readDisplayValue($<HTMLInputElement>(selector));
+  return value === undefined || !resource ? value : displayToPerMinuteRate(value, resource, units);
+}
+function readDisplayValue(input: HTMLInputElement): number | undefined {
   if (input.validity.badInput) throw new Error("Enter a valid number");
   const raw = input.value.trim();
   if (!raw) return undefined;
-  const value = Number(raw);
-  if (!Number.isFinite(value) || value < 0) throw new Error("Values must be finite and non-negative");
-  return resource ? displayToPerMinuteRate(value, resource, units) : value;
+  const value = evaluateNumericExpression(raw);
+  if (value < 0) throw new Error("Values must be finite and non-negative");
+  return value;
 }
 function formatValue(value: number): string { return new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(value); }
 function resourceLabel(resource: Resource): string {
