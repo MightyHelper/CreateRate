@@ -125,6 +125,27 @@ assert.deepEqual(Object.fromEntries(equipment), {
   "create:blaze_burner": expectedEquipment, "create:basin": expectedEquipment, mechanical_mixer: expectedEquipment,
 });
 
+const powerOfTwoPlant = {
+  ...cappedEquipmentPlant,
+  constraints: [
+    ...cappedEquipmentPlant.constraints,
+    { id: "brass-power-of-two", target: { kind: "machine-count" as const, componentId: "brass" }, kind: "power-of-two" as const },
+    { id: "brass-output-cap", target: { kind: "port-rate" as const, port: { componentId: "brass-out", direction: "input" as const, resource: brass.output } },
+      kind: "bound" as const, relation: "at-most" as const, value: 130 },
+  ],
+};
+const powerOfTwoAnalysis = analyzePlantRates(powerOfTwoPlant);
+const powerOfTwoMetrics = plantProcessMetrics(powerOfTwoPlant, "brass", brass, powerOfTwoAnalysis);
+assert.equal(powerOfTwoMetrics.machineCountIsMaximum, true);
+assert.equal(powerOfTwoMetrics.machineCount, 3);
+const powerOfTwoEquipment = summarizeEquipment({
+  plant: powerOfTwoPlant, recipesById, rateAnalysis: powerOfTwoAnalysis,
+  machineLayoutRules, rateDisplayUnits: defaultRateDisplayUnits(),
+}).equipment;
+assert.deepEqual(Object.fromEntries(powerOfTwoEquipment), Object.fromEntries(equipment));
+const powerOfTwoFuel = plantBlazeFuelSummary(powerOfTwoPlant, getRecipe, powerOfTwoAnalysis, { enabled: true, heatedFuel: "coal" });
+assert.deepEqual(powerOfTwoFuel.byProcess[0].burners, { value: 4, relation: "maximum" });
+
 const mixedEquipmentPlant = {
   ...cappedEquipmentPlant,
   constraints: cappedEquipmentPlant.constraints.map((constraint) => constraint.id === "lava-count"

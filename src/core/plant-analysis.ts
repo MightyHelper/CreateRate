@@ -77,7 +77,7 @@ export function machineCountQuantity(
   const maximums = bounds.filter(({ relation }) => relation === "at-most").map(({ value }) => value);
   if (machineCount !== undefined) {
     if (exact !== undefined) return { value: machineCount, relation: "exact" as const };
-    if (machineCountIsMaximum) maximums.push(machineCount);
+    if (machineCountIsMaximum) maximums.push(powerOfTwo ? 2 ** Math.ceil(Math.log2(machineCount)) : machineCount);
     else minimums.push(machineCount);
   }
   if (exact !== undefined) return undefined;
