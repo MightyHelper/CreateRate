@@ -1,0 +1,34 @@
+format: "CreateRate plant"
+version: 1
+mode: "full"
+plant:
+  id: "blaze-fuel-demo"
+  components:
+    - {"id": "cu", "kind": "supply", "resource": {"type": "item", "id": "minecraft:copper_ingot"}}
+    - {"id": "zn", "kind": "supply", "resource": {"type": "item", "id": "create:zinc_ingot"}}
+    - {"id": "brass-out", "kind": "demand", "resource": {"type": "item", "id": "create:brass_ingot"}}
+    - {"id": "brass", "kind": "process", "recipeId": "create:mixing/brass_ingot"}
+    - {"id": "cobble", "kind": "supply", "resource": {"type": "item", "id": "#c:cobblestone"}}
+    - {"id": "lava-out", "kind": "demand", "resource": {"type": "fluid", "id": "minecraft:lava"}}
+    - {"id": "lava", "kind": "process", "recipeId": "create:mixing/lava_from_cobble"}
+  connections:
+    - {"id": "c-cu", "from": {"componentId": "cu", "direction": "output", "resource": {"type": "item", "id": "minecraft:copper_ingot"}}, "to": {"componentId": "brass", "direction": "input", "resource": {"type": "item", "id": "minecraft:copper_ingot"}}}
+    - {"id": "c-zn", "from": {"componentId": "zn", "direction": "output", "resource": {"type": "item", "id": "create:zinc_ingot"}}, "to": {"componentId": "brass", "direction": "input", "resource": {"type": "item", "id": "create:zinc_ingot"}}}
+    - {"id": "c-brass", "from": {"componentId": "brass", "direction": "output", "resource": {"type": "item", "id": "create:brass_ingot"}}, "to": {"componentId": "brass-out", "direction": "input", "resource": {"type": "item", "id": "create:brass_ingot"}}}
+    - {"id": "c-cobble", "from": {"componentId": "cobble", "direction": "output", "resource": {"type": "item", "id": "#c:cobblestone"}}, "to": {"componentId": "lava", "direction": "input", "resource": {"type": "item", "id": "#c:cobblestone"}}}
+    - {"id": "c-lava", "from": {"componentId": "lava", "direction": "output", "resource": {"type": "fluid", "id": "minecraft:lava"}}, "to": {"componentId": "lava-out", "direction": "input", "resource": {"type": "fluid", "id": "minecraft:lava"}}}
+  constraints:
+    - {"id": "brass-rpm", "target": {"kind": "rpm", "componentId": "brass"}, "kind": "bound", "relation": "equals", "value": 64}
+    - {"id": "brass-count", "target": {"kind": "machine-count", "componentId": "brass"}, "kind": "bound", "relation": "equals", "value": 2}
+    - {"id": "lava-rpm", "target": {"kind": "rpm", "componentId": "lava"}, "kind": "bound", "relation": "equals", "value": 64}
+    - {"id": "lava-count", "target": {"kind": "machine-count", "componentId": "lava"}, "kind": "bound", "relation": "equals", "value": 1}
+layout:
+  positions:
+    cu: {"x": 40, "y": 40}
+    zn: {"x": 40, "y": 170}
+    brass: {"x": 340, "y": 60}
+    brass-out: {"x": 740, "y": 100}
+    cobble: {"x": 40, "y": 380}
+    lava: {"x": 340, "y": 340}
+    lava-out: {"x": 740, "y": 380}
+  portOrder: {}

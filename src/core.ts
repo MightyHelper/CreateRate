@@ -38,6 +38,28 @@ import { analyzePlantRates as analyzePlantRatesWith, inspectPlant as inspectPlan
 import type { PlantInspection, PlantRateAnalysis } from "./plant-analysis.ts";
 export { parsePlantTransferYaml, plantTransferYaml } from "./core/plant-transfer.ts";
 export type { PlantTransferDocument, PlantTransferLayout, PlantTransferMode } from "./core/plant-transfer.ts";
+export {
+  HEATED_BLAZE_FUELS,
+  blazeHeatLevel,
+  defaultBlazeFuelSettings,
+  fuelForHeatLevel,
+  fuelPerMinutePerBurner,
+  normalizeBlazeFuelSettings,
+  parseHeatedBlazeFuelId,
+  plantBlazeFuelSummary,
+  processBurnerQuantity,
+  summarizePlantBlazeFuel,
+} from "./core/blaze-burner-fuel.ts";
+export type {
+  BlazeBurnerProcessInput,
+  BlazeFuelOption,
+  BlazeFuelProcessSummary,
+  BlazeFuelSettings,
+  BlazeFuelSummary,
+  BlazeFuelTotal,
+  BlazeHeatLevel,
+  HeatedBlazeFuelId,
+} from "./core/blaze-burner-fuel.ts";
 import {
   duplicatePlantSelection,
   bypassPlantPool,

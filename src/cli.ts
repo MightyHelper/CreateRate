@@ -3,16 +3,20 @@ import { execFileSync } from "node:child_process";
 import { listItemIcons } from "./recipes.ts";
 import { throughputWarningText } from "./core/transport-throughput.ts";
 import {
+  HEATED_BLAZE_FUELS,
   analyzePlantRates,
   capacityForRecipe,
+  defaultBlazeFuelSettings,
   getRecipe,
+  parseHeatedBlazeFuelId,
   parsePlantTransferYaml,
+  plantBlazeFuelSummary,
   recipesProducing,
   timingForRecipe,
   unresolvedRecipes,
   version,
 } from "./core.ts";
-import type { PlantComponent, PlantRateAnalysis, Recipe } from "./core.ts";
+import type { BlazeFuelSettings, PlantComponent, PlantRateAnalysis, Recipe } from "./core.ts";
 
 const itemIcons = listItemIcons();
 const iconCommands = new Map<string, string>();
@@ -24,7 +28,8 @@ const [command, ...args] = process.argv.slice(2);
 try {
   const options = parseOptions(args, command === "capacity"
     ? ["--rpm", "--stack-size", "--input", "--target"]
-    : command === "time" ? ["--rpm", "--stack-size"] : []);
+    : command === "time" ? ["--rpm", "--stack-size"]
+      : command === "rates" ? ["--blaze-fuel"] : []);
 
   if (command === "recipes") {
     if (args[0] === "unresolved") showUnresolvedRecipes();
@@ -53,7 +58,7 @@ try {
     );
     showCapacity(recipe, capacity, rpm, stackSize);
   } else if (command === "rates") {
-    showRates(required(args[0], "plant YAML file"));
+    showRates(required(args[0], "plant YAML file"), options);
   } else if (command === "terminal") {
     showTerminalDiagnostics();
   } else {
@@ -65,10 +70,11 @@ try {
   process.exitCode = 1;
 }
 
-function showRates(file: string): void {
+function showRates(file: string, options: Map<string, string[]>): void {
   const yaml = file === "-" ? readStdin() : readFileSync(file, "utf8");
   const document = parsePlantTransferYaml(yaml);
   const { plant } = document;
+  const blazeFuel = resolveCliBlazeFuel(options.get("--blaze-fuel")?.at(-1), document.layout?.blazeFuel);
   const analysis = analyzePlantRates(plant);
   const components = new Map(plant.components.map((component) => [component.id, component]));
   const processAliases = new Map(plant.components.filter((component) => component.kind === "process").map((component, index) => [component.id, processAlias(index)]));
@@ -110,6 +116,44 @@ function showRates(file: string): void {
     const label = componentLabel(port.componentId, components, processAliases, boundaryAliases);
     console.log(`  ${label} ${port.direction} · ${formatRateResource(port.resource)}: ${formatRate(rate)}`);
   }
+
+  const fuelSummary = plantBlazeFuelSummary(plant, getRecipe, analysis, blazeFuel);
+  if (fuelSummary.enabled && fuelSummary.hasBurners) {
+    console.log(`\n${paint("Blaze Burner fuel:", "1;36")}`);
+    for (const entry of fuelSummary.byProcess) {
+      const alias = processAliases.get(entry.componentId) ?? entry.componentId;
+      const burners = entry.burners ? formatFuelQuantity(entry.burners) : "?";
+      const rate = entry.perMinute ? `${formatFuelQuantity(entry.perMinute)}/min` : "?/min";
+      console.log(`  ${paint(alias, "1")} (${entry.heatLevel}, ${burners} burner${entry.burners?.value === 1 && entry.burners.relation === "exact" ? "" : "s"}): ${rate} ${formatRateResource({ type: "item", id: entry.fuel.itemId })}`);
+    }
+    for (const total of fuelSummary.totals) {
+      const burners = total.burners ? `${formatFuelQuantity(total.burners)}${total.unresolved ? " + ?" : ""}` : "?";
+      const rate = total.perMinute ? `${formatFuelQuantity(total.perMinute)}${total.unresolved ? " + ?" : ""}/min` : "?/min";
+      console.log(`  Total ${formatRateResource({ type: "item", id: total.itemId })}: ${paint(rate, "36")} (${burners} burner${total.burners?.value === 1 && total.burners.relation === "exact" && !total.unresolved ? "" : "s"})`);
+      for (const note of total.notes) console.log(`    Note: ${note}`);
+    }
+    if (fuelSummary.missingBurners) {
+      console.log(`  ${paint(`${fuelSummary.missingBurners} heated ${fuelSummary.missingBurners === 1 ? "process has" : "processes have"} unresolved burner counts and ${fuelSummary.missingBurners === 1 ? "is" : "are"} excluded from totals.`, "33")}`);
+    }
+  }
+}
+
+function resolveCliBlazeFuel(flag: string | undefined, fromDocument?: BlazeFuelSettings): BlazeFuelSettings {
+  if (flag === undefined) return fromDocument ?? defaultBlazeFuelSettings();
+  const normalized = flag.trim().toLowerCase();
+  if (normalized === "off" || normalized === "none" || normalized === "infinite") {
+    return { enabled: false, heatedFuel: fromDocument?.heatedFuel ?? "coal" };
+  }
+  const heatedFuel = parseHeatedBlazeFuelId(normalized);
+  if (!heatedFuel) {
+    throw new Error(`Invalid --blaze-fuel value: ${flag}. Valid values: off, ${HEATED_BLAZE_FUELS.map(({ id }) => id).join(", ")}`);
+  }
+  return { enabled: true, heatedFuel };
+}
+
+function formatFuelQuantity(quantity: { value: number; relation: "exact" | "minimum" | "maximum" | "approximate" }): string {
+  const prefix = { exact: "", minimum: "≥ ", maximum: "≤ ", approximate: "≈ " }[quantity.relation];
+  return `${prefix}${formatNumber(quantity.value)}`;
 }
 
 function componentLabel(componentId: string, components: Map<string, PlantComponent>, processAliases: Map<string, string>, boundaryAliases: Map<string, string>): string {
@@ -363,7 +407,7 @@ Commands:
   recipes <item|fluid> | recipes unresolved
   time <recipe> [--rpm <rpm>] [--stack-size <items>]
   capacity <recipe> [--rpm <rpm>] [--stack-size <items>] --input <item>=<items/min>... --target <output/min>
-  rates <plant.yaml|->  Resolve rates from a file or stdin
+  rates <plant.yaml|-> [--blaze-fuel <fuel|off>]  Resolve rates from a file or stdin
   terminal              Show terminal feature detection and an icon sample
 
 Example:
