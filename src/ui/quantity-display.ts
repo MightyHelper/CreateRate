@@ -65,6 +65,8 @@ export function processQuantityDisplay(plant: Plant, componentId: string, kind: 
   return { text, state: state.constrained ? "constrained" : measured === undefined ? "underconstrained" : "derived" };
 }
 
-export function stressQuantity({ stress, machineCountIsMinimum, machineCountIsMaximum }: ReturnType<typeof plantProcessMetrics>): DisplayQuantity | undefined {
-  return stress === undefined ? undefined : { value: stress, relation: stress !== 0 && (machineCountIsMinimum || machineCountIsMaximum) ? "approximate" : "exact" };
+export function stressQuantity({ stressPerMachine }: ReturnType<typeof plantProcessMetrics>, machines: DisplayQuantity | undefined): DisplayQuantity | undefined {
+  if (stressPerMachine === 0) return { value: 0, relation: "exact" };
+  if (stressPerMachine === undefined || !machines) return undefined;
+  return { value: stressPerMachine * machines.value, relation: machines.relation };
 }

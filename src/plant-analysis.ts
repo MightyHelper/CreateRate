@@ -708,7 +708,7 @@ function nearlyEqual(a: number, b: number): boolean {
   return a === b || Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= Number.EPSILON * 16 * Math.max(Math.abs(a), Math.abs(b));
 }
 
-function strictlyLess(a: number, b: number): boolean { return a < b && !nearlyEqual(a, b); }
+export function strictlyLess(a: number, b: number): boolean { return a < b && !nearlyEqual(a, b); }
 
 function nearInteger(value: number): number {
   const rounded = Math.round(value);

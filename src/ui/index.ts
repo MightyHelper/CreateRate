@@ -49,7 +49,7 @@ import { canonicalizePortOrder, clampCanvasZoom, fitCanvasView, marqueeSelection
 import type { CanvasState } from "./canvas.ts";
 import { flowWarningText, getRateDisplayUnits, pruneRateDisplayOverrides, rateUnitsFor } from "./rate-display.ts";
 import { createPlantSummaries, formatFuelRate } from "./plant-summaries.ts";
-import { quantityText, stressQuantity } from "./quantity-display.ts";
+import { machineCountDisplay, quantityText, stressQuantity } from "./quantity-display.ts";
 import { positionSelectionPopover } from "./selection-position.ts";
 import { normalizeRateDisplayOverrides } from "../core/rate-units.ts";
 import { cancelDrag, createGestureFramework, exceedsDragThreshold, HOLD_MS, isDoubleTap, isDraggingComponent, movedPositions, portGesture, gestureContextPath as resolveGestureContext } from "./gestures.ts";
@@ -624,9 +624,9 @@ function renderSelectionUi() {
   $("#selection-label").textContent = flows.length > 1 ? `${flows.length} flows selected` : selectedIds.size > 1 ? `${selectedIds.size} nodes selected` : picked
     ? short(picked.kind === "process" ? picked.recipeId : picked.resource.id)
     : pickedConnection ? short(pickedConnection.from.resource.id) : "";
-  const selectedStress = picked?.kind === "process" && selectedIds.size === 1
-    ? stressQuantity(plantProcessMetrics(plant, picked.id, recipesById.get(picked.recipeId), rateAnalysis))
-    : undefined;
+  const metrics = picked?.kind === "process" && selectedIds.size === 1
+    ? plantProcessMetrics(plant, picked.id, recipesById.get(picked.recipeId), rateAnalysis) : undefined;
+  const selectedStress = picked && metrics ? stressQuantity(metrics, machineCountDisplay(plant, picked.id, metrics).quantity) : undefined;
   $("#selection-controls").innerHTML = flows.length ? constraintUi.flowControls(flows)
     : constraintUi.controlsFor(plant.components.filter(({ id }) => selectedIds.has(id)), selectedStress);
   if (pickedConnection) {

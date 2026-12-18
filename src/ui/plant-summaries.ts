@@ -131,13 +131,13 @@ export function summarizeEquipment(state: SummaryState) {
   const rows = processRows(state);
   const { basinMethods, basinModel, heaterModels } = state.machineLayoutRules;
   for (const { component, recipe, metrics } of rows) {
+    const { quantity } = machineCountDisplay(state.plant, component.id, metrics);
     if (!recipe || metrics.tracksStress) {
-      const demand = stressQuantity(metrics);
+      const demand = stressQuantity(metrics, quantity);
       if (!demand) missingStress++;
       else stress = addQuantities(stress, demand);
     }
     if (!recipe) continue;
-    const { quantity } = machineCountDisplay(state.plant, component.id, metrics);
     function add(id: string, units = 1) {
       const entry: EquipmentCount = equipment.get(id) ?? { unresolved: false };
       if (!quantity) entry.unresolved = true;
