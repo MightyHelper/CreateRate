@@ -28,6 +28,7 @@ build: node_modules/.bin/esbuild node_modules/yaml/package.json
 	$(ESBUILD) src/export-recipes.ts --bundle --platform=node --format=esm --outfile=build/export-recipes.mjs
 	node build/export-recipes.mjs
 	$(ESBUILD) src/ui/index.ts --bundle --platform=browser --format=esm --outfile=build/ui.js
+	$(ESBUILD) src/ui/recipe-chain-worker.ts --bundle --platform=browser --format=esm --outfile=build/recipe-chain-worker.js
 
 test: node_modules/.bin/esbuild node_modules/yaml/package.json
 	mkdir -p build
@@ -65,6 +66,6 @@ pages: build
 	mkdir -p build/site/src build/site/build build/site/data
 	cp index.html build/site/index.html
 	cp src/ui.css build/site/src/ui.css
-	cp build/ui.js build/browser-recipes.json build/site/build/
+	cp build/ui.js build/recipe-chain-worker.js build/browser-recipes.json build/site/build/
 	cp -R data/item-icons build/site/data/
 	if [ -f data/item-models.json.gz ]; then cp data/item-models.json.gz build/site/data/; fi

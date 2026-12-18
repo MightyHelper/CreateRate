@@ -304,6 +304,12 @@ const chainRecipes = [press, smelt, wash, dig, recycle];
 const planner = createRecipeChainPlanner(chainRecipes);
 const planned = planner.build(sheet, 60, createId, press.id);
 const automaticSheet = planner.build(sheet, 60, createId);
+const workerRoute = structuredClone(planner.defaultRoute(sheet));
+const workerPlan = createRecipeChainPlanner([]).build(sheet, 60, createId, undefined, workerRoute);
+assert.deepEqual(
+  workerPlan.plant.components.map((node) => node.kind === "process" ? node.recipeId : node.kind),
+  automaticSheet.plant.components.map((node) => node.kind === "process" ? node.recipeId : node.kind),
+);
 assert.ok(automaticSheet.plant.components.some((component) => component.kind === "process" && component.recipeId === wash.id));
 assert.ok(!automaticSheet.plant.components.some((component) => component.kind === "process" && component.recipeId === recycle.id));
 assert.deepEqual(planner.alternatives(resource).map(({ id }) => id), [wash.id, smelt.id]);

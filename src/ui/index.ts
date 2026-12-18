@@ -39,6 +39,7 @@ import {
   togglePlantConnection,
 } from "../core/index.ts";
 import type { Plant, PlantComponent, PlantConstraint, PlantQuantityRef, PlantTransferMode, PortRef, Resource } from "../core/index.ts";
+import type { RecipeChainRoute } from "../core/recipe-chain.ts";
 import type { Recipe } from "../recipes.ts";
 import type { PlantRateAnalysis } from "../plant-analysis.ts";
 import { createConstraintUi } from "./constraints.ts";
@@ -53,6 +54,7 @@ import { positionSelectionPopover } from "./selection-position.ts";
 import { normalizeRateDisplayOverrides } from "../core/rate-units.ts";
 import { cancelDrag, createGestureFramework, exceedsDragThreshold, HOLD_MS, isDoubleTap, isDraggingComponent, movedPositions, portGesture, gestureContextPath as resolveGestureContext } from "./gestures.ts";
 import type { GestureContext, GestureModality, GestureState, Tap } from "./gestures.ts";
+import type { ChainTargetRequest, ChainTargetResponse } from "./recipe-chain-worker.ts";
 
 type Point = { x: number; y: number };
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
@@ -75,7 +77,9 @@ let machineLayoutRules: CanvasState["machineLayoutRules"] = { blockStep: 16, bas
 let itemIcons: Record<string, string> = {};
 let knownItems: Resource[] = [];
 let chainPlanner: ReturnType<typeof createRecipeChainPlanner> | undefined;
-let chainTarget: Resource | undefined;
+let chainTarget: { id: number; target: Resource; route?: RecipeChainRoute } | undefined;
+let chainRequestId = 0;
+let chainWorker: Worker | undefined;
 let plant: Plant = loadPlant();
 let rateAnalysis: PlantRateAnalysis | undefined;
 let positions: Record<string, Point> = load("positions", {});
@@ -272,14 +276,16 @@ $("#add-process").addEventListener("click", () => gestureFramework.dispatch("con
 $("#add-item").addEventListener("click", () => gestureFramework.dispatch("controls.add-item"));
 $("#plan-chain").addEventListener("click", () => pickers.openTargetPicker(configureChain));
 $("#chain-target-close").addEventListener("click", () => $("#chain-target").close());
+$<HTMLDialogElement>("#chain-target").addEventListener("close", (event) => {
+  if (!(event.currentTarget as HTMLDialogElement).open) chainTarget = undefined;
+});
 $("#chain-target-form").addEventListener("submit", (event) => {
   event.preventDefault();
-  const target = chainTarget;
-  if (!target || !chainPlanner) return;
+  if (!chainTarget?.route || !chainPlanner) return;
   try {
     const rate = evaluateNumericExpression($("#chain-target-rate").value);
     const recipeId = $("#chain-target-recipe").value || undefined;
-    const chain = chainPlanner.build(target, rate, nextId, recipeId);
+    const chain = chainPlanner.build(chainTarget.target, rate, nextId, recipeId, chainTarget.route);
     const right = Math.max(0, ...plant.components.map(({ id }) => positions[id]?.x ?? 0));
     const depth = Math.max(...chain.depths.values());
     const origin = { x: plant.components.length ? right + (depth + 1) * 460 : 0, y: 0 };
@@ -478,20 +484,54 @@ function placeRecipeBoundaries(components: PlantComponent[], processId: string, 
 }
 
 function configureChain(target: Resource) {
-  chainTarget = target;
-  const choice = $("#chain-target-recipe");
-  const options = chainPlanner?.alternatives(target) ?? [];
-  const automatic = chainPlanner?.defaultRecipe(target);
-  const automaticLabel = automatic ? `Automatic · ${escapeHtml(automatic.id)}` : "Automatic · use as a raw input";
-  choice.innerHTML = `<option value="">${automaticLabel}</option>` +
-    options.map(({ id, method }) => `<option value="${escapeHtml(id)}">${escapeHtml(id)} · ${escapeHtml(method)}</option>`).join("");
-  choice.disabled = !options.length;
+  const request: ChainTargetRequest = { id: ++chainRequestId, target };
+  chainTarget = request;
+  const choice = $<HTMLSelectElement>("#chain-target-recipe");
+  choice.replaceChildren(new Option("Finding recipes…", ""));
+  choice.disabled = true;
+  $<HTMLButtonElement>("#chain-target-form button[type=submit]").disabled = true;
   $("#chain-target-item").textContent = target.id + (target.nbt ? ` ${JSON.stringify(target.nbt)}` : "");
   $("#chain-target-rate-label").textContent = `Target rate (${target.type === "fluid" ? "mB" : "items"}/min)`;
   $("#chain-target-error").hidden = true;
   $("#chain-target").showModal();
   $("#chain-target-rate").focus();
   $("#chain-target-rate").select();
+  try {
+    if (!chainWorker) {
+      chainWorker = new Worker(new URL("build/recipe-chain-worker.js", document.baseURI), { type: "module" });
+      chainWorker.onmessage = ({ data }: MessageEvent<ChainTargetResponse>) => {
+        if (data.id !== chainTarget?.id || !$<HTMLDialogElement>("#chain-target").open) return;
+        if ("error" in data) {
+          showChainOptionsError(data.error);
+          return;
+        }
+        chainTarget.route = data.route;
+        const automatic = data.route.production?.producer.recipe.id;
+        choice.replaceChildren(
+          new Option(automatic ? `Automatic · ${automatic}` : "Automatic · use as a raw input", ""),
+          ...data.options.map(({ id, method }) => new Option(`${id} · ${method}`, id)),
+        );
+        choice.disabled = !data.options.length;
+        $<HTMLButtonElement>("#chain-target-form button[type=submit]").disabled = false;
+      };
+      chainWorker.onerror = () => {
+        chainWorker?.terminate();
+        chainWorker = undefined;
+        showChainOptionsError("Could not start automatic recipe planning");
+      };
+    }
+    chainWorker.postMessage(request);
+  } catch {
+    showChainOptionsError("Could not start automatic recipe planning");
+  }
+}
+
+function showChainOptionsError(error: string) {
+  if (!$<HTMLDialogElement>("#chain-target").open) return;
+  $("#chain-target-recipe").replaceChildren(new Option("Recipes unavailable", ""));
+  const message = $("#chain-target-error");
+  message.textContent = error;
+  message.hidden = false;
 }
 
 function openRecipeSwap(processId: string) {

@@ -12,7 +12,8 @@ const searchLimit = 6000;
 class RecipeChainTooLarge extends Error {}
 
 type Producer = { recipe: Recipe; resource: Resource; timed: boolean; amount: number; outputCount: number };
-type Route = { cost: number; nodes: number; searchLimited?: true; production?: { producer: Producer; inputs: Route[]; partial: boolean } };
+export type RecipeChainRoute = { cost: number; nodes: number; searchLimited?: true; production?: { producer: Producer; inputs: RecipeChainRoute[]; partial: boolean } };
+type Route = RecipeChainRoute;
 type SearchResult = Route | { blocked: Set<string> };
 type SearchBudget = { remaining: number };
 type Swap = { output: PlantConnection; componentIds: Set<string>; connectionIds: Set<string> };
@@ -22,6 +23,7 @@ type Path = { resources: Set<string>; recipes: Set<string> };
 export function createRecipeChainPlanner(recipes: Recipe[]) {
   const byItem = new Map<string, Producer[]>();
   const defaults = new Map<string, Route>();
+  const automaticProducers = new Map<string, Producer[]>();
   for (const recipe of recipes) {
     let timed = true;
     try { calculateTiming(recipe, defaultRecipeRpm, defaultRecipeStackSize); }
@@ -65,16 +67,21 @@ export function createRecipeChainPlanner(recipes: Recipe[]) {
       const stop: SearchResult = repeated.length ? { blocked: new Set(repeated) } : raw;
       if (repeated.includes(key)) return stop;
       const input = parentInputs && ingredientForPort(parentInputs, wanted);
+      const portKey = JSON.stringify([key, wanted.alternatives, input && [resourceKey(input), input.alternatives]]);
       const memoKey = JSON.stringify([
-        key, wanted.alternatives, input && [resourceKey(input), input.alternatives],
-        ancestors.map((ancestor) => [resourceKey(ancestor), ancestor.alternatives]), budget.remaining,
+        portKey, ancestors.map((ancestor) => [resourceKey(ancestor), ancestor.alternatives]), budget.remaining,
       ]);
       const cached = memo.get(memoKey);
       if (cached) return cached;
 
       const blocked = new Set(repeated);
+      let candidates = automaticProducers.get(portKey);
+      if (!candidates) {
+        candidates = producers(wanted, parentInputs);
+        automaticProducers.set(portKey, candidates);
+      }
       const transformations = new Set<string>();
-      const choices = producers(wanted, parentInputs).filter(({ recipe, resource, amount, outputCount, timed }) => {
+      const choices = candidates.filter(({ recipe, resource, amount, outputCount, timed }) => {
         const outputKey = resourceKey(resource);
         if (ancestors.some((ancestor) => resourceKey(ancestor) === outputKey)) {
           blocked.add(outputKey);
@@ -162,10 +169,10 @@ export function createRecipeChainPlanner(recipes: Recipe[]) {
     return ordered.map(({ recipe }) => recipe);
   }
 
-  function build(target: Resource, perMinute: number, createId: (prefix: string) => string, recipeId?: string) {
+  function build(target: Resource, perMinute: number, createId: (prefix: string) => string, recipeId?: string, automaticRoute?: RecipeChainRoute) {
     if (!Number.isFinite(perMinute) || perMinute <= 0) throw new Error("Target rate must be greater than zero");
     const demand: PortRef = { componentId: createId("sink"), direction: "input", resource: target };
-    const chain = grow(demand, createId, emptyPath(), recipeId, undefined, recipeId === undefined ? defaultRoute(target) : undefined);
+    const chain = grow(demand, createId, emptyPath(), recipeId, undefined, recipeId === undefined ? automaticRoute ?? defaultRoute(target) : undefined);
     chain.plant.components.push({ id: demand.componentId, kind: "demand", resource: target });
     chain.depths.set(demand.componentId, -1);
     chain.plant = addPlantConstraint(chain.plant, {
@@ -345,7 +352,7 @@ export function createRecipeChainPlanner(recipes: Recipe[]) {
     return { plant, depths, rootId, cycleInputs: [...cycleInputs], searchLimitedInputs: [...searchLimitedInputs] };
   }
 
-  return { alternatives, build, swapOptions, swap, defaultRecipe: (target: Resource) => defaultRoute(target).production?.producer.recipe };
+  return { alternatives, build, swapOptions, swap, defaultRoute, defaultRecipe: (target: Resource) => defaultRoute(target).production?.producer.recipe };
 }
 
 function isPartial(route: Route) {
