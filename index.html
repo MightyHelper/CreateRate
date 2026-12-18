@@ -45,10 +45,19 @@
       <section id="empty-hint" class="empty-hint">
         <p>Use the toolbar to add a process or item, or double-click/tap empty space to add a process.</p>
       </section>
-      <aside id="selection-info" class="selection-info" hidden>
-        <span id="selection-label"></span>
+      <aside id="selection-info" class="selection-info" aria-labelledby="selection-label" hidden>
+        <header class="selection-heading">
+          <div>
+            <span id="selection-kind"></span>
+            <h2 id="selection-label"></h2>
+          </div>
+          <button id="close-selection" type="button" aria-label="Deselect" title="Deselect (Esc)">×</button>
+        </header>
         <div id="selection-controls" class="selection-controls"></div>
-        <button id="delete-selected" type="button" hidden>Delete</button>
+        <footer class="selection-actions">
+          <div id="selection-actions"></div>
+          <button id="delete-selected" type="button">Delete</button>
+        </footer>
       </aside>
       <aside id="gesture-help" class="gesture-help" aria-label="Available actions" aria-live="polite"></aside>
       <aside id="tag-preview" class="tag-preview" popover="manual" aria-hidden="true"></aside>

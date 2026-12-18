@@ -74,7 +74,8 @@ export const gestureDefinitions: GestureDefinition[] = [
     `Ctrl + ${state.modality === "mouse" ? "double-click" : "double-tap"} · ${state.hoveredKind === "supply" ? "Use" : "Produce"} ${state.hoveredResource ?? "item"}` },
   { id: "boundary.merge", context: "boundary", description: (state) => state.draggingComponent && (state.selectedKind === "supply" || state.selectedKind === "demand")
     ? "Drop dragged square here · Merge or connect" : undefined },
-  { id: "arrow.select", context: "arrow", description: () => "Click/tap or Enter / Space when focused · Select flow" },
+  { id: "arrow.select", context: "arrow", description: (state) => state.modality === "mouse"
+    ? "Click / Ctrl-click · Select flow / toggle in selection" : "Tap · Select flow" },
   { id: "arrow.insert-pool", context: "arrow", description: (state) => state.modality === "mouse" ? "Right-click · Insert storage pool" : "Long-press flow · Insert storage pool" },
   { id: "arrow.split", context: "arrow", description: (state) => state.modality === "mouse" ? "Ctrl/Shift + right-click · Split into source and sink" : "Shift + long-press · Split into source and sink" },
   { id: "selection.secondary", context: "selection", description: (state) => state.selectedKind === "arrow" ? "Selection panel · Insert pool, split flow, or mark primary/secondary" : state.selectedKind === "supply" || state.selectedKind === "demand" ? "Selection panel · Produce or use the resource" : undefined },

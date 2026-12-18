@@ -12,7 +12,7 @@ function node() {
 }
 const world = node(), preview = node(), grid = node(), hint = node();
 (globalThis as any).document = { querySelector: (selector: string) => selector === "#grid" ? grid : hint };
-const state = { plant: { id: "plant", components: [{ id: "same", kind: "supply", resource }, { id: "sink", kind: "demand", resource }], connections: [{ id: "same", from: { componentId: "same", direction: "output", resource }, to: { componentId: "sink", direction: "input", resource } }], constraints: [] }, world, interactionPreview: preview, positions: {}, view: { x: 0, y: 0, scale: 1 }, selected: "same", selectedIds: new Set<string>(), recipesById: new Map(), itemIcons: {}, itemModelIds: {}, itemModels: {}, itemAnimations: {}, portOrder: {}, rateDisplayUnits: { amount: "items", period: "minute" } } as unknown as CanvasState;
+const state = { plant: { id: "plant", components: [{ id: "same", kind: "supply", resource }, { id: "sink", kind: "demand", resource }], connections: [{ id: "same", from: { componentId: "same", direction: "output", resource }, to: { componentId: "sink", direction: "input", resource } }], constraints: [] }, world, interactionPreview: preview, positions: {}, view: { x: 0, y: 0, scale: 1 }, selectedFlowIds: new Set(["same"]), selectedIds: new Set<string>(), recipesById: new Map(), itemIcons: {}, itemModelIds: {}, itemModels: {}, itemAnimations: {}, portOrder: {}, rateDisplayUnits: { amount: "items", period: "minute" } } as unknown as CanvasState;
 renderCanvas(state);
 assert.match(world.innerHTML, /class="edge-group selected"/);
 assert.doesNotMatch(world.innerHTML, /class="resource selected"/);
@@ -22,6 +22,10 @@ state.selectedIds.add("same");
 renderCanvas(state);
 assert.match(world.innerHTML, /class="resource selected"/);
 assert.doesNotMatch(world.innerHTML, /class="edge-group selected"/);
+const sameFlow = state.plant.connections[0];
+renderCanvas({ ...state, selectedIds: new Set(), selectedFlowIds: new Set(["same", "other"]),
+  plant: { ...state.plant, connections: [sameFlow, { ...sameFlow, id: "other" }] } });
+assert.equal([...world.innerHTML.matchAll(/class="edge-group selected"/g)].length, 2);
 
 const viewport = { width: 680, height: 500 };
 const widePlant = { ...state, positions: { same: { x: -1000, y: 0 }, sink: { x: 1930, y: 0 } } };

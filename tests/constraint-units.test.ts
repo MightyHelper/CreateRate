@@ -14,7 +14,8 @@ function element(selector: string) {
 }
 (globalThis as any).document = { querySelector: element };
 (globalThis as any).localStorage = { getItem: () => null, setItem() {} };
-const { createConstraintUi } = await import("../src/ui/constraints.ts");
+const { createConstraintUi, RPM_PRESETS, sharedSelectionTargets } = await import("../src/ui/constraints.ts");
+const { setPlantExactConstraints } = await import("../src/core/plant-constraints.ts");
 const { setRateDisplayUnits } = await import("../src/ui/rate-display.ts");
 setRateDisplayUnits({ amount: "items", period: "minute" });
 const resource = { type: "item" as const, id: "minecraft:iron_ingot" };
@@ -118,7 +119,7 @@ const paintUi = createConstraintUi({
   setPlant() {}, save() {}, render() {}, setStatus() {}, nextId: (prefix) => prefix,
   dispatchGesture() {}, closeDialog() {},
 });
-const paintButtons = [...paintUi.controlsFor(mixer).matchAll(/>Input paint([^<]*)<\/button>/g)].map((match) => match[1]);
+const paintButtons = [...paintUi.controlsFor([mixer]).matchAll(/aria-label="Advanced constraints: Input paint([^"]*)" title="([^"]*)"/g)].map((match) => `${match[1]} · ${match[2]}`);
 const paintTitles = paintRecipe.inputs.map((resource) => {
   paintUi.open({ kind: "port-rate", port: { componentId: mixer.id, direction: "input", resource } });
   return element("#constraint-title").textContent;
@@ -130,3 +131,58 @@ assert.deepEqual({ paintButtons, paintTitles }, {
     'Set input rate constraint · paint {"Color":"white"}',
   ],
 });
+
+const machines = (componentId: string): PlantQuantityRef => ({ kind: "machine-count", componentId });
+const rpm = (componentId: string): PlantQuantityRef => ({ kind: "rpm", componentId });
+const second = { ...mixer, id: "mixer-2" };
+const portRate = (componentId: string, index: number): PlantQuantityRef => ({ kind: "port-rate", port: { componentId, direction: "input", resource: paintRecipe.inputs[index] } });
+assert.deepEqual(sharedSelectionTargets([
+  [machines(mixer.id), rpm(mixer.id), portRate(mixer.id, 0), portRate(mixer.id, 1)],
+  [machines(second.id), rpm(second.id), portRate(second.id, 1)],
+]), [[machines(mixer.id), machines(second.id)], [rpm(mixer.id), rpm(second.id)], [portRate(mixer.id, 1), portRate(second.id, 1)]]);
+
+setRateDisplayUnits({ amount: "stacks", period: "second" });
+plant = { ...plant, components: [...plant.components, mixer, second], constraints: [
+  { id: "maximum", kind: "bound", target: machines(second.id), relation: "at-most", value: 4 },
+] };
+const nextId = (prefix: string) => `${prefix}-${counter++}`;
+createConstraintUi({
+  getPlant: () => plant, setPlant: (next) => { plant = next; },
+  getRecipe: (id) => id === paintRecipe.id ? paintRecipe : undefined,
+  save() {}, render() {}, setStatus() {}, nextId, dispatchGesture() {}, closeDialog() {},
+});
+const exactValues = () => plant.constraints.flatMap((constraint) => constraint.kind === "bound" && constraint.relation === "equals" ? [constraint.value] : []);
+const saved = plant;
+assert.throws(() => setPlantExactConstraints(plant, [machines(mixer.id), machines(second.id)], 5, nextId), /Equality must fit/);
+assert.throws(() => setPlantExactConstraints(plant, [machines(mixer.id)], 1.5, nextId), /integer/);
+assert.deepEqual(plant, saved);
+
+function inlineForm(targets: PlantQuantityRef[], value: string) {
+  const error = { textContent: "", hidden: true };
+  const form = {
+    dataset: { inlineTargets: JSON.stringify(targets) }, matches: () => true, contains: () => false,
+    querySelector: (selector: string) => selector === "input" ? { value, validity: { badInput: false } } : error,
+  };
+  return { form, error, submit: () => element("#selection-controls").handlers.submit({ target: form, preventDefault() {} }) };
+}
+const bulkMachines = inlineForm([machines(mixer.id), machines(second.id)], "3");
+bulkMachines.submit();
+assert.equal(bulkMachines.error.hidden, true);
+assert.deepEqual(exactValues(), [3, 3]);
+assert.equal(plant.constraints.filter(({ kind }) => kind === "integer").length, 2);
+assert.ok(plant.constraints.some((constraint) => constraint.kind === "bound" && constraint.relation === "at-most" && constraint.value === 4));
+const invalidBulk = inlineForm([machines(mixer.id), machines(second.id)], "6");
+const beforeInvalid = plant;
+invalidBulk.submit();
+assert.equal(plant, beforeInvalid);
+assert.equal(invalidBulk.error.hidden, false);
+
+const inlineRate = inlineForm([target], "2");
+inlineRate.submit();
+assert.equal(inlineRate.error.hidden, true);
+assert.deepEqual(exactValues(), [3, 3, 7680]);
+const inlineRpm = inlineForm([rpm(mixer.id), rpm(second.id)], "");
+const preset = { dataset: { rpmPreset: String(RPM_PRESETS[2]) }, closest: () => inlineRpm.form };
+element("#selection-controls").handlers.click({ target: { closest: () => preset } });
+assert.equal(inlineRpm.error.hidden, true);
+assert.deepEqual(exactValues(), [3, 3, 7680, 64, 64]);
