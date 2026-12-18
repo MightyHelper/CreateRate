@@ -133,7 +133,7 @@ export function summarizeEquipment(state: SummaryState) {
   for (const { component, recipe, metrics } of rows) {
     const { quantity } = machineCountDisplay(state.plant, component.id, metrics);
     if (!recipe || metrics.tracksStress) {
-      const demand = stressQuantity(metrics, quantity);
+      const demand = stressQuantity(state.plant, component.id, metrics, quantity);
       if (!demand) missingStress++;
       else stress = addQuantities(stress, demand);
     }

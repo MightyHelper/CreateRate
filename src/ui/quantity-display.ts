@@ -1,6 +1,7 @@
 import { machineCountQuantity, plantQuantityState } from "../core/index.ts";
 import type { plantProcessMetrics } from "../core/index.ts";
 import type { Plant } from "../plant.ts";
+import { upperBoundFor } from "../plant-analysis.ts";
 import { formatNumber } from "./rate-display.ts";
 
 export type QuantityRelation = "exact" | "minimum" | "maximum" | "approximate";
@@ -65,8 +66,10 @@ export function processQuantityDisplay(plant: Plant, componentId: string, kind: 
   return { text, state: state.constrained ? "constrained" : measured === undefined ? "underconstrained" : "derived" };
 }
 
-export function stressQuantity({ stressPerMachine }: ReturnType<typeof plantProcessMetrics>, machines: DisplayQuantity | undefined): DisplayQuantity | undefined {
+export function stressQuantity(plant: Plant, componentId: string, { stressPerMachine }: ReturnType<typeof plantProcessMetrics>, machines: DisplayQuantity | undefined): DisplayQuantity | undefined {
   if (stressPerMachine === 0) return { value: 0, relation: "exact" };
   if (stressPerMachine === undefined || !machines) return undefined;
-  return { value: stressPerMachine * machines.value, relation: machines.relation };
+  // A throughput ceiling bounds the required setup, not the installed machine count.
+  const count = machines.relation === "maximum" ? upperBoundFor(plant, { kind: "machine-count", componentId }) : machines.value;
+  return count === undefined ? undefined : { value: stressPerMachine * count, relation: machines.relation };
 }

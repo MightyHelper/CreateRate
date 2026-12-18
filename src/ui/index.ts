@@ -626,7 +626,7 @@ function renderSelectionUi() {
     : pickedConnection ? short(pickedConnection.from.resource.id) : "";
   const metrics = picked?.kind === "process" && selectedIds.size === 1
     ? plantProcessMetrics(plant, picked.id, recipesById.get(picked.recipeId), rateAnalysis) : undefined;
-  const selectedStress = picked && metrics ? stressQuantity(metrics, machineCountDisplay(plant, picked.id, metrics).quantity) : undefined;
+  const selectedStress = picked && metrics ? stressQuantity(plant, picked.id, metrics, machineCountDisplay(plant, picked.id, metrics).quantity) : undefined;
   $("#selection-controls").innerHTML = flows.length ? constraintUi.flowControls(flows)
     : constraintUi.controlsFor(plant.components.filter(({ id }) => selectedIds.has(id)), selectedStress);
   if (pickedConnection) {

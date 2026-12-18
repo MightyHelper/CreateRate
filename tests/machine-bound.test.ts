@@ -40,8 +40,8 @@ assert.equal(spoutMetrics(spoutPlant).machineCount, 1);
 assert.equal(spoutMetrics(spoutPlant).machineCountIsMinimum, true);
 const noSpoutRpm = { ...spoutPlant, constraints: [cakeDemand] };
 assert.equal(spoutMetrics(noSpoutRpm).machineCount, 1);
-assert.deepEqual(stressQuantity(spoutMetrics(spoutPlant), { value: 1, relation: "minimum" }), { value: 0, relation: "exact" });
-assert.deepEqual(stressQuantity(spoutMetrics(noSpoutRpm), undefined), { value: 0, relation: "exact" });
+assert.deepEqual(stressQuantity(spoutPlant, spoutId, spoutMetrics(spoutPlant), { value: 1, relation: "minimum" }), { value: 0, relation: "exact" });
+assert.deepEqual(stressQuantity(noSpoutRpm, spoutId, spoutMetrics(noSpoutRpm), undefined), { value: 0, relation: "exact" });
 assert.equal(analyzePlantRates({ ...noSpoutRpm, constraints: [...noSpoutRpm.constraints, {
   id: "spout-stress", target: { kind: "stress", componentId: spoutId }, kind: "bound", relation: "at-least", value: 1,
 }] }).status, "conflicting");
@@ -75,11 +75,26 @@ assert.notEqual(boundedMixerAnalysis.status, "conflicting");
 const boundedMixerMetrics = plantProcessMetrics(boundedMixer, added.processId, recipe, boundedMixerAnalysis);
 assert.deepEqual({
   spoutsAtCapacity: spoutMetrics(exactCapacityPlant).machineCount,
-  mixerStress: stressQuantity(boundedMixerMetrics, machineCountDisplay(boundedMixer, added.processId, boundedMixerMetrics).quantity),
+  mixerStress: stressQuantity(boundedMixer, added.processId, boundedMixerMetrics, machineCountDisplay(boundedMixer, added.processId, boundedMixerMetrics).quantity),
 }, {
   spoutsAtCapacity: 1,
   mixerStress: { value: 4096, relation: "minimum" },
 });
+
+const cappedMixer = { ...added.plant, constraints: [
+  ...added.plant.constraints,
+  { id: "alloy-cap", kind: "bound" as const, relation: "at-most" as const, value: 10,
+    target: { kind: "port-rate" as const, port: { componentId: mixerSink.id, direction: "input" as const, resource: mixerSink.resource } } },
+  { id: "mixer-cap", kind: "bound" as const, relation: "at-most" as const, value: 10,
+    target: { kind: "machine-count" as const, componentId: added.processId } },
+  { id: "mixer-power", kind: "power-of-two" as const, target: { kind: "machine-count" as const, componentId: added.processId } },
+] };
+const cappedMixerAnalysis = analyzePlantRates(cappedMixer);
+assert.notEqual(cappedMixerAnalysis.status, "conflicting");
+assert.deepEqual(summarizeEquipment({
+  plant: cappedMixer, recipesById: new Map([[recipe.id, recipe]]), rateAnalysis: cappedMixerAnalysis,
+  machineLayoutRules, rateDisplayUnits: defaultRateDisplayUnits(),
+}).stress, { value: 8192, relation: "maximum" });
 
 const item = { type: "item" as const, id: "minecraft:iron_ingot" };
 const water = { type: "fluid" as const, id: "minecraft:water" };

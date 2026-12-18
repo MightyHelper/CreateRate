@@ -689,7 +689,7 @@ function exactConstraintValue(plant: Plant, target: Extract<PlantQuantityRef, { 
   return values.length > 0 && values.every((value) => value === values[0]) ? values[0] : undefined;
 }
 
-function upperBoundFor(plant: Plant, target: { kind: "machine-count" | "stress"; componentId: string }): number | undefined {
+export function upperBoundFor(plant: Plant, target: { kind: "machine-count" | "stress"; componentId: string }): number | undefined {
   const constraints = plant.constraints.filter((constraint) =>
     constraint.kind === "bound" && constraint.target.kind === target.kind && constraint.target.componentId === target.componentId);
   const equal = constraints.filter(({ relation }) => relation === "equals").map(({ value }) => value);
