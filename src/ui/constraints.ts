@@ -63,6 +63,9 @@ export function createConstraintUi(dependencies: Dependencies) {
     try { dependencies.dispatchGesture(JSON.parse(button.dataset.constraintTarget!) as PlantQuantityRef); }
     catch { dependencies.setStatus("Could not open constraint editor"); }
   });
+  $("#selection-controls").addEventListener("input", (event) => {
+    (event.target as HTMLElement).removeAttribute("data-expression-fallback");
+  });
   $("#selection-controls").addEventListener("submit", (event) => {
     event.preventDefault();
     const form = event.target as HTMLFormElement;
@@ -71,6 +74,7 @@ export function createConstraintUi(dependencies: Dependencies) {
     try {
       const value = readDisplayValue(input);
       if (value === undefined) throw new Error("Enter a value to apply");
+      if (input.hasAttribute("data-expression-fallback") && input.value === input.defaultValue) return;
       applyInline(form, value, inputExpression(input.value));
     } catch (error) { inlineError(form, error); }
   });
@@ -155,8 +159,10 @@ export function createConstraintUi(dependencies: Dependencies) {
     const presets = target.kind === "rpm" ? `<div class="selection-presets" role="group" aria-label="RPM gear-ratio presets">
       ${RPM_PRESETS.map((rpm) => `<button type="button" data-rpm-preset="${rpm}" aria-pressed="${rpm === exact}" aria-label="Set ${rpm} RPM${targets.length > 1 ? " for all selected nodes" : ""}"${rpm < minimumRpm ? ` disabled title="Requires at least ${minimumRpm} RPM"` : ""}>${rpm}</button>`).join("")}</div>` : "";
     const displayValue = exact !== undefined && resource && units ? perMinuteToDisplayRate(exact, resource, units) : exact;
+    const text = displayInputValue(displayValue, expression);
+    const fallback = displayValue !== undefined && text === String(displayValue) && bounds.some((bound) => bound?.expression);
     return `<form class="selection-field" data-inline-targets="${data}" novalidate>
-      <label><span>${esc(label)}${resource ? `<small>${esc(unit)}</small>` : ""}</span><input type="text" aria-label="${esc(label)}${resource ? ` (${esc(unit)})` : ""}" value="${esc(displayInputValue(displayValue, expression))}" placeholder="${mixed ? "Mixed" : "Not set"}"></label>
+      <label><span>${esc(label)}${resource ? `<small>${esc(unit)}</small>` : ""}</span><input type="text" aria-label="${esc(label)}${resource ? ` (${esc(unit)})` : ""}" value="${esc(text)}" placeholder="${mixed ? "Mixed" : "Not set"}"${fallback ? " data-expression-fallback" : ""}></label>
       <button type="submit">${applyLabel}</button>${advanced}
       ${presets}<p class="constraint-error" role="alert" hidden></p>
     </form>`;

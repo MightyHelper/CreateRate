@@ -343,13 +343,18 @@ assert.throws(() => setPlantExactConstraints(plant, [machines(mixer.id), machine
 assert.throws(() => setPlantExactConstraints(plant, [machines(mixer.id)], 1.5, nextId), /integer/);
 assert.deepEqual(plant, saved);
 
-function inlineForm(targets: PlantQuantityRef[], value: string) {
+function inlineForm(targets: PlantQuantityRef[], value: string, expressionFallback?: string) {
   const error = { textContent: "", hidden: true };
+  const input = {
+    value, defaultValue: expressionFallback, validity: { badInput: false },
+    hasAttribute: () => expressionFallback !== undefined,
+    removeAttribute: () => { expressionFallback = undefined; },
+  };
   const form = {
     dataset: { inlineTargets: JSON.stringify(targets) }, matches: () => true, contains: () => false,
-    querySelector: (selector: string) => selector === "input" ? { value, validity: { badInput: false } } : error,
+    querySelector: (selector: string) => selector === "input" ? input : error,
   };
-  return { form, error, submit: () => element("#selection-controls").handlers.submit({ target: form, preventDefault() {} }) };
+  return { form, input, error, submit: () => element("#selection-controls").handlers.submit({ target: form, preventDefault() {} }) };
 }
 const flowRate: PlantQuantityRef = { kind: "connection-rate", connectionId: "flow" };
 assert.doesNotMatch(paintUi.controlsFor([mixer]), /type="number"/);
@@ -374,6 +379,10 @@ assert.deepEqual(plant.constraints.flatMap((constraint) => constraint.kind === "
 assert.match(inlineUi.controlsFor([mixer, second]), /aria-label="Machines" value="1 \+ 2"/);
 inlineForm([machines(mixer.id)], "6 / 2").submit();
 assert.match(inlineUi.controlsFor([mixer, second]), /aria-label="Machines" value="3"/);
+assert.match(inlineUi.controlsFor([mixer, second]), /aria-label="Machines" value="3"[^>]* data-expression-fallback/);
+const beforeBulkFallback = plant;
+inlineForm([machines(mixer.id), machines(second.id)], "3", "3").submit();
+assert.equal(plant, beforeBulkFallback);
 const invalidBulk = inlineForm([machines(mixer.id), machines(second.id)], "6");
 const beforeInvalid = plant;
 invalidBulk.submit();
@@ -410,6 +419,18 @@ assert.deepEqual(exactValues(), [3, 3, 64, 64, 30.42]);
 assert.match(inlineUi.controlsFor([plant.components[0]]), /aria-label="Supply rate \(items\/min\)" value="9 \* 3\.38"/);
 overrides[rateDisplayKey(target)!] = { amount: "items", period: "hour" };
 assert.match(inlineUi.controlsFor([plant.components[0]]), /aria-label="Supply rate \(items\/h\)" value="1825\.2"/);
+assert.match(inlineUi.controlsFor([plant.components[0]]), /value="1825\.2"[^>]* data-expression-fallback/);
+const rateFallback = inlineForm([target], "1825.2", "1825.2");
+const beforeRateFallback = plant;
+rateFallback.submit();
+assert.equal(plant, beforeRateFallback);
+overrides[rateDisplayKey(target)!] = { amount: "items", period: "minute" };
+assert.match(inlineUi.controlsFor([plant.components[0]]), /value="9 \* 3\.38"/);
+overrides[rateDisplayKey(target)!] = { amount: "items", period: "hour" };
+element("#selection-controls").handlers.input({ target: rateFallback.input });
+rateFallback.submit();
+overrides[rateDisplayKey(target)!] = { amount: "items", period: "minute" };
+assert.match(inlineUi.controlsFor([plant.components[0]]), /value="30\.42"/);
 
 const waterConnection = plant.connections.find(({ from }) => from.resource.type === "fluid")!;
 const waterRate: PlantQuantityRef = { kind: "connection-rate", connectionId: waterConnection.id };
