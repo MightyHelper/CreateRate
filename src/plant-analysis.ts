@@ -333,20 +333,15 @@ function analyzePlantRatesPass(plant: Plant, dependencies: PlantAnalyzerDependen
       if (!feasible && !uncertain) addIssue(issues, `${component.id} stress range excludes all discrete operating values`);
     }
     if (conditions.includes("rpm") && rpm === undefined) continue;
-    let machineCount = upperBoundFor(plant, { kind: "machine-count", componentId: component.id });
+    const stressPerMachineAtRpm = stressImpactPerMachine(recipe) * Math.abs(rpm ?? 0);
+    let machineCount = installedMachineLimit(plant, component.id, stressPerMachineAtRpm);
     const countPowerOfTwo = plant.constraints.some((constraint) => constraint.kind === "power-of-two" &&
       constraint.target.kind === "machine-count" && constraint.target.componentId === component.id);
-    const stressPerMachineAtRpm = stressImpactPerMachine(recipe) * Math.abs(rpm ?? 0);
     if (stressPerMachineAtRpm > 0) {
       const minimumFor = (kind: "machine-count" | "stress") => Math.max(0, ...plant.constraints.flatMap((constraint) =>
         constraint.kind === "bound" && constraint.target.kind === kind && constraint.target.componentId === component.id &&
         (constraint.relation === "at-least" || constraint.relation === "equals") ? [constraint.value] : []));
-      const stressLimit = upperBoundFor(plant, { kind: "stress", componentId: component.id });
       const minimumCount = Math.max(minimumFor("machine-count"), Math.ceil(nearInteger(minimumFor("stress") / stressPerMachineAtRpm)));
-      if (stressLimit !== undefined) {
-        const stressMachineLimit = Math.floor(nearInteger(stressLimit / stressPerMachineAtRpm));
-        machineCount = machineCount === undefined ? stressMachineLimit : Math.min(machineCount, stressMachineLimit);
-      }
       const exactStress = exactConstraintValue(plant, { kind: "stress", componentId: component.id });
       if (exactStress !== undefined) {
         const derivedMachineCount = exactStress / stressPerMachineAtRpm;
@@ -680,7 +675,7 @@ function quantityTargetKey(target: PlantQuantityRef): string {
   return `${target.kind}:${target.componentId}`;
 }
 
-function exactConstraintValue(plant: Plant, target: Extract<PlantQuantityRef, { componentId: string }>): number | undefined {
+export function exactConstraintValue(plant: Plant, target: Extract<PlantQuantityRef, { componentId: string }>): number | undefined {
   const values = plant.constraints
     .filter((constraint) => constraint.kind === "bound" && constraint.target.kind === target.kind &&
       constraint.target.kind !== "port-rate" && constraint.target.kind !== "connection-rate" &&
@@ -689,7 +684,7 @@ function exactConstraintValue(plant: Plant, target: Extract<PlantQuantityRef, { 
   return values.length > 0 && values.every((value) => value === values[0]) ? values[0] : undefined;
 }
 
-export function upperBoundFor(plant: Plant, target: { kind: "machine-count" | "stress"; componentId: string }): number | undefined {
+function upperBoundFor(plant: Plant, target: { kind: "machine-count" | "stress"; componentId: string }): number | undefined {
   const constraints = plant.constraints.filter((constraint) =>
     constraint.kind === "bound" && constraint.target.kind === target.kind && constraint.target.componentId === target.componentId);
   const equal = constraints.filter(({ relation }) => relation === "equals").map(({ value }) => value);
@@ -702,6 +697,16 @@ export function upperBoundFor(plant: Plant, target: { kind: "machine-count" | "s
     constraint.target.kind === "machine-count" && constraint.target.componentId === target.componentId)
     ? maximum < 1 ? 0 : 2 ** Math.floor(Math.log2(maximum))
     : maximum;
+}
+
+export function installedMachineLimit(plant: Plant, componentId: string, stressPerMachine: number): number | undefined {
+  const machineLimit = upperBoundFor(plant, { kind: "machine-count", componentId });
+  const stressLimit = upperBoundFor(plant, { kind: "stress", componentId });
+  if (stressPerMachine <= 0 || stressLimit === undefined) return machineLimit;
+  const limit = Math.min(machineLimit ?? Infinity, Math.floor(nearInteger(stressLimit / stressPerMachine)));
+  return plant.constraints.some(({ kind, target }) => kind === "power-of-two" && target.kind === "machine-count" && target.componentId === componentId)
+    ? limit < 1 ? 0 : 2 ** Math.floor(Math.log2(limit))
+    : limit;
 }
 
 function nearlyEqual(a: number, b: number): boolean {

@@ -95,6 +95,18 @@ assert.deepEqual(summarizeEquipment({
   plant: cappedMixer, recipesById: new Map([[recipe.id, recipe]]), rateAnalysis: cappedMixerAnalysis,
   machineLayoutRules, rateDisplayUnits: defaultRateDisplayUnits(),
 }).stress, { value: 8192, relation: "maximum" });
+for (const relation of ["at-most", "equals"] as const) {
+  const stressCappedMixer = { ...cappedMixer, constraints: [...cappedMixer.constraints, {
+    id: "mixer-stress", kind: "bound" as const, relation, value: 2048,
+    target: { kind: "stress" as const, componentId: added.processId },
+  }] };
+  const stressCappedAnalysis = analyzePlantRates(stressCappedMixer);
+  assert.notEqual(stressCappedAnalysis.status, "conflicting");
+  assert.deepEqual(summarizeEquipment({
+    plant: stressCappedMixer, recipesById: new Map([[recipe.id, recipe]]), rateAnalysis: stressCappedAnalysis,
+    machineLayoutRules, rateDisplayUnits: defaultRateDisplayUnits(),
+  }).stress, { value: 2048, relation: relation === "equals" ? "exact" : "maximum" });
+}
 
 const item = { type: "item" as const, id: "minecraft:iron_ingot" };
 const water = { type: "fluid" as const, id: "minecraft:water" };
