@@ -339,6 +339,7 @@ function inlineForm(targets: PlantQuantityRef[], value: string) {
 const flowRate: PlantQuantityRef = { kind: "connection-rate", connectionId: "flow" };
 assert.doesNotMatch(paintUi.controlsFor([mixer]), /type="number"/);
 assert.match(paintUi.controlsFor([mixer]), /type="text" inputmode="decimal"/);
+assert.match(paintUi.controlsFor([mixer], { value: 0, relation: "exact" }), />Stress · 0 SU<\/button>/);
 for (const targets of [[machines(mixer.id)], [rpm(mixer.id)], [target], [flowRate], [machines(mixer.id), machines(second.id)]]) {
   for (const value of ["1.", "-3", "abc"]) {
     const invalid = inlineForm(targets, value);

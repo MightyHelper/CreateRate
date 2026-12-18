@@ -66,5 +66,5 @@ export function processQuantityDisplay(plant: Plant, componentId: string, kind: 
 }
 
 export function stressQuantity({ stress, machineCountIsMinimum, machineCountIsMaximum }: ReturnType<typeof plantProcessMetrics>): DisplayQuantity | undefined {
-  return stress === undefined ? undefined : { value: stress, relation: machineCountIsMinimum || machineCountIsMaximum ? "approximate" : "exact" };
+  return stress === undefined ? undefined : { value: stress, relation: stress !== 0 && (machineCountIsMinimum || machineCountIsMaximum) ? "approximate" : "exact" };
 }

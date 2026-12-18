@@ -6,6 +6,8 @@ import type { Recipe } from "../recipes.ts";
 import { minimumOperatingRpm, validateOperatingConditions } from "../timing.ts";
 import { evaluateNumericExpression } from "./numeric-expression.ts";
 import { formatNumber, getRateDisplayUnits, rateDisplayKey, rateUnitsFor, setRateDisplayUnits } from "./rate-display.ts";
+import { quantityText } from "./quantity-display.ts";
+import type { DisplayQuantity } from "./quantity-display.ts";
 
 type Dependencies = {
   getPlant: () => Plant;
@@ -106,7 +108,7 @@ export function createConstraintUi(dependencies: Dependencies) {
 
   function close() { editingTarget = undefined; $("#constraint-editor").close(); }
 
-  function controlsFor(components: PlantComponent[]): string {
+  function controlsFor(components: PlantComponent[], stress?: DisplayQuantity): string {
     if (!components.length) return "";
     const groups = components.map((component) => constraintTargetsFor(component, component.kind === "process" ? dependencies.getRecipe(component.recipeId) : undefined));
     const bulk = components.length > 1;
@@ -118,7 +120,7 @@ export function createConstraintUi(dependencies: Dependencies) {
       const label = bulk && target.kind === "port-rate" ? `${target.port.direction === "input" ? "Input" : "Output"} ${resourceLabel(target.port.resource)}`
         : controlLabel(components[0], target);
       return isAdvancedOnly(target)
-        ? constraintControl(target, label)
+        ? constraintControl(target, label, target.kind === "stress" ? stress : undefined)
         : inlineControl(targets, label);
     }).join("");
   }
@@ -200,9 +202,10 @@ export function createConstraintUi(dependencies: Dependencies) {
     return rest.every((target) => rateDisplayUnit(resource, unitsFor(target)) === label) ? units : getRateDisplayUnits();
   }
 
-  function constraintControl(target: PlantQuantityRef, label: string): string {
+  function constraintControl(target: PlantQuantityRef, label: string, measured?: DisplayQuantity): string {
     const constrained = dependencies.getPlant().constraints.some((constraint) => samePlantQuantity(constraint.target, target));
-    return `<button type="button" class="constraint-button ${constrained ? "constrained" : "unset"}" data-constraint-target="${esc(JSON.stringify(target))}">${esc(label)} · ${esc(constraintSummary(target))}</button>`;
+    const summary = !constrained && measured ? `${quantityText(measured)} ${constraintUnit(target, dependencies.getPlant())}` : constraintSummary(target);
+    return `<button type="button" class="constraint-button ${constrained ? "constrained" : "unset"}" data-constraint-target="${esc(JSON.stringify(target))}">${esc(label)} · ${esc(summary)}</button>`;
   }
 
   function constraintSummary(target: PlantQuantityRef): string {

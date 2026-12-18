@@ -393,8 +393,10 @@ function analyzePlantRatesPass(plant: Plant, dependencies: PlantAnalyzerDependen
     const recipe = findRecipe(component.recipeId);
     const rpm = exactConstraintValue(plant, { kind: "rpm", componentId: component.id });
     const machineCount = exactConstraintValue(plant, { kind: "machine-count", componentId: component.id });
-    if (!recipe || rpm === undefined || (machineCount === undefined && stressImpactPerMachine(recipe) !== 0 && rpm !== 0)) continue;
-    const actualStress = stressImpactPerMachine(recipe) * Math.abs(rpm) * (machineCount ?? 0);
+    if (!recipe || (recipe.machine !== "spout" && rpm === undefined)) continue;
+    const stressPerRpm = stressImpactPerMachine(recipe);
+    if (machineCount === undefined && stressPerRpm !== 0 && rpm !== 0) continue;
+    const actualStress = stressPerRpm * Math.abs(rpm ?? 0) * (machineCount ?? 0);
     for (const constraint of plant.constraints) {
       if (constraint.kind !== "bound" || constraint.target.kind !== "stress" || constraint.target.componentId !== component.id) continue;
       const violated = constraint.relation === "equals" ? !nearlyEqual(actualStress, constraint.value)

@@ -40,7 +40,8 @@ export function plantProcessMetrics(plant: Plant, componentId: string, recipe: R
       } catch { /* An unavailable operating condition leaves machine count unknown. */ }
     }
   }
-  const stress = recipe && rpm !== undefined && machineCount !== undefined ? calculateStressImpact(recipe, rpm, machineCount) : undefined;
+  const stress = recipe?.machine === "spout" ? 0
+    : recipe && rpm !== undefined && machineCount !== undefined ? calculateStressImpact(recipe, rpm, machineCount) : undefined;
   return {
     rpm,
     machineCount,

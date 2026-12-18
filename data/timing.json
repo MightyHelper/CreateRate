@@ -38,6 +38,10 @@
     "processingTimeTicks": 150,
     "itemsPerProcessingStep": 16
   },
+  "spout": {
+    "fillingTicks": 20,
+    "applyAtRemainingTicks": 5
+  },
   "crushingWheels": {
     "rpmMultiplier": 4,
     "stackSizeLogBase": 2,
