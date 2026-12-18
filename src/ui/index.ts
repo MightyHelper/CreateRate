@@ -436,6 +436,7 @@ $("#plant-canvas").addEventListener("contextmenu", (event) => {
     return;
   }
   if (target.dataset.component !== undefined) {
+    lastTap = undefined;
     gestureFramework.dispatch("component.edit", { id: target.dataset.component });
   }
 });
@@ -1282,14 +1283,6 @@ function selectTappedComponent(component: PlantComponent, point: Point, ctrlKey:
       : `Storage pool · ${component.resource.id}${pointerType === "mouse" ? "" : " · Tap again to edit"}`);
     return;
   }
-  if (wasPopoverOpen) {
-    lastTap = undefined;
-    selectionPopoverOpen = false;
-    selected = component.id;
-    selectedIds.clear(); selectedIds.add(component.id);
-    render();
-    return;
-  }
   if (registerTap(`boundary:${component.id}`, point, ctrlKey)) {
     selectionPopoverOpen = false;
     selected = component.id;
@@ -1298,8 +1291,15 @@ function selectTappedComponent(component: PlantComponent, point: Point, ctrlKey:
     window.setTimeout(() => gestureFramework.dispatch(ctrlKey ? "boundary.expand-reverse" : "boundary.expand", { component }), 0);
     return;
   }
-  if (touchEdit) {
+  if (wasPopoverOpen) {
     lastTap = undefined;
+    selectionPopoverOpen = false;
+    selected = component.id;
+    selectedIds.clear(); selectedIds.add(component.id);
+    render();
+    return;
+  }
+  if (touchEdit) {
     gestureFramework.dispatch("component.edit", { id: component.id });
     return;
   }

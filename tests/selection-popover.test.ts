@@ -284,7 +284,7 @@ test("tapping an already-selected node on touch opens the inline pop-out", () =>
   assert.equal(selectionInfo.hidden, true, "tapping the node while its pop-out is open should close it");
 });
 
-test("dismissing a source/sink inline pop-out quickly on touch does not open the recipe picker", async () => {
+test("dismissing a source/sink inline pop-out on touch without a matching tap does not open the recipe picker", async () => {
   const recipePicker = getElement("#recipe-picker")!;
   recipePicker.open = false;
   rightClick(makeComponentTarget("src-1"));
@@ -293,7 +293,22 @@ test("dismissing a source/sink inline pop-out quickly on touch does not open the
   tap(makeComponentTarget("src-1"), "touch");
   await new Promise<void>((resolve) => setTimeout(resolve, 10));
   assert.equal(selectionInfo.hidden, true, "tapping the source while its pop-out is open should close it");
-  assert.equal(recipePicker.open, false, "dismissing the editor must not trigger boundary double-tap expansion");
+  assert.equal(recipePicker.open, false, "dismissing an editor without a prior tap must not trigger boundary expansion");
+});
+
+test("double-tapping an already-selected source on touch still opens the recipe picker", async () => {
+  const recipePicker = getElement("#recipe-picker")!;
+  recipePicker.open = false;
+  pressKey("Escape");
+  leftClick(makeComponentTarget("src-1"), 360, 260);
+  assert.equal(selectionInfo.hidden, true);
+
+  tap(makeComponentTarget("src-1"), "touch", 400, 260);
+  tap(makeComponentTarget("src-1"), "touch", 400, 260);
+  await new Promise<void>((resolve) => setTimeout(resolve, 10));
+  assert.equal(selectionInfo.hidden, true, "double-tap should close the inline editor");
+  assert.equal(recipePicker.open, true, "double-tap on an already-selected source should still expand it");
+  recipePicker.close();
 });
 
 test("inline pop-out stays clear of the right-hand summary rail when positioned near the right edge", () => {
