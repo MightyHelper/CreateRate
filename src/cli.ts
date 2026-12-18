@@ -1,7 +1,9 @@
 import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
-import { listItemIcons } from "./recipes.ts";
+import { listItemIcons, listRecipes } from "./recipes.ts";
 import { throughputWarningText } from "./core/transport-throughput.ts";
+import { createRecipeChainPlanner } from "./core/recipe-chain.ts";
+import { plantProcessMetrics } from "./core/plant-analysis.ts";
 import {
   HEATED_BLAZE_FUELS,
   analyzePlantRates,
@@ -29,7 +31,8 @@ try {
   const options = parseOptions(args, command === "capacity"
     ? ["--rpm", "--stack-size", "--input", "--target"]
     : command === "time" ? ["--rpm", "--stack-size"]
-      : command === "rates" ? ["--blaze-fuel"] : []);
+      : command === "rates" ? ["--blaze-fuel"]
+        : command === "chain" ? ["--target", "--recipe"] : []);
 
   if (command === "recipes") {
     if (args[0] === "unresolved") showUnresolvedRecipes();
@@ -59,6 +62,8 @@ try {
     showCapacity(recipe, capacity, rpm, stackSize);
   } else if (command === "rates") {
     showRates(required(args[0], "plant YAML file"), options);
+  } else if (command === "chain") {
+    showChain(required(args[0], "resource id"), options);
   } else if (command === "terminal") {
     showTerminalDiagnostics();
   } else {
@@ -68,6 +73,32 @@ try {
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error));
   process.exitCode = 1;
+}
+
+function showChain(item: string, options: Map<string, string[]>): void {
+  const type = item.startsWith("fluid:") ? "fluid" : "item";
+  const id = item.replace(/^(fluid|item):/, "");
+  const perMinute = numberOption(options, "--target");
+  let index = 0;
+  const { plant, cycleInputs } = createRecipeChainPlanner(listRecipes()).build(
+    { type, id }, perMinute, (prefix) => `${prefix}-${++index}`, options.get("--recipe")?.at(-1),
+  );
+  const analysis = analyzePlantRates(plant);
+  console.log(`Target: ${item} at ${formatNumber(perMinute)} ${type === "fluid" ? "mB" : "items"}/min`);
+  for (const component of plant.components) {
+    if (component.kind === "process") {
+      const { machineCount } = plantProcessMetrics(plant, component.id, getRecipe(component.recipeId), analysis);
+      console.log(`  ${component.id}: ${component.recipeId} · ${machineCount ?? "?"} machine(s)`);
+    } else {
+      console.log(`  ${component.id}: ${component.kind === "supply" ? "raw input" : "output"} ${component.resource.id}`);
+    }
+  }
+  const rates = new Map(analysis.connectionRates.map(({ connectionId, rate }) => [connectionId, rate]));
+  for (const { id, from, to } of plant.connections) {
+    console.log(`  ${from.componentId} -> ${to.componentId} · ${from.resource.id}: ${formatRate(rates.get(id))}`);
+  }
+  if (cycleInputs.length) console.log(`Cycle stopped at ${cycleInputs.join(", ")} (raw input)`);
+  if (analysis.issues.length) throw new Error(analysis.issues.join("; "));
 }
 
 function showRates(file: string, options: Map<string, string[]>): void {
@@ -407,6 +438,7 @@ Commands:
   recipes <item|fluid> | recipes unresolved
   time <recipe> [--rpm <rpm>] [--stack-size <items>]
   capacity <recipe> [--rpm <rpm>] [--stack-size <items>] --input <item>=<items/min>... --target <output/min>
+  chain <item|fluid> --target <output/min> [--recipe <producing recipe>]
   rates <plant.yaml|-> [--blaze-fuel <fuel|off>]  Resolve rates from a file or stdin
   terminal              Show terminal feature detection and an icon sample
 

@@ -1,6 +1,9 @@
 import { strict as assert } from "node:assert";
 import { deletePlantFlow, deletePlantSelection, ensurePlantOutputDestinations } from "../src/core/plant-editing.ts";
-import type { Plant } from "../src/plant.ts";
+import { analyzePlantRates, plantProcessMetrics } from "../src/core/plant-analysis.ts";
+import { createRecipeChainPlanner } from "../src/core/recipe-chain.ts";
+import type { Plant, Resource } from "../src/plant.ts";
+import type { Recipe } from "../src/recipes.ts";
 
 const resource = { type: "item" as const, id: "minecraft:iron_ingot" };
 const port = (componentId: string, direction: "input" | "output") => ({ componentId, direction, resource });
@@ -284,3 +287,50 @@ assert.ok(!repaired.plant.constraints.some(({ id }) => id === "loop-rate"));
 const alternativeLoopRecipe = { ...loopRecipe, inputs: [{ type: "item" as const, id: "#metals", alternatives: [resource.id, gold.id], amount: 1 }] };
 const alternativeLoop: Plant = { ...incompatibleLoop, connections: [{ ...incompatibleLoop.connections[0], to: { componentId: "p", direction: "input", resource: alternativeLoopRecipe.inputs[0] } }] };
 assert.deepEqual(ensurePlantOutputDestinations(alternativeLoop, { createId, findRecipe: () => alternativeLoopRecipe as never }).removedConnectionIds, []);
+
+const item = (id: string): Resource => ({ type: "item", id });
+const make = (id: string, output: Resource, inputs: Recipe["inputs"], outputs: Recipe["outputs"] = [{ resource: output, amount: 1 }]): Recipe =>
+  ({ id, output, inputs, outputs, outputAmount: 1, machine: "mechanical_press", method: "pressing" });
+const sheet = item("sheet"), ore = item("ore"), slag = item("slag"), stone = item("stone"), sand = item("sand");
+const metal = { ...item("#metal"), alternatives: [gold.id, resource.id] };
+const press = make("press", sheet, [{ ...metal, amount: 2 }]);
+const smelt = make("a-smelt", resource, [{ ...ore, amount: 3 }], [{ resource, amount: 2, chance: 0.5 }, { resource: slag, amount: 2 }]);
+const wash = make("b-wash", resource, [{ ...sand, amount: 4 }]);
+const dig = make("dig", ore, [{ ...stone, amount: 2 }]);
+const recycle = make("recycle", stone, [{ ...sheet, amount: 1 }]);
+const chainRecipes = [press, smelt, wash, dig, recycle];
+const planner = createRecipeChainPlanner(chainRecipes);
+const planned = planner.build(sheet, 60, createId);
+assert.deepEqual(planner.alternatives(resource).map(({ id }) => id), [smelt.id, wash.id]);
+assert.deepEqual(planned.cycleInputs, [sheet.id]);
+const lookup = new Map(chainRecipes.map((entry) => [entry.id, entry]));
+const analysis = analyzePlantRates(planned.plant, lookup);
+assert.equal(analysis.status, "balanced", analysis.issues.join("; "));
+const rateOn = (graph: Plant, resource: Resource) => {
+  const connection = graph.connections.find(({ from }) => from.resource.id === resource.id)!;
+  const rate = analyzePlantRates(graph, lookup).connectionRates.find(({ connectionId }) => connectionId === connection.id)?.rate;
+  return rate?.state === "derived" || rate?.state === "constrained" ? rate.perMinute : undefined;
+};
+assert.equal(rateOn(planned.plant, resource), 120);
+assert.equal(rateOn(planned.plant, ore), 360);
+assert.equal(rateOn(planned.plant, slag), 240);
+const smeltNode = planned.plant.components.find((component) => component.kind === "process" && component.recipeId === smelt.id)!;
+assert.ok((plantProcessMetrics(planned.plant, smeltNode.id, smelt, analysis).machineCount ?? 0) > 0);
+const downstreamFlow = planned.plant.connections.find(({ from }) => from.componentId === smeltNode.id && from.resource.id === resource.id)!;
+const swapped = planner.swap(planned.plant, smeltNode.id, wash.id, createId);
+assert.equal(swapped.plant.connections.find(({ id }) => id === downstreamFlow.id)?.to, downstreamFlow.to);
+assert.ok(swapped.plant.components.some(({ id }) => id === planned.rootId));
+assert.ok(!swapped.plant.components.some(({ id }) => id === smeltNode.id));
+assert.deepEqual(swapped.plant.constraints.filter(({ target }) => target.kind === "port-rate"), planned.plant.constraints.filter(({ target }) => target.kind === "port-rate"));
+assert.equal(rateOn(swapped.plant, resource), 120);
+assert.equal(rateOn(swapped.plant, sand), 480);
+assert.deepEqual(swapped.cycleInputs, []);
+assert.equal(planner.swapOptions({ ...planned.plant, constraints: [...planned.plant.constraints, {
+  id: "custom", kind: "bound", relation: "at-least", value: 3, target: { kind: "machine-count", componentId: smeltNode.id },
+}] }, smeltNode.id), undefined);
+
+const raw = planner.build(sand, 20, createId);
+assert.deepEqual(raw.plant.components.map(({ kind }) => kind), ["supply", "demand"]);
+assert.equal(rateOn(raw.plant, sand), 20);
+assert.throws(() => planner.build(sand, 0, createId), /greater than zero/);
+assert.throws(() => planner.build(sand, 20, createId, smelt.id), /cannot produce/);

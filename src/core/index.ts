@@ -1,5 +1,6 @@
 export * from "../plant.ts";
 export { analyzePlantRates, plantProcessMetrics, plantQuantityState } from "./plant-analysis.ts";
+export { createRecipeChainPlanner } from "./recipe-chain.ts";
 export { machineLayoutForRecipe } from "./machine-layout.ts";
 export type { MachineLayout } from "./machine-layout.ts";
 export { defaultRateDisplayUnits, displayToPerMinuteRate, itemsPerStack, normalizeRateDisplayUnits, perMinuteToDisplayRate, rateDisplayUnit, ratePeriods } from "./rate-units.ts";

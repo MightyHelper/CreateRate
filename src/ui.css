@@ -238,6 +238,8 @@ main { position: absolute; inset: 0; }
 .constraint-check input { width: 20px; height: 20px; accent-color: #9bd0a4; }
 .constraint-form footer span { flex: 1; }
 .constraint-error { margin: 0; color: #ffaaa0; }
+#chain-target-item { color: var(--accent); overflow-wrap: anywhere; }
+#chain-target-form :is(input, select) { width: 100%; min-width: 0; min-height: 42px; padding: 0 10px; border: 1px solid #4b584e; border-radius: 8px; color: inherit; background: #101411; }
 
 .edge { fill: none; stroke: #7f9082; stroke-width: 3; marker-end: url(#arrowhead); vector-effect: non-scaling-stroke; }
 .edge.secondary { opacity: .2; stroke-dasharray: 7 5; }

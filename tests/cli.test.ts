@@ -14,6 +14,17 @@ function run(args: string[]) {
   return result;
 }
 
+test("chain expands a target and reports the selected producer and rates", () => {
+  const result = run(["chain", "create:andesite_alloy", "--target", "60", "--recipe", recipe]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /Target: create:andesite_alloy at 60 items\/min/);
+  assert.match(result.stdout, /create:mixing\/andesite_alloy · \d+ machine\(s\)/);
+  assert.match(result.stdout, /-> sink-1 · create:andesite_alloy: 60\/min/);
+  const invalid = run(["chain", "create:andesite_alloy", "--target", "0"]);
+  assert.equal(invalid.status, 1);
+  assert.match(invalid.stderr, /Target rate must be greater than zero/);
+});
+
 test("reports optional Blaze Burner fuel rates with --blaze-fuel", () => {
   const fixture = fileURLToPath(new URL("../tests/resources/blaze-burner-fuel.yaml", import.meta.url));
   const off = run(["rates", fixture]);

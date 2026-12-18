@@ -42,6 +42,18 @@ element("#item-picker").handlers.close();
 element("#item-picker").handlers.close();
 assert.equal(cancelled, 1);
 
+let pickedTarget: typeof picked;
+pickers.openTargetPicker((item) => { pickedTarget = item; });
+assert.equal(element("#item-picker-title").textContent, "Choose a target item or fluid");
+assert.match(element("#item-options").innerHTML, /data-item-kind="target"/);
+assert.doesNotMatch(element("#item-options").innerHTML, /data-item-kind="supply"/);
+element("#item-options").handlers.click({ target: { closest: () => ({ dataset: { itemKind: "target", itemType: "item", itemId: "shared" } }) } });
+assert.deepEqual(pickedTarget, { type: "item", id: "shared" });
+assert.deepEqual(picked, paintVariants[1]);
+pickers.openItemPicker({ x: 0, y: 0 });
+assert.match(element("#item-options").innerHTML, /data-item-kind="supply"/);
+assert.doesNotMatch(element("#item-options").innerHTML, /data-item-kind="target"/);
+
 let firstResultClicks = 0, prevented = 0;
 const pressEnter = (search: string) => element(search).handlers.keydown({ key: "Enter", preventDefault: () => { prevented++; } });
 for (const [search, options, choice] of [
