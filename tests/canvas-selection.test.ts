@@ -163,6 +163,7 @@ Object.assign(globalThis, {
   document: { querySelector: startupNode, querySelectorAll: () => [], hidden: true, addEventListener() {} },
   window: { addEventListener() {} },
   MutationObserver: class { observe() {} },
+  ResizeObserver: class { observe() {} },
   matchMedia: () => ({ matches: false }),
   localStorage: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value) },
   fetch: async (url: string) => url === "build/browser-recipes.json" ? Response.json([]) : new Response(null, { status: 404 }),

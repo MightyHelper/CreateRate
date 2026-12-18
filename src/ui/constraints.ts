@@ -117,7 +117,7 @@ export function createConstraintUi(dependencies: Dependencies) {
     const presets = target.kind === "rpm" ? `<div class="selection-presets" role="group" aria-label="RPM gear-ratio presets">
       ${RPM_PRESETS.map((rpm) => `<button type="button" data-rpm-preset="${rpm}" aria-pressed="${rpm === exact}" aria-label="Set ${rpm} RPM${targets.length > 1 ? " for all selected nodes" : ""}"${rpm < minimumRpm ? ` disabled title="Requires at least ${minimumRpm} RPM"` : ""}>${rpm}</button>`).join("")}</div>` : "";
     return `<form class="selection-field" data-inline-targets="${data}" novalidate>
-      <label><span>${esc(label)}${resource ? `<small>${esc(unit)}</small>` : ""}</span><input type="number" min="0" step="${isDiscretePlantQuantity(target) ? "1" : "any"}" aria-label="${esc(label)}${resource ? ` (${esc(unit)})` : ""}" value="${exact === undefined ? "" : editingValue(exact, resource)}" placeholder="${mixed ? "Mixed" : "Not set"}"></label>
+      <label><span>${esc(label)}${resource ? `<small>${esc(unit)}</small>` : ""}</span><input type="text" inputmode="decimal" aria-label="${esc(label)}${resource ? ` (${esc(unit)})` : ""}" value="${exact === undefined ? "" : editingValue(exact, resource)}" placeholder="${mixed ? "Mixed" : "Not set"}"></label>
       <button type="submit">${applyLabel}</button>${advanced}
       ${presets}<p class="constraint-error" role="alert" hidden></p>
     </form>`;
@@ -293,6 +293,7 @@ function readNumber(input: HTMLInputElement): number | undefined {
   if (input.validity.badInput) throw new Error("Enter a valid number");
   const raw = input.value.trim();
   if (!raw) return undefined;
+  if (!/^-?(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?$/i.test(raw)) throw new Error("Enter a valid number");
   const value = Number(raw);
   if (!Number.isFinite(value) || value < 0) throw new Error("Values must be finite and non-negative");
   return value;

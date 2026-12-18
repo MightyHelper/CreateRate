@@ -165,6 +165,19 @@ function inlineForm(targets: PlantQuantityRef[], value: string) {
   };
   return { form, error, submit: () => element("#selection-controls").handlers.submit({ target: form, preventDefault() {} }) };
 }
+const flowRate: PlantQuantityRef = { kind: "connection-rate", connectionId: "flow" };
+assert.doesNotMatch(paintUi.controlsFor([mixer]), /type="number"/);
+assert.match(paintUi.controlsFor([mixer]), /type="text" inputmode="decimal"/);
+for (const targets of [[machines(mixer.id)], [rpm(mixer.id)], [target], [flowRate], [machines(mixer.id), machines(second.id)]]) {
+  for (const value of ["1.", "-3", "abc"]) {
+    const invalid = inlineForm(targets, value);
+    const before = plant;
+    invalid.submit();
+    assert.equal(plant, before, `${targets[0].kind} must not commit ${value}`);
+    assert.equal(invalid.error.hidden, false);
+    assert.match(invalid.error.textContent, /valid number|non-negative/);
+  }
+}
 const bulkMachines = inlineForm([machines(mixer.id), machines(second.id)], "3");
 bulkMachines.submit();
 assert.equal(bulkMachines.error.hidden, true);
@@ -186,3 +199,7 @@ const preset = { dataset: { rpmPreset: String(RPM_PRESETS[2]) }, closest: () => 
 element("#selection-controls").handlers.click({ target: { closest: () => preset } });
 assert.equal(inlineRpm.error.hidden, true);
 assert.deepEqual(exactValues(), [3, 3, 7680, 64, 64]);
+const fractionalRate = inlineForm([target], "0.5");
+fractionalRate.submit();
+assert.equal(fractionalRate.error.hidden, true);
+assert.deepEqual(exactValues(), [3, 3, 64, 64, 1920]);

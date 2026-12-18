@@ -158,6 +158,7 @@ const gestureFramework = createGestureFramework({
 });
 dispatchGesture = (id, payload) => gestureFramework.dispatch(id, payload);
 new MutationObserver(() => updateGestureHelp()).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["open"] });
+new ResizeObserver(positionSelectionUi).observe($("#selection-info"), { box: "border-box" });
 document.querySelectorAll<HTMLButtonElement>("dialog button[value='cancel']").forEach((button) => {
   button.addEventListener("click", (event) => { event.preventDefault(); gestureFramework.dispatch("dialog.close"); });
 });
