@@ -471,11 +471,14 @@ function updateCanvasAndSelectionView() {
 }
 
 function dismissSelection() {
-  const restoreFocus = $("#selection-info").contains(document.activeElement);
-  const id = selected || selectedIds.values().next().value;
-  const attribute = selectedIds.size ? "data-component" : "data-edge";
+  const active = document.activeElement;
+  const focusedGroup = world.contains(active) ? active?.closest<SVGGElement>("g[data-edge], g[data-component]") : undefined;
+  const id = focusedGroup
+    ? focusedGroup.dataset.component ?? focusedGroup.dataset.edge
+    : $("#selection-info").contains(active) ? selected || selectedIds.values().next().value : undefined;
+  const attribute = (focusedGroup ? focusedGroup.dataset.component !== undefined : selectedIds.size) ? "data-component" : "data-edge";
   gestureFramework.dispatch("background.deselect");
-  if (restoreFocus && id) world.querySelector<SVGGElement>(`g[${attribute}="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
+  if (id) world.querySelector<SVGGElement>(`g[${attribute}="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
 }
 
 function activeFlowIds(): ReadonlySet<string> {

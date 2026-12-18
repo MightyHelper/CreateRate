@@ -142,13 +142,34 @@ assert.deepEqual([...marqueeSelection(marqueeState, ...inside)], ["supply", "dem
 
 // The browser entry point must frame a restored plant on startup.
 const startupElements = new Map<string, ReturnType<typeof startupElement>>();
-function startupElement() {
+let activeElement: unknown;
+let flowGroup: ReturnType<typeof makeFlowGroup>;
+function makeFlowGroup() {
   return {
-    innerHTML: "", textContent: "", hidden: false,
+    dataset: { edge: "saved-flow" },
+    closest: (selector: string) => selector === "g[data-edge], g[data-component]" ? flowGroup : null,
+    matches: (selector: string) => selector === "[data-edge], g[data-component]" || selector === "g[data-edge]",
+    focus: () => { activeElement = flowGroup; },
+  };
+}
+function startupElement() {
+  let markup = "";
+  return {
+    get innerHTML() { return markup; },
+    set innerHTML(value: string) {
+      markup = value;
+      if (this === startupElements.get("#world")) {
+        if (activeElement === flowGroup) activeElement = undefined;
+        flowGroup = makeFlowGroup();
+      }
+    },
+    textContent: "", hidden: false,
     attributes: new Map<string, string>(),
     addEventListener() {},
     setAttribute(name: string, value: string) { this.attributes.set(name, value); },
     getBoundingClientRect: () => ({ width: 800, height: 600 }),
+    contains(element: unknown) { return this === startupElements.get("#world") && element === flowGroup; },
+    querySelector: (selector: string) => selector === 'g[data-edge="saved-flow"]' ? flowGroup : null,
   };
 }
 function startupNode(selector: string) {
@@ -162,8 +183,8 @@ const storage = new Map([
   ["createrate:positions", JSON.stringify({ "saved-source": { x: 4000, y: 3000 } })],
 ]);
 Object.assign(globalThis, {
-  document: { querySelector: startupNode, querySelectorAll: () => [], hidden: true, addEventListener() {} },
-  window: { addEventListener() {} },
+  document: { querySelector: startupNode, querySelectorAll: () => [], hidden: true, addEventListener() {}, get activeElement() { return activeElement; } },
+  window: new EventTarget(),
   MutationObserver: class { observe() {} },
   ResizeObserver: class { observe() {} },
   matchMedia: () => ({ matches: false }),
@@ -219,4 +240,22 @@ test("a visible flow segment anchors the rate pop-out when its midpoint is offsc
   start = -1500;
   position();
   assert.equal(panel.hidden, true, "a fully offscreen flow does not reserve canvas space");
+});
+
+test("Escape restores flow focus so Space can select it again", () => {
+  const key = (value: string) => {
+    const event = new Event("keydown", { cancelable: true });
+    Object.defineProperties(event, { key: { value }, target: { value: activeElement } });
+    window.dispatchEvent(event);
+    assert.equal(event.defaultPrevented, true);
+  };
+  startupNode("#canvas-menu-items")!.hidden = true;
+  flowGroup.focus();
+  key(" ");
+  const selectedGroup = flowGroup;
+  key("Escape");
+  assert.notEqual(flowGroup, selectedGroup, "deselection replaces the SVG element");
+  assert.equal(activeElement, flowGroup, "focus should be restored to the replacement flow");
+  key(" ");
+  assert.equal(activeElement, flowGroup);
 });
