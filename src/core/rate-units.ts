@@ -38,7 +38,12 @@ export function perMinuteToDisplayRate(value: number, resource: Resource, displa
 }
 
 export function displayToPerMinuteRate(value: number, resource: Resource, display: RateDisplayUnits): number {
-  return value * amountScale(resource, display) / periods.get(display.period)!.minutes;
+  const amount = amountScale(resource, display);
+  const minutes = periods.get(display.period)!.minutes;
+  if (amount === minutes) return value;
+  const perMinute = value * amount / minutes;
+  const nearestInteger = Math.round(perMinute);
+  return Math.abs(perMinute - nearestInteger) <= Number.EPSILON * Math.abs(nearestInteger) ? nearestInteger : perMinute;
 }
 
 export function rateDisplayUnit(resource: Resource, display: RateDisplayUnits): string {

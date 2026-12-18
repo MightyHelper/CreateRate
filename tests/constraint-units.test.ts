@@ -1,7 +1,8 @@
 import { strict as assert } from "node:assert";
+import { test } from "node:test";
 import type { Plant, PlantQuantityRef } from "../src/plant.ts";
 import type { Recipe } from "../src/recipes.ts";
-import type { RateDisplayOverrides } from "../src/core/rate-units.ts";
+import type { RateDisplayOverrides, RateDisplayUnits } from "../src/core/rate-units.ts";
 import { evaluateNumericExpression } from "../src/ui/numeric-expression.ts";
 
 assert.equal(evaluateNumericExpression("9 * 3.38"), 30.42);
@@ -11,6 +12,9 @@ assert.equal(evaluateNumericExpression("2 + 3 * 4"), 14);
 assert.equal(evaluateNumericExpression(" (2 + 3) * -(-.5 + 1.) "), -2.5);
 assert.equal(evaluateNumericExpression("20 / 2 / 5 - 1 - 0.5"), 0.5);
 assert.equal(evaluateNumericExpression("1.2345678901234567e-12"), 1.2345678901234567e-12);
+assert.equal(evaluateNumericExpression("9007199254740993"), 9007199254740992);
+assert.equal(evaluateNumericExpression("1e-324 * 5"), Number.MIN_VALUE);
+assert.equal(evaluateNumericExpression("1.7976931348623157e308"), Number.MAX_VALUE);
 for (const invalid of ["1e", "1 +", "1 2", "2**3", "(2+3", "2+3)", "2(3)", "2*x", "Math.PI", "1/0", "0/0", "1e308 * 2", "1e309", "(".repeat(129) + "1" + ")".repeat(129)]) {
   assert.throws(() => evaluateNumericExpression(invalid), Error, invalid);
 }
@@ -224,6 +228,40 @@ assert.equal(element("#constraint-editor").open, false);
 assert.ok(plant.constraints.some((constraint) => constraint.kind === "bound" && constraint.relation === "equals" && constraint.value === 7));
 assert.ok(plant.constraints.some((constraint) => constraint.kind === "integer"));
 setRateDisplayUnits({ amount: "stacks", period: "minute" });
+
+const buckets = { amount: "items", period: "minute", fluidAmount: "buckets" } as const;
+const items = { amount: "items", period: "minute" } as const;
+const rateCases: { unit: string; rate: string; bounds: number[]; integer: boolean; units: RateDisplayUnits; displayMinimum?: string; displayMaximum?: string; blurred?: string }[] = [
+  { unit: "B/min", rate: "1.2 - 1.1", bounds: [100], integer: true, units: buckets, blurred: "0.1" },
+  { unit: "B/min", rate: "1.001", bounds: [1001, 1001, 1001], integer: true, units: buckets, displayMinimum: "1.001", displayMaximum: "1.001" },
+  { unit: "B/s", rate: "1/3", bounds: [20000], integer: true, units: { ...buckets, period: "second" } },
+  { unit: "B/min", rate: "1.01 - 1", bounds: [10], integer: true, units: buckets, blurred: "0.01" },
+  { unit: "items/h", rate: "1 + 1", bounds: [2 / 60, 2 / 60], integer: false, units: { ...items, period: "hour" }, displayMinimum: "2" },
+  { unit: "items/min", rate: "0.3 - 0.2", bounds: [0.1, 0.1], integer: false, units: items, displayMinimum: "0.1" },
+  { unit: "items/min", rate: "0.07 * 100", bounds: [7], integer: true, units: items },
+  { unit: "items/min", rate: "1 / 3 * 3 - 1", bounds: [0], integer: false, units: items, blurred: "0" },
+  { unit: "items/min", rate: "1 - 1 / 3 * 3", bounds: [0, 0], integer: false, units: items, displayMaximum: "0", blurred: "0" },
+];
+for (const { unit, rate, bounds, integer, units, displayMinimum, displayMaximum, blurred } of rateCases) {
+  for (const blur of [false, true]) {
+    await test(`${rate} ${unit} saves ${blur ? "after blur" : "without blur"}`, () => {
+      ui.close();
+      plant = { ...plant, constraints: [] };
+      const quantity = units.fluidAmount ? flow : target;
+      overrides[rateDisplayKey(quantity)!] = units;
+      ui.open(quantity);
+      element("#constraint-integer").checked = integer;
+      equals.value = rate;
+      minimum.value = displayMinimum ?? "";
+      maximum.value = displayMaximum ?? "";
+      if (blur) equals.handlers.blur();
+      form.handlers.submit({ preventDefault() {} });
+      assert.equal(element("#constraint-editor").open, false, element("#constraint-error").textContent);
+      if (blur && blurred) assert.equal(equals.value, blurred);
+      assert.deepEqual(plant.constraints.flatMap((c) => c.kind === "bound" ? [c.value] : []), bounds);
+    });
+  }
+}
 
 const paintRecipe: Recipe = {
   id: "railways:mixing/palettes/dye/gray_from_black_white",
