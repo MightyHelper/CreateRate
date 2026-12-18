@@ -45,7 +45,7 @@ import type { PlantRateAnalysis } from "../plant-analysis.ts";
 import { createConstraintUi } from "./constraints.ts";
 import { createPickers } from "./pickers.ts";
 import { evaluateNumericExpression } from "./numeric-expression.ts";
-import { canonicalizePortOrder, clampCanvasZoom, fitCanvasView, marqueeSelection, orderedPorts, portPoint, processGeometry, renderCanvas, renderCanvasInteractionPreview, renderCanvasMovement, renderRecipePreview, renderResourceIcon, resolveCanvasPort, updateCanvasView, updateEdgeTooltip } from "./canvas.ts";
+import { canonicalizePortOrder, clampCanvasZoom, fitCanvasView, marqueeSelection, orderedPorts, portPoint, processGeometry, renderCanvas, renderCanvasInteractionPreview, renderCanvasMovement, renderMachineIcon, renderRecipePreview, renderResourceIcon, resolveCanvasPort, updateCanvasView, updateEdgeTooltip } from "./canvas.ts";
 import type { CanvasState } from "./canvas.ts";
 import { flowWarningText, getRateDisplayUnits, pruneRateDisplayOverrides, rateUnitsFor } from "./rate-display.ts";
 import { createPlantSummaries, formatFuelRate } from "./plant-summaries.ts";
@@ -105,6 +105,8 @@ let gesture: { kind: "pan" | "move" | "duplicate" | "pending" | "pinch" | "box-s
 let dispatchGesture!: (id: string, payload?: unknown) => void;
 const summaries = createPlantSummaries(document, () => ({
   plant, recipesById, rateAnalysis, machineLayoutRules, rateDisplayUnits: getRateDisplayUnits(), rateDisplayOverrides, blazeFuel,
+  renderResourceIcon: (resource, size) => renderResourceIcon(resource, iconState(), size),
+  renderMachineIcon: (recipe, size) => renderMachineIcon(recipe, iconState(), size),
 }), positionSelectionUi, (next) => {
   blazeFuel = normalizeBlazeFuelSettings(next);
   saveBlazeFuel();
@@ -752,9 +754,13 @@ function updateAnimationPlayback() {
   });
 }
 
+function iconState() {
+  return { itemIcons, itemAnimations, itemModelIds, itemModels, machineModelIds, machineModels, machineLayoutRules };
+}
+
 function canvasState(): CanvasState {
   return {
-    svg, world, interactionPreview, plant, recipesById, itemIcons, itemAnimations, itemModelIds, itemModels, machineModelIds, machineModels, machineLayoutRules, rateAnalysis, rateDisplayUnits: getRateDisplayUnits(), rateDisplayOverrides, positions, portOrder, view, selectedIds, selectedFlowIds: activeFlowIds(),
+    ...iconState(), svg, world, interactionPreview, plant, recipesById, rateAnalysis, rateDisplayUnits: getRateDisplayUnits(), rateDisplayOverrides, positions, portOrder, view, selectedIds, selectedFlowIds: activeFlowIds(),
     pendingPort, previewPoint, reorderingPort: gesture?.kind === "port-reorder" ? gesture.port : undefined,
   };
 }
