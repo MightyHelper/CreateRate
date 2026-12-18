@@ -1,6 +1,8 @@
 import { strict as assert } from "node:assert";
+import { test } from "node:test";
 import { canvasDetailLevel, clampCanvasZoom, fitCanvasView, marqueeSelection, renderCanvas, updateCanvasView } from "../src/ui/canvas.ts";
 import type { CanvasState } from "../src/ui/canvas.ts";
+import { positionSelectionPopover } from "../src/ui/selection-position.ts";
 const resource = { type: "item" as const, id: "iron" };
 function node() {
   const attributes = new Map<string, string>();
@@ -173,3 +175,48 @@ await new Promise<void>((resolve) => setImmediate(resolve));
 const restoredWorld = startupNode("#world")!;
 assert.match(restoredWorld.innerHTML, /data-component="saved-source" transform="translate\(4000 3000\)"/);
 assert.equal(restoredWorld.attributes.get("transform"), "translate(-5652.5 -4272) scale(1.5)", "startup should center the saved source on the canvas");
+
+class TestRect {
+  constructor(readonly x: number, readonly y: number, readonly width = 0, readonly height = 0) {}
+  get left() { return this.x; }
+  get top() { return this.y; }
+  get right() { return this.x + this.width; }
+  get bottom() { return this.y + this.height; }
+}
+Object.assign(globalThis, { CSS: { escape: (value: string) => value }, DOMRect: TestRect });
+const positionViewport = { getBoundingClientRect: () => new TestRect(0, 0, 1440, 900) } as Element;
+const popover = () => ({ hidden: true, offsetWidth: 304, offsetHeight: 240, style: { transform: "", zIndex: "" } });
+
+test("selection pop-out stays clear of an open summary panel", () => {
+  const panel = popover() as unknown as HTMLElement;
+  const selectionWorld = { querySelector: () => ({ getBoundingClientRect: () => new TestRect(525, 240, 350, 150) }) } as unknown as Element;
+  const position = (summaryLeft?: number) => positionSelectionPopover(panel, selectionWorld, positionViewport, "node", new Set(["node"]), new Set(), summaryLeft);
+  const x = () => Number(panel.style.transform.match(/translate\((\d+)px/)?.[1]);
+  position();
+  const collapsedX = x();
+  const summaryLeft = 944;
+  assert.ok(collapsedX + panel.offsetWidth > summaryLeft, "fixture overlaps the area where the summary opens");
+  position(summaryLeft);
+  assert.equal(panel.hidden, false);
+  assert.ok(x() + panel.offsetWidth <= summaryLeft, "open summary must not cover the selection pop-out");
+  position();
+  assert.equal(x(), collapsedX);
+});
+
+test("a visible flow segment anchors the rate pop-out when its midpoint is offscreen", () => {
+  const panel = popover();
+  const transform = { a: 1, d: 1, b: 0, c: 0 };
+  let start = -1000;
+  const selectionWorld = { querySelector: () => ({
+    getScreenCTM: () => transform,
+    getTotalLength: () => 1400,
+    getPointAtLength: (length: number) => ({ matrixTransform: () => ({ x: start + length, y: 320 }) }),
+  }) } as unknown as Element;
+  const position = () => positionSelectionPopover(panel as unknown as HTMLElement, selectionWorld, positionViewport, "flow", new Set(), new Set(["flow"]));
+  position();
+  assert.equal(panel.hidden, false, "fit the rate pop-out beside a visible point on the selected flow");
+  assert.match(panel.style.transform, /translate\(\d+px, 320px\)/);
+  start = -1500;
+  position();
+  assert.equal(panel.hidden, true, "a fully offscreen flow does not reserve canvas space");
+});

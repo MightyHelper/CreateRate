@@ -15,7 +15,7 @@ type SummaryState = {
 };
 type EquipmentCount = { quantity?: DisplayQuantity; unresolved: boolean };
 
-export function createPlantSummaries(root: Document, getState: () => SummaryState) {
+export function createPlantSummaries(root: Document, getState: () => SummaryState, onPanelChange: () => void) {
   const views = Array.from(root.querySelectorAll<HTMLButtonElement>("[data-summary-toggle]"), (button) => ({
     button,
     panel: root.querySelector<HTMLElement>(`#${button.getAttribute("aria-controls")}`)!,
@@ -35,6 +35,7 @@ export function createPlantSummaries(root: Document, getState: () => SummaryStat
       view.button.setAttribute("aria-expanded", String(open));
     }
     render();
+    onPanelChange();
   }
   function close() {
     if (!active) return false;
@@ -48,7 +49,7 @@ export function createPlantSummaries(root: Document, getState: () => SummaryStat
     view.button.addEventListener("click", () => active === view ? close() : show(view));
     view.panel.querySelector("[data-summary-close]")!.addEventListener("click", close);
   }
-  return { render, close };
+  return { render, close, get activePanel() { return active?.panel; } };
 }
 
 function processRows({ plant, recipesById, rateAnalysis }: SummaryState) {

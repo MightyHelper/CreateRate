@@ -89,7 +89,7 @@ let gesture: { kind: "pan" | "move" | "duplicate" | "pending" | "pinch" | "box-s
 let dispatchGesture!: (id: string, payload?: unknown) => void;
 const summaries = createPlantSummaries(document, () => ({
   plant, recipesById, rateAnalysis, machineLayoutRules, rateDisplayUnits: getRateDisplayUnits(),
-}));
+}), positionSelectionUi);
 const constraintUi = createConstraintUi({
   getPlant: () => plant,
   setPlant: (next) => { plant = next; },
@@ -461,7 +461,8 @@ function renderSelectionUi() {
 }
 
 function positionSelectionUi() {
-  positionSelectionPopover($("#selection-info"), world, svg, selected, selectedIds, activeFlowIds());
+  const summaryLeft = summaries.activePanel?.getBoundingClientRect().left;
+  positionSelectionPopover($("#selection-info"), world, svg, selected, selectedIds, activeFlowIds(), summaryLeft);
 }
 
 function updateCanvasAndSelectionView() {
