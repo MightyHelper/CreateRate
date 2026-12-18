@@ -1,6 +1,6 @@
 import { addPlantConstraint, createPlant, resourceKey } from "../plant.ts";
 import type { Plant, PlantConnection, PortRef, Resource } from "../plant.ts";
-import { ingredientAccepts, ingredientConnectionAccepts, recipeOutputPorts } from "../recipe-queries.ts";
+import { ingredientAccepts, ingredientConnectionAccepts, ingredientForPort, recipeOutputPorts } from "../recipe-queries.ts";
 import type { Ingredient, Recipe } from "../recipes.ts";
 import { calculateTiming, requiredOperatingConditions } from "../timing.ts";
 import { byproductPrefix, defaultRecipeRpm, defaultRecipeStackSize, generatedByproductSinkId, isGeneratedByproductOutlet, isGeneratedOperatingConstraint, operatingPrefix } from "./recipe-defaults.ts";
@@ -14,6 +14,7 @@ class RecipeChainTooLarge extends Error {}
 type Producer = { recipe: Recipe; resource: Resource; timed: boolean; amount: number; outputCount: number };
 type Route = { cost: number; nodes: number; searchLimited?: true; production?: { producer: Producer; inputs: Route[]; partial: boolean } };
 type SearchResult = Route | { blocked: Set<string> };
+type SearchBudget = { remaining: number };
 type Swap = { output: PlantConnection; componentIds: Set<string>; connectionIds: Set<string> };
 type SwapAssessment = { reason: string } | { resource: Resource; recipes: Recipe[]; branch: Swap };
 type Path = { resources: Set<string>; recipes: Set<string> };
@@ -57,13 +58,17 @@ export function createRecipeChainPlanner(recipes: Recipe[]) {
     const cached = defaults.get(targetKey);
     if (cached) return cached;
     const memo = new Map<string, SearchResult>();
-    function search(wanted: Resource, ancestors: Resource[], recipePath: string[], budget: number, parentInputs?: Ingredient[]): SearchResult {
+    function search(wanted: Resource, ancestors: Resource[], budget: SearchBudget, parentInputs?: Ingredient[]): SearchResult {
       const key = resourceKey(wanted);
       const raw: Route = { cost: wanted.type === "fluid" ? 1 / 1000 : 1, nodes: 1 };
       const repeated = ancestors.filter((ancestor) => ingredientAccepts(wanted, ancestor)).map(resourceKey);
       const stop: SearchResult = repeated.length ? { blocked: new Set(repeated) } : raw;
       if (repeated.includes(key)) return stop;
-      const memoKey = JSON.stringify([key, wanted.alternatives, ancestors.map(resourceKey), recipePath, budget]);
+      const input = parentInputs && ingredientForPort(parentInputs, wanted);
+      const memoKey = JSON.stringify([
+        key, wanted.alternatives, input && [resourceKey(input), input.alternatives],
+        ancestors.map((ancestor) => [resourceKey(ancestor), ancestor.alternatives]), budget.remaining,
+      ]);
       const cached = memo.get(memoKey);
       if (cached) return cached;
 
@@ -90,17 +95,30 @@ export function createRecipeChainPlanner(recipes: Recipe[]) {
         return true;
       });
       const limited: Route = { ...raw, cost: 2 * raw.cost, searchLimited: true };
-      const count = ancestors.length < searchDepth ? Math.min(budget, choices.length) : 0;
+      const count = ancestors.length < searchDepth ? Math.min(budget.remaining, choices.length) : 0;
       let best: Route | undefined;
       let bestUntimed: Route | undefined;
       let bestPartial: Route | undefined;
       for (const [index, producer] of choices.slice(0, count).entries()) {
         const { recipe, resource, amount, timed, outputCount } = producer;
         const outputKey = resourceKey(resource);
-        const upstreamBudget = shareBudget(budget, count, index) - 1;
-        const inputs = recipe.inputs.map((input, index) =>
-          search(input, [...ancestors, resource], [...recipePath, recipe.id],
-            shareBudget(upstreamBudget, recipe.inputs.length, index), recipe.inputs));
+        budget.remaining--;
+        const upstreamBudget = { remaining: Math.floor(budget.remaining / (count - index)) };
+        const searchInput = (input: Ingredient, share: number) => {
+          const inputBudget = { remaining: share };
+          const result = search(input, [...ancestors, resource], inputBudget, recipe.inputs);
+          const used = share - inputBudget.remaining;
+          upstreamBudget.remaining -= used;
+          budget.remaining -= used;
+          return { result, share };
+        };
+        const branches = recipe.inputs.map((input, index) =>
+          searchInput(input, Math.ceil(upstreamBudget.remaining / (recipe.inputs.length - index))));
+        const inputs = branches.map(({ result, share }, index) => {
+          if ("blocked" in result || !isPartial(result) || upstreamBudget.remaining <= share) return result;
+          const retry = searchInput(recipe.inputs[index], upstreamBudget.remaining).result;
+          return "blocked" in retry || !isPartial(retry) || retry.cost < result.cost ? retry : result;
+        });
         if (!inputs.every((input): input is Route => !("blocked" in input))) {
           for (const input of inputs) if ("blocked" in input) {
             for (const dependency of input.blocked) if (dependency !== outputKey) blocked.add(dependency);
@@ -112,7 +130,7 @@ export function createRecipeChainPlanner(recipes: Recipe[]) {
         const byproduct = outputKey !== resourceKey(recipe.output);
         const cost = (inputs.reduce((sum, input, index) => sum + input.cost * recipe.inputs[index].amount, 0) + 0.1) / amount;
         if (ancestors.length && byproduct && cost > raw.cost) continue;
-        const partial = inputs.some((input) => input.searchLimited || input.production?.partial);
+        const partial = inputs.some(isPartial);
         const route = { cost, nodes, production: { producer, inputs, partial } };
         if (partial) {
           if (!bestPartial || cost < bestPartial.cost) bestPartial = route;
@@ -122,11 +140,8 @@ export function createRecipeChainPlanner(recipes: Recipe[]) {
           best = route;
         }
       }
-      const complete = best ?? bestUntimed;
       const acceptableRaw = ancestors.length && wanted.id.startsWith("#") && !blocked.size;
-      const preferredPartial = bestPartial && bestPartial.cost < (complete?.cost ?? Infinity) &&
-        (ancestors.length > 0 || !complete || bestPartial.production?.producer.timed === complete.production?.producer.timed);
-      const preferred = preferredPartial ? bestPartial : complete ?? bestPartial;
+      const preferred = best ?? bestUntimed ?? bestPartial;
       const result = acceptableRaw && (!preferred || preferred.cost > raw.cost) && count === choices.length
         ? raw
         : preferred ?? (blocked.size ? { blocked } : count < choices.length ? limited : raw);
@@ -134,7 +149,7 @@ export function createRecipeChainPlanner(recipes: Recipe[]) {
       return result;
     }
 
-    const result = search(target, [], [], searchLimit);
+    const result = search(target, [], { remaining: searchLimit });
     const route = "blocked" in result ? { cost: 1, nodes: 1 } : result;
     defaults.set(targetKey, route);
     return route;
@@ -333,8 +348,8 @@ export function createRecipeChainPlanner(recipes: Recipe[]) {
   return { alternatives, build, swapOptions, swap, defaultRecipe: (target: Resource) => defaultRoute(target).production?.producer.recipe };
 }
 
-function shareBudget(budget: number, count: number, index: number) {
-  return Math.floor(budget / count) + Number(index < budget % count);
+function isPartial(route: Route) {
+  return route.searchLimited === true || route.production?.partial === true;
 }
 
 function emptyPath(): Path {

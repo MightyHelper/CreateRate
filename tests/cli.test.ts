@@ -92,6 +92,19 @@ test("automatic activator rail expansion includes stick and redstone torch produ
   }
 });
 
+test("automatic expansion finds complete routes for precision mechanisms and mechanical arms", () => {
+  for (const item of ["create:precision_mechanism", "create:mechanical_arm"]) {
+    const result = run(["chain", item, "--target", "60"]);
+    assert.equal(result.status, 0, result.stderr);
+    assert.doesNotMatch(result.stdout, /unexpanded input|Automatic recipe search limit/);
+    assert.ok(result.stdout.includes(`-> sink-1 · ${item}: 60/min (derived)`), result.stdout);
+    if (item === "create:mechanical_arm") {
+      assert.match(result.stdout, /createrate:natural\/dripstone_lava/);
+      assert.doesNotMatch(result.stdout, /raw input minecraft:lava/);
+    }
+  }
+});
+
 test("reports optional Blaze Burner fuel rates with --blaze-fuel", () => {
   const fixture = fileURLToPath(new URL("../tests/resources/blaze-burner-fuel.yaml", import.meta.url));
   const off = run(["rates", fixture]);
