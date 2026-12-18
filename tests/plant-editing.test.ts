@@ -6,6 +6,7 @@ import { parsePlantTransferYaml, plantTransferYaml } from "../src/core/plant-tra
 import { createRecipeChainPlanner } from "../src/core/recipe-chain.ts";
 import type { Plant, Resource } from "../src/plant.ts";
 import type { Recipe } from "../src/recipes.ts";
+import type { ChainTargetResponse, ChainWorkerRequest } from "../src/ui/recipe-chain-worker.ts";
 
 const resource = { type: "item" as const, id: "minecraft:iron_ingot" };
 const port = (componentId: string, direction: "input" | "output") => ({ componentId, direction, resource });
@@ -304,7 +305,24 @@ const chainRecipes = [press, smelt, wash, dig, recycle];
 const planner = createRecipeChainPlanner(chainRecipes);
 const planned = planner.build(sheet, 60, createId, press.id);
 const automaticSheet = planner.build(sheet, 60, createId);
-const workerRoute = structuredClone(planner.defaultRoute(sheet));
+const replies: ChainTargetResponse[] = [];
+const workerScope = {
+  onmessage: (_event: { data: ChainWorkerRequest }) => {},
+  postMessage: (message: ChainTargetResponse) => replies.push(structuredClone(message)),
+};
+Object.defineProperty(globalThis, "self", { configurable: true, value: workerScope });
+try {
+  await import("../src/ui/recipe-chain-worker.ts");
+  workerScope.onmessage({ data: { recipes: structuredClone(chainRecipes) } });
+  workerScope.onmessage({ data: { id: 1, target: sheet } });
+} finally {
+  Reflect.deleteProperty(globalThis, "self");
+}
+const [workerReply] = replies;
+assert.equal(workerReply.id, 1);
+assert.ok(!("error" in workerReply));
+assert.deepEqual(workerReply.options, [{ id: press.id, method: press.method }]);
+const workerRoute = workerReply.route;
 const workerPlan = createRecipeChainPlanner([]).build(sheet, 60, createId, undefined, workerRoute);
 assert.deepEqual(
   workerPlan.plant.components.map((node) => node.kind === "process" ? node.recipeId : node.kind),

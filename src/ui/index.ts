@@ -54,7 +54,7 @@ import { positionSelectionPopover } from "./selection-position.ts";
 import { normalizeRateDisplayOverrides } from "../core/rate-units.ts";
 import { cancelDrag, createGestureFramework, exceedsDragThreshold, HOLD_MS, isDoubleTap, isDraggingComponent, movedPositions, portGesture, gestureContextPath as resolveGestureContext } from "./gestures.ts";
 import type { GestureContext, GestureModality, GestureState, Tap } from "./gestures.ts";
-import type { ChainTargetRequest, ChainTargetResponse } from "./recipe-chain-worker.ts";
+import type { ChainTargetRequest, ChainTargetResponse, ChainWorkerRequest } from "./recipe-chain-worker.ts";
 
 type Point = { x: number; y: number };
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
@@ -519,6 +519,7 @@ function configureChain(target: Resource) {
         chainWorker = undefined;
         showChainOptionsError("Could not start automatic recipe planning");
       };
+      chainWorker.postMessage({ recipes } satisfies ChainWorkerRequest);
     }
     chainWorker.postMessage(request);
   } catch {
