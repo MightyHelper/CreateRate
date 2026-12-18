@@ -101,7 +101,7 @@ let pendingPort: { componentId: string; direction: "input" | "output"; resource:
 let previewPoint: Point | undefined;
 let lastTap: Tap | undefined;
 const pointers = new Map<number, Point>();
-let gesture: { kind: "pan" | "move" | "duplicate" | "pending" | "pinch" | "box-select" | "link" | "reorder-or-link" | "port-reorder" | "flow"; id?: string; ids?: string[]; origins?: Record<string, Point>; port?: PortRef; pointerType?: string; button?: number; start: Point; origin: Point; timer?: number; moved?: boolean; background?: boolean; duplicated?: boolean; pinchDistance?: number; pinchScale?: number; constraintTarget?: PlantQuantityRef; initialPlant?: Plant; initialPositions?: Record<string, Point>; initialPortOrder?: typeof portOrder; initialSelected?: string; initialSelectedIds?: string[] } | undefined;
+let gesture: { kind: "pan" | "move" | "duplicate" | "pending" | "pinch" | "box-select" | "link" | "reorder-or-link" | "port-reorder" | "flow"; id?: string; ids?: string[]; origins?: Record<string, Point>; port?: PortRef; pointerType?: string; button?: number; start: Point; origin: Point; timer?: number; moved?: boolean; background?: boolean; duplicated?: boolean; wasSelected?: boolean; wasPopoverOpen?: boolean; pinchDistance?: number; pinchScale?: number; constraintTarget?: PlantQuantityRef; initialPlant?: Plant; initialPositions?: Record<string, Point>; initialPortOrder?: typeof portOrder; initialSelected?: string; initialSelectedIds?: string[] } | undefined;
 
 let dispatchGesture!: (id: string, payload?: unknown) => void;
 const summaries = createPlantSummaries(document, () => ({
@@ -150,7 +150,7 @@ const gestureFramework = createGestureFramework({
   "background.deselect": deselectCanvas,
   "background.add-process": ({ location }: { location: Point }) => openBackgroundPicker(false, location),
   "background.add-item": ({ location }: { location: Point }) => openBackgroundPicker(true, location),
-  "component.select": ({ component, point, ctrlKey, pointerType }: { component: PlantComponent; point: Point; ctrlKey: boolean; pointerType: string }) => selectTappedComponent(component, point, ctrlKey, pointerType),
+  "component.select": ({ component, point, ctrlKey, pointerType, wasSelected, wasPopoverOpen }: { component: PlantComponent; point: Point; ctrlKey: boolean; pointerType: string; wasSelected?: boolean; wasPopoverOpen?: boolean }) => selectTappedComponent(component, point, ctrlKey, pointerType, wasSelected, wasPopoverOpen),
   "component.edit": openComponentPopover,
   "component.move": startComponentMove,
   "component.cancel-drag": cancelNodeDrag,
@@ -679,7 +679,9 @@ function renderSelectionUi() {
 function positionSelectionUi() {
   const panel = $("#selection-info");
   if (!selectionPopoverOpen) { panel.hidden = true; return; }
-  const summaryLeft = summaries.activePanel?.getBoundingClientRect().left;
+  const summaryObstacle = summaries.activePanel ?? document.querySelector<HTMLElement>(".summary-rail");
+  const summaryRect = summaryObstacle?.getBoundingClientRect();
+  const summaryLeft = summaryRect && summaryRect.width > 0 ? summaryRect.left : undefined;
   positionSelectionPopover(panel, world, svg, selected, selectedIds, activeFlowIds(), summaryLeft);
 }
 
@@ -1127,7 +1129,7 @@ function pointerUp(event: PointerEvent) {
   } else {
     if (gesture?.kind === "pending" && !gesture.moved) {
       const component = plant.components.find(({ id }) => id === gesture!.id);
-      if (component) gestureFramework.dispatch("component.select", { component, point: screenPoint(event), ctrlKey: event.ctrlKey, pointerType: event.pointerType });
+      if (component) gestureFramework.dispatch("component.select", { component, point: screenPoint(event), ctrlKey: event.ctrlKey, pointerType: event.pointerType, wasSelected: gesture.wasSelected, wasPopoverOpen: gesture.wasPopoverOpen });
     }
     if (gesture?.kind === "move" && gesture.pointerType === "mouse" && !gesture.moved) {
       const component = plant.components.find(({ id }) => id === gesture!.id);
@@ -1231,8 +1233,10 @@ function startComponentDuplicate({ event, point, component }: { event: PointerEv
 function startComponentGesture(event: PointerEvent, point: Point, component: PlantComponent, duplicate: boolean, port?: PortRef) {
   const worldPoint = toWorld(point);
   const initialSelected = selected, initialSelectedIds = [...selectedIds];
+  const wasSelected = selectedIds.has(component.id);
+  const wasPopoverOpen = selectionPopoverOpen;
   svg.setPointerCapture(event.pointerId);
-  const ids = selectedIds.has(component.id) ? [...selectedIds] : [component.id];
+  const ids = wasSelected ? [...selectedIds] : [component.id];
   if (!port) {
     selectionPopoverOpen = false;
     selectedIds = new Set(ids);
@@ -1242,7 +1246,7 @@ function startComponentGesture(event: PointerEvent, point: Point, component: Pla
   if (event.pointerType === "mouse") {
     gesture = { kind: duplicate ? "duplicate" : "move", id: component.id, ids, origins, pointerType: event.pointerType, start: point, origin: origins[component.id], ...(duplicate ? { initialPlant: plant, initialPositions: { ...positions }, initialPortOrder: { ...portOrder }, initialSelected, initialSelectedIds } : {}) };
   } else {
-    gesture = { kind: "pending", id: component.id, ids, origins, port, pointerType: event.pointerType, start: point, origin: origins[component.id], timer: window.setTimeout(() => {
+    gesture = { kind: "pending", id: component.id, ids, origins, port, pointerType: event.pointerType, wasSelected, wasPopoverOpen, start: point, origin: origins[component.id], timer: window.setTimeout(() => {
       if (gesture?.kind === "pending" && gesture.id === component.id) {
         gesture.kind = "move";
         setStatus(`Moving ${component.kind === "process" ? "process" : component.kind === "pool" ? "pool" : "resource"}`);
@@ -1261,31 +1265,45 @@ function deselectCanvas() {
   render();
 }
 
-function selectTappedComponent(component: PlantComponent, point: Point, ctrlKey: boolean, pointerType: string) {
+function selectTappedComponent(component: PlantComponent, point: Point, ctrlKey: boolean, pointerType: string, wasSelected = false, wasPopoverOpen = false) {
+  const touchEdit = pointerType !== "mouse" && wasSelected && !wasPopoverOpen;
+  if (component.kind === "process" || component.kind === "pool") {
+    lastTap = undefined;
+    if (touchEdit) {
+      gestureFramework.dispatch("component.edit", { id: component.id });
+      return;
+    }
+    selectionPopoverOpen = false;
+    selected = component.id;
+    selectedIds.clear(); selectedIds.add(component.id);
+    render();
+    setStatus(component.kind === "process"
+      ? (pointerType === "mouse" ? "Process selected" : "Process selected · Tap again to edit")
+      : `Storage pool · ${component.resource.id}${pointerType === "mouse" ? "" : " · Tap again to edit"}`);
+    return;
+  }
+  if (registerTap(`boundary:${component.id}`, point, ctrlKey)) {
+    selectionPopoverOpen = false;
+    selected = component.id;
+    selectedIds.clear(); selectedIds.add(component.id);
+    render();
+    window.setTimeout(() => gestureFramework.dispatch(ctrlKey ? "boundary.expand-reverse" : "boundary.expand", { component }), 0);
+    return;
+  }
+  if (touchEdit) {
+    gestureFramework.dispatch("component.edit", { id: component.id });
+    return;
+  }
   selectionPopoverOpen = false;
   selected = component.id;
   selectedIds.clear(); selectedIds.add(component.id);
   render();
-  if (component.kind === "process") {
-    lastTap = undefined;
-    setStatus("Process selected");
-    return;
-  }
-  if (component.kind === "pool") {
-    lastTap = undefined;
-    setStatus(`Storage pool · ${component.resource.id}`);
-    return;
-  }
-  if (registerTap(`boundary:${component.id}`, point, ctrlKey)) {
-    window.setTimeout(() => gestureFramework.dispatch(ctrlKey ? "boundary.expand-reverse" : "boundary.expand", { component }), 0);
-  } else {
-    const normalAction = component.kind === "supply" ? "produce" : "use";
-    const controlAction = component.kind === "supply" ? "use" : "produce";
-    const doubleGesture = pointerType === "mouse" ? "Double-click" : "Double-tap";
-    setStatus(pointerType === "mouse" && ctrlKey
-      ? `Ctrl-double-click to ${controlAction} ${short(component.resource.id)}`
-      : `${doubleGesture} to ${normalAction} ${short(component.resource.id)}${pointerType === "mouse" ? ` · Ctrl-double-click to ${controlAction}` : ""}`);
-  }
+  const normalAction = component.kind === "supply" ? "produce" : "use";
+  const controlAction = component.kind === "supply" ? "use" : "produce";
+  const doubleGesture = pointerType === "mouse" ? "Double-click" : "Double-tap";
+  setStatus(pointerType === "mouse" && ctrlKey
+    ? `Ctrl-double-click to ${controlAction} ${short(component.resource.id)}`
+    : `${doubleGesture} to ${normalAction} ${short(component.resource.id)}${pointerType === "mouse" ? ` · Ctrl-double-click to ${controlAction}` : ""}`);
 }
 function pointerCancel(event: PointerEvent) {
   pointers.delete(event.pointerId); clearTimeout(gesture?.timer);

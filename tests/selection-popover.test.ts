@@ -9,6 +9,9 @@ class TestRect {
   get bottom() { return this.y + this.height; }
 }
 
+let componentRect = new TestRect(300, 200, 280, 160);
+const summaryRailRect = new TestRect(1236, 82, 44, 700);
+
 class MockElement extends EventTarget {
   id = "";
   hidden = false;
@@ -38,7 +41,7 @@ class MockElement extends EventTarget {
   getBoundingClientRect() { return new TestRect(0, 0, 1280, 800); }
   querySelector(selector: string) {
     if (selector.includes("data-component") && selector.includes("-body")) {
-      return { getBoundingClientRect: () => new TestRect(300, 200, 280, 160) };
+      return { getBoundingClientRect: () => componentRect };
     }
     if (selector.includes("data-edge") && selector.includes(".edge")) {
       return {
@@ -99,6 +102,7 @@ getElement("#selection-info")!.hidden = true;
 getElement("#canvas-menu-items")!.hidden = true;
 getElement("#plan-panel")!.hidden = true;
 getElement("#bom-panel")!.hidden = true;
+getElement(".summary-rail")!.getBoundingClientRect = () => summaryRailRect;
 
 Object.assign(globalThis, {
   CSS: { escape: (value: string) => value },
@@ -156,19 +160,23 @@ function makeFlowTarget(edgeId: string) {
   };
 }
 
-function leftClick(target: unknown, x = 400, y = 260) {
+function tap(target: unknown, pointerType: "mouse" | "touch", x = 400, y = 260) {
   for (const type of ["pointerdown", "pointerup"]) {
     const event = new Event(type, { cancelable: true });
     Object.defineProperties(event, {
       button: { value: 0 },
       pointerId: { value: 1 },
-      pointerType: { value: "mouse" },
+      pointerType: { value: pointerType },
       clientX: { value: x },
       clientY: { value: y },
       target: { value: target },
     });
     canvas.dispatchEvent(event);
   }
+}
+
+function leftClick(target: unknown, x = 400, y = 260) {
+  tap(target, "mouse", x, y);
 }
 
 function rightClick(target: unknown, modifiers: { shiftKey?: boolean; ctrlKey?: boolean } = {}) {
@@ -253,4 +261,40 @@ test("clicking a process rate while the inline pop-out is open closes the pop-ou
   assert.equal(selectionInfo.hidden, true, "inline pop-out should close before opening constraint dialog");
   assert.equal(constraintEditor.open, true);
   constraintEditor.close();
+});
+
+test("desktop left-clicking an already-selected node stays selection-only", () => {
+  pressKey("Escape");
+  leftClick(makeComponentTarget("proc-1"));
+  assert.equal(selectionInfo.hidden, true);
+  leftClick(makeComponentTarget("proc-1"));
+  assert.equal(selectionInfo.hidden, true, "second mouse left-click should not open the inline pop-out");
+});
+
+test("tapping an already-selected node on touch opens the inline pop-out", () => {
+  pressKey("Escape");
+  tap(makeComponentTarget("proc-1"), "touch");
+  assert.equal(selectionInfo.hidden, true, "first touch tap should select without opening the pop-out");
+
+  tap(makeComponentTarget("proc-1"), "touch");
+  assert.equal(selectionInfo.hidden, false, "second touch tap on the selected node should open the pop-out");
+  assert.equal(getElement("#selection-kind")!.textContent, "Process");
+
+  tap(makeComponentTarget("proc-1"), "touch");
+  assert.equal(selectionInfo.hidden, true, "tapping the node while its pop-out is open should close it");
+});
+
+test("inline pop-out stays clear of the right-hand summary rail when positioned near the right edge", () => {
+  componentRect = new TestRect(650, 200, 280, 160);
+  try {
+    rightClick(makeComponentTarget("proc-1"));
+    assert.equal(selectionInfo.hidden, false);
+    const match = /translate\((-?\d+)px,\s*(-?\d+)px\)/.exec(selectionInfo.style.transform);
+    assert.ok(match, `expected translate transform, got ${selectionInfo.style.transform}`);
+    const x = Number(match[1]);
+    assert.ok(x + selectionInfo.offsetWidth <= summaryRailRect.left - 12,
+      `expected popover right edge (${x + selectionInfo.offsetWidth}) <= ${summaryRailRect.left - 12} to stay clear of summary rail`);
+  } finally {
+    componentRect = new TestRect(300, 200, 280, 160);
+  }
 });
