@@ -2,6 +2,7 @@ import {
   HEATED_BLAZE_FUELS,
   defaultBlazeFuelSettings,
   fuelPerMinutePerBurner,
+  machineCountQuantity,
   parseHeatedBlazeFuelId,
   perMinuteToDisplayRate,
   plantBlazeFuelSummary,
@@ -136,7 +137,7 @@ export function summarizeEquipment(state: SummaryState) {
       else stress = addQuantities(stress, demand);
     }
     if (!recipe) continue;
-    const { quantity } = machineCountDisplay(state.plant, component.id, metrics.machineCount);
+    const quantity = machineCountQuantity(state.plant, component.id, metrics);
     function add(id: string, units = 1) {
       const entry: EquipmentCount = equipment.get(id) ?? { unresolved: false };
       if (!quantity) entry.unresolved = true;
