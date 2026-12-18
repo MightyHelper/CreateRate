@@ -291,7 +291,10 @@ $("#chain-target-form").addEventListener("submit", (event) => {
       constraints: [...plant.constraints, ...chain.plant.constraints],
     };
     $("#chain-target").close();
-    finishChainEdit(chain.cycleInputs, "Recipe chain expanded");
+    const searchLimit = chain.searchLimitedInputs.length
+      ? ` · Automatic recipe search limit reached at ${chain.searchLimitedInputs.join(", ")} (unexpanded inputs)`
+      : "";
+    finishChainEdit(chain.cycleInputs, `Recipe chain expanded${searchLimit}`);
   } catch (error) {
     const message = $("#chain-target-error");
     message.textContent = error instanceof Error ? error.message : "Could not expand chain";

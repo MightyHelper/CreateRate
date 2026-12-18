@@ -57,10 +57,12 @@ test("automatic filter and clipboard plans avoid expensive byproducts and upstre
   const filter = run(["chain", "create:filter", "--target", "60"]);
   assert.equal(filter.status, 0, filter.stderr);
   assert.doesNotMatch(filter.stdout, /horse_armor|crushing\/wool|milling\/wool/);
+  assert.doesNotMatch(filter.stdout, /crimsite_from_stone_types|raw input create:cut_crimsite/);
   assert.match(filter.stdout, /· create:filter: 60\/min/);
   const clipboard = run(["chain", "create:clipboard", "--target", "60"]);
   assert.equal(clipboard.status, 0, clipboard.stderr);
   assert.doesNotMatch(clipboard.stdout, /andesite_alloy_block|andesite_alloy_from_block/);
+  assert.doesNotMatch(clipboard.stdout, /tuff_from_stone_types|raw input create:cut_tuff/);
   assert.match(clipboard.stdout, /· create:andesite_alloy: 60\/min/);
 });
 
@@ -79,6 +81,15 @@ test("chain resolves the fluid variant from an explicit recipe or a full resourc
   const ambiguous = run(["chain", paint, "--target", "60"]);
   assert.equal(ambiguous.status, 1);
   assert.match(ambiguous.stderr, /Multiple variants.*--recipe/);
+});
+
+test("automatic activator rail expansion includes stick and redstone torch production", () => {
+  const result = run(["chain", "minecraft:activator_rail", "--target", "60"]);
+  assert.equal(result.status, 0, result.stderr);
+  for (const input of ["minecraft:stick", "minecraft:redstone_torch"]) {
+    assert.ok(result.stdout.split("\n").some((line) =>
+      line.includes(`-> process-2 · ${input}:`) && line.trimStart().startsWith("process-")), result.stdout);
+  }
 });
 
 test("reports optional Blaze Burner fuel rates with --blaze-fuel", () => {

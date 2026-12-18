@@ -90,10 +90,11 @@ function showChain(item: string, options: Map<string, string[]>): void {
   if (targets.size > 1) throw new Error(`Multiple variants of ${item}; specify a variant with --recipe or use its full resource key`);
   const target: Resource = targets.values().next().value ?? { type, id };
   let index = 0;
-  const { plant, cycleInputs } = createRecipeChainPlanner(listRecipes()).build(
+  const { plant, cycleInputs, searchLimitedInputs } = createRecipeChainPlanner(listRecipes()).build(
     target, perMinute, (prefix) => `${prefix}-${++index}`, recipeId,
   );
   const analysis = analyzePlantRates(plant);
+  const limited = new Set(searchLimitedInputs);
   const label = (resource: Resource) => resource.id + (resource.nbt ? ` ${JSON.stringify(resource.nbt)}` : "");
   console.log(`Target: ${label(target)} at ${formatNumber(perMinute)} ${type === "fluid" ? "mB" : "items"}/min`);
   for (const component of plant.components) {
@@ -101,7 +102,8 @@ function showChain(item: string, options: Map<string, string[]>): void {
       const { machineCount } = plantProcessMetrics(plant, component.id, getRecipe(component.recipeId), analysis);
       console.log(`  ${component.id}: ${component.recipeId} · ${machineCount ?? "?"} machine(s)`);
     } else {
-      console.log(`  ${component.id}: ${component.kind === "supply" ? "raw input" : "output"} ${label(component.resource)}`);
+      const kind = component.kind === "supply" ? limited.has(component.resource.id) ? "unexpanded input" : "raw input" : "output";
+      console.log(`  ${component.id}: ${kind} ${label(component.resource)}`);
     }
   }
   const rates = new Map(analysis.connectionRates.map(({ connectionId, rate }) => [connectionId, rate]));
@@ -109,6 +111,7 @@ function showChain(item: string, options: Map<string, string[]>): void {
     console.log(`  ${from.componentId} -> ${to.componentId} · ${label(from.resource)}: ${formatRate(rates.get(id))}`);
   }
   if (cycleInputs.length) console.log(`Cycle stopped at ${cycleInputs.join(", ")} (raw input)`);
+  if (searchLimitedInputs.length) console.log(`Automatic recipe search limit reached at ${searchLimitedInputs.join(", ")} (unexpanded inputs)`);
   if (analysis.issues.length) throw new Error(analysis.issues.join("; "));
 }
 
