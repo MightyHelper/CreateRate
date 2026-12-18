@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { listRecipes } from "../src/recipes.ts";
 import { parsePlantTransferYaml, plantTransferYaml } from "../src/core/plant-transfer.ts";
 import { createPlant } from "../src/plant.ts";
+import { rateDisplayKey } from "../src/ui/rate-display.ts";
 
 class TestElement extends EventTarget {
   id = "";
@@ -14,7 +15,9 @@ class TestElement extends EventTarget {
   querySelector(selector: string) { return element(`${this.id} ${selector}`); }
   contains(target: unknown) { return target === this || target === this.querySelector("[data-summary-close]"); }
   focus() { Object.assign(document, { activeElement: this }); }
-  getBoundingClientRect() { return { width: 800, height: 600 }; }
+  closest() { return null; }
+  setPointerCapture() {}
+  getBoundingClientRect() { return { left: 0, top: 0, width: 800, height: 600 }; }
 }
 
 const elements = new Map<string, TestElement>();
@@ -23,12 +26,18 @@ function element(selector: string) {
   return elements.get(selector)!;
 }
 
+const recipes = listRecipes();
+const lavaRecipe = recipes.find(({ id }) => id === "createrate:natural/dripstone_lava")!;
+const lavaPort = { componentId: "dripstone", direction: "output" as const, resource: lavaRecipe.output };
+const lavaUnits = { [rateDisplayKey({ kind: "port-rate", port: lavaPort })!]: { amount: "items", period: "second", fluidAmount: "buckets" } };
 const initialStorage = new Map([
   ["createrate:plant", JSON.stringify({ ...createPlant("main"), components: [
     { id: "source", kind: "supply", resource: { type: "item", id: "minecraft:iron_ingot" } },
+    { id: lavaPort.componentId, kind: "process", recipeId: lavaRecipe.id },
   ] })],
-  ["createrate:positions", JSON.stringify({ source: { x: 80, y: 120 } })],
+  ["createrate:positions", JSON.stringify({ source: { x: 80, y: 120 }, dripstone: { x: 200, y: 120 } })],
   ["createrate:port-order", JSON.stringify({ source: { output: ["item:minecraft:iron_ingot"] } })],
+  ["createrate:rate-display-overrides", JSON.stringify(lavaUnits)],
 ]);
 const planButton = element("plan-toggle");
 const bomButton = element("bom-toggle");
@@ -38,11 +47,11 @@ element("#plan-panel").id = "plan-panel";
 element("#bom-panel").id = "bom-panel";
 element("#plan-panel").hidden = element("#bom-panel").hidden = element("#canvas-menu-items").hidden = true;
 const storage = new Map(initialStorage);
-let markLoaded!: () => void;
-const loaded = new Promise<void>((resolve) => { markLoaded = resolve; });
+let releaseCatalog!: () => void;
+const catalogReady = new Promise<void>((resolve) => { releaseCatalog = resolve; });
 let confirmed = false;
 let prompts = 0;
-const recipes = listRecipes();
+let plantSaves = 0;
 Object.assign(globalThis, {
   document: Object.assign(new EventTarget(), {
     querySelector: (selector: string) => selector === "dialog[open]" ? null : element(selector),
@@ -52,27 +61,45 @@ Object.assign(globalThis, {
   window: new EventTarget(),
   MutationObserver: class { observe() {} },
   matchMedia: () => ({ matches: false }),
-  fetch: async (path: string) => path === "build/browser-recipes.json" ? Response.json(recipes) : new Response(null, { status: 404 }),
+  fetch: async (path: string) => {
+    if (path !== "build/browser-recipes.json") return new Response(null, { status: 404 });
+    await catalogReady;
+    return Response.json(recipes);
+  },
   localStorage: {
     getItem: (key: string) => storage.get(key),
     setItem(key: string, value: string) {
       storage.set(key, value);
-      if (key === "createrate:port-order") markLoaded();
+      if (key === "createrate:plant") plantSaves++;
     },
   },
   confirm: () => { prompts++; return confirmed; },
 });
 
 await import("../src/ui/index.ts");
-await loaded;
+const canvas = element("#plant-canvas");
+for (const kind of ["pointerdown", "pointerup"]) {
+  canvas.dispatchEvent(Object.assign(new Event(kind), { button: 0, pointerId: 1, pointerType: "mouse", clientX: 20, clientY: 20 }));
+}
+assert.equal(plantSaves, 1, "the canvas click must save before the recipe catalog resolves");
+assert.equal(storage.get("createrate:rate-display-overrides"), JSON.stringify(lavaUnits),
+  "a canvas click before the recipe catalog resolves must not erase a process port override");
+assert.deepEqual(storage, initialStorage);
+planButton.dispatchEvent(new Event("click"));
+assert.match(element("#plan-content").innerHTML, /No connected flows/);
+planButton.dispatchEvent(new Event("click"));
+releaseCatalog();
+await new Promise<void>((resolve) => setImmediate(resolve));
+assert.equal(plantSaves, 2, "the catalog load must also save the plant");
+assert.equal(storage.get("createrate:rate-display-overrides"), JSON.stringify(lavaUnits));
+console.log("Canvas click before catalog load: saved dripstone output override survived the click and catalog load");
 const originalCanvas = element("#world").innerHTML;
 assert.match(originalCanvas, /data-component="source"/);
-assert.deepEqual(storage, initialStorage);
+const loadedStorage = new Map(storage);
 
 planButton.dispatchEvent(new Event("click"));
 assert.equal(element("#plan-panel").hidden, false);
 assert.equal(planButton.getAttribute("aria-expanded"), "true");
-assert.match(element("#plan-content").innerHTML, /No connected flows/);
 bomButton.dispatchEvent(new Event("click"));
 assert.equal(element("#plan-panel").hidden, true);
 assert.equal(planButton.getAttribute("aria-expanded"), "false");
@@ -88,7 +115,7 @@ assert.equal(element("#plan-panel").hidden, true);
 assert.equal(document.activeElement, planButton);
 
 element("#reset-plant").dispatchEvent(new Event("click"));
-assert.deepEqual(storage, initialStorage, "cancelling Reset should leave the saved plant and layout unchanged");
+assert.deepEqual(storage, loadedStorage, "cancelling Reset should leave the saved plant and layout unchanged");
 assert.equal(element("#world").innerHTML, originalCanvas);
 assert.equal(prompts, 1);
 
@@ -99,6 +126,7 @@ assert.equal(element("#world").innerHTML, "");
 assert.equal(storage.get("createrate:plant"), JSON.stringify(createPlant("main")));
 assert.equal(storage.get("createrate:positions"), "{}");
 assert.equal(storage.get("createrate:port-order"), "{}");
+assert.equal(storage.get("createrate:rate-display-overrides"), "{}");
 console.log("Reset confirmation tests passed");
 
 const fixture = parsePlantTransferYaml(readFileSync(new URL("../tests/resources/machine-bound.yaml", import.meta.url), "utf8")).plant;

@@ -1,4 +1,4 @@
-export function evaluateNumericExpression(source: string): number {
+export function evaluateNumericExpression(source: string, { convert = (value: number) => value, round = true } = {}): number {
   const number = /(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?/iy;
   const whitespace = /\s*/y;
   let index = 0;
@@ -65,6 +65,8 @@ export function evaluateNumericExpression(source: string): number {
 
   const value = sum(0);
   if (peek() !== undefined) invalid();
-  if (!calculated || Number.isInteger(value)) return value;
-  return Number(value.toPrecision(12));
+  if (value < 0) return value;
+  const converted = finite(convert(value));
+  if (!round || !calculated || Number.isInteger(converted)) return converted;
+  return Number(converted.toPrecision(12));
 }

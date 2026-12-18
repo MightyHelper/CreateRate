@@ -56,6 +56,7 @@ const menuToggle = $("#menu-toggle");
 const menuItems = $("#canvas-menu-items");
 const recipes: Recipe[] = [];
 let recipesById = new Map<string, Recipe>();
+let recipeCatalogLoaded = false;
 let itemTags: Record<string, string[]> = {};
 let fluidTags: Record<string, string[]> = {};
 let itemAnimations: CanvasState["itemAnimations"] = {};
@@ -189,6 +190,7 @@ loadBrowserRecipeCatalog().then((catalog) => {
   recipesById = new Map(recipes.map((recipe) => [recipe.id, recipe]));
   plant = canonicalizePlantResources(plant, itemTags, fluidTags);
   portOrder = canonicalizePortOrder(portOrder, itemTags, fluidTags);
+  recipeCatalogLoaded = true;
   ensureOutputDestinations();
   fitView();
   render();
@@ -1318,7 +1320,7 @@ function save() {
 }
 
 function saveRateDisplayOverrides() {
-  rateDisplayOverrides = pruneRateDisplayOverrides(rateDisplayOverrides, plant, recipesById);
+  if (recipeCatalogLoaded) rateDisplayOverrides = pruneRateDisplayOverrides(rateDisplayOverrides, plant, recipesById);
   const key = "createrate:rate-display-overrides";
   const stored = localStorage.getItem(key);
   const next = JSON.stringify(rateDisplayOverrides);
