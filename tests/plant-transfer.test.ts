@@ -6,6 +6,9 @@ import type { Plant } from "../src/plant.ts";
 const choice = { type: "item" as const, id: "iron or gold", alternatives: ["iron", "gold"] };
 const plant: Plant = { id: "plant", components: [{ id: "source", kind: "supply", resource: choice }, { id: "process", kind: "process", recipeId: "r" }], connections: [{ id: "flow", from: { componentId: "source", direction: "output", resource: choice }, to: { componentId: "process", direction: "input", resource: choice } }], constraints: [] };
 const layout = { positions: { source: { x: 2, y: 3 } }, portOrder: {} };
+const constrainedPlant: Plant = { ...plant, constraints: [
+  { id: "formula", kind: "bound", target: { kind: "connection-rate", connectionId: "flow" }, relation: "equals", value: 30.42, expression: "9 * 3.38" },
+] };
 for (const mode of ["graph", "full"] as const) {
   const restored = parsePlantTransferYaml(plantTransferYaml(plant, mode, layout));
   const supply = restored.plant.components.find((component) => component.kind === "supply");
@@ -13,6 +16,9 @@ for (const mode of ["graph", "full"] as const) {
   assert.deepEqual(supply.resource.alternatives, choice.alternatives);
   assert.ok(resourcesMatch(supply.resource, { type: "item", id: "iron" }, {}, {}));
   assert.deepEqual(restored.plant.connections[0].to.resource.alternatives, choice.alternatives);
+  const formulaYaml = plantTransferYaml(constrainedPlant, mode, layout);
+  assert.deepEqual(parsePlantTransferYaml(formulaYaml).plant.constraints, constrainedPlant.constraints);
+  assert.throws(() => parsePlantTransferYaml(formulaYaml.replace('expression: "9 * 3.38"', "expression: 9")), /Invalid constraint expression/);
 }
 const invalid = plantTransferYaml(plant, "graph", layout).replace('"iron"', '123');
 assert.throws(() => parsePlantTransferYaml(invalid), /Invalid resource alternatives/);
@@ -112,7 +118,9 @@ function element(selector: string) {
 }
 const storage = new Map([["createrate:plant", JSON.stringify({
   ...standardPlant, components: [{ ...standardPlant.components[0], id: "original" }], connections: [],
+  constraints: [{ ...constrainedPlant.constraints[0], target: { kind: "port-rate", port: { componentId: "original", direction: "output", resource: standardPlant.connections[0].from.resource } } }],
 })]]);
+const storedBounds = JSON.parse(storage.get("createrate:plant")!).constraints;
 let clipboard = "";
 Object.assign(globalThis, {
   document: Object.assign(new EventTarget(), {
@@ -134,6 +142,7 @@ await setImmediate();
 const world = element("#world");
 const status = element("#status");
 assert.match(world.innerHTML, /data-component="original"/);
+assert.deepEqual(JSON.parse(storage.get("createrate:plant")!).constraints, storedBounds);
 
 async function importClipboard(yaml: string) {
   clipboard = yaml;
@@ -153,6 +162,10 @@ assert.equal(element("#empty-hint").hidden, true);
 await importClipboard(plantTransferYaml(standardPlant, "full", { positions: { source: { x: 300, y: 200 } }, portOrder: {} }));
 assert.equal(status.textContent, "Full plant imported from clipboard");
 assert.match(world.innerHTML, /data-component="source" transform="translate\(300 200\)"/);
+
+await importClipboard(plantTransferYaml({ ...standardPlant, constraints: constrainedPlant.constraints }, "graph", layout));
+assert.equal(status.textContent, "Graph-only plant imported from clipboard");
+assert.deepEqual(JSON.parse(storage.get("createrate:plant")!).constraints, constrainedPlant.constraints);
 
 const importedMarkup = world.innerHTML;
 await importClipboard("not a plant");
