@@ -1,6 +1,8 @@
 import { InvalidOperatingCondition } from "./core/timing-errors.ts";
 import { ingredientAccepts, ingredientConnectionAccepts, ingredientForPort, recipeOutputPorts } from "./recipe-queries.ts";
 import { validateConstraintSet } from "./core/constraint-validation.ts";
+import { throughputWarnings, transportRpmByProcess } from "./core/transport-throughput.ts";
+import type { ThroughputWarning } from "./core/transport-throughput.ts";
 import { resourceKey } from "./plant.ts";
 import type { Plant, PlantComponent, PlantConnection, PlantConstraint, PlantQuantityRef, PortRef, Resource } from "./plant.ts";
 import type { Ingredient, Recipe } from "./recipes.ts";
@@ -27,7 +29,7 @@ export type RateValue =
   | { state: "conflict" };
 export type PlantRateAnalysis = {
   status: "balanced" | "underconstrained" | "conflicting" | "invalid";
-  connectionRates: Array<{ connectionId: string; rate: RateValue }>;
+  connectionRates: Array<{ connectionId: string; rate: RateValue; warnings?: ThroughputWarning[] }>;
   portRates: Array<{ port: PortRef; rate: RateValue }>;
   issues: string[];
 };
@@ -569,7 +571,12 @@ function analyzePlantRatesPass(plant: Plant, dependencies: PlantAnalyzerDependen
     };
   };
 
-  const connectionRates = plant.connections.map(({ id }) => ({ connectionId: id, rate: rateValue(connectionVariables.get(id)!) }));
+  const rpmByProcess = transportRpmByProcess(plant);
+  const connectionRates = plant.connections.map((connection) => {
+    const rate = rateValue(connectionVariables.get(connection.id)!);
+    const warnings = throughputWarnings(connection, rate, rpmByProcess);
+    return { connectionId: connection.id, rate, ...(warnings.length ? { warnings } : {}) };
+  });
   const portRates = [...portRefs].map(([variable, port]) => {
     const rate = rateValue(variable);
     const surplusVariable = surplusVariables.get(variable);

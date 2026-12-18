@@ -117,6 +117,7 @@ main { position: absolute; inset: 0; }
 .summary-content tbody tr:last-child > * { border-bottom: 0; }
 .summary-content .numeric { text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .summary-content small { display: block; margin-top: 2px; color: #b5c3b7; }
+.summary-content .flow-warning, .selection-controls .flow-warning { color: #ffd481; }
 .summary-content .stress-total { margin-bottom: 18px; padding: 11px 13px; border: 1px solid #3d5342; border-radius: 8px; background: #223128; }
 .stress-total strong { display: block; color: #d6eedb; font-size: 23px; font-variant-numeric: tabular-nums; }
 .stress-total p { margin: 3px 0 0; }
@@ -248,6 +249,8 @@ main { position: absolute; inset: 0; }
 .reorder-ghost text { fill: #edf4ee; font: 11px system-ui, sans-serif; }
 .edge-group { cursor: pointer; }
 .edge-group.selected .edge { stroke: var(--accent); stroke-width: 4; }
+.edge-group.throughput-warning .edge { stroke: #ffd481; opacity: 1; }
+.edge-warning { fill: #ffd481; font: 15px system-ui, sans-serif; pointer-events: none; paint-order: stroke; stroke: #101411; stroke-width: 4px; }
 .edge-hit { fill: none; stroke: transparent; stroke-width: 22; pointer-events: stroke; }
 .edge-label { fill: var(--balanced); font: 12px system-ui, sans-serif; paint-order: stroke; stroke: #101411; stroke-width: 4px; stroke-linejoin: round; opacity: 0; pointer-events: none; }
 .edge-icon { opacity: 0; image-rendering: pixelated; pointer-events: none; }

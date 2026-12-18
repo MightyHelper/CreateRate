@@ -3,7 +3,7 @@ import type { Plant, PlantComponent, RateDisplayUnits, Resource } from "../core/
 import type { RateDisplayOverrides } from "../core/rate-units.ts";
 import type { PlantRateAnalysis } from "../plant-analysis.ts";
 import type { MachineLayoutRules, Recipe } from "../recipes.ts";
-import { rateText, rateUnitsFor } from "./rate-display.ts";
+import { flowWarningText, rateText, rateUnitsFor } from "./rate-display.ts";
 import { addQuantities, machineCountDisplay, quantityText, stressQuantity } from "./quantity-display.ts";
 import type { DisplayQuantity } from "./quantity-display.ts";
 
@@ -80,12 +80,14 @@ function planMarkup(state: SummaryState) {
     return `<tr><th scope="row">${escapeHtml(label(component.recipeId))}<small>${alias}</small></th><td>${outputs.join("<br>") || "—"}</td><td class="numeric">${count}</td></tr>`;
   });
   const components = new Map(plant.components.map((component) => [component.id, component]));
-  const rates = new Map(rateAnalysis?.connectionRates.map(({ connectionId, rate }) => [connectionId, rate]));
+  const rates = new Map(rateAnalysis?.connectionRates.map((entry) => [entry.connectionId, entry]));
   const flows = plant.connections.map(({ id, from, to, secondary }) => {
     const endpoint = (componentId: string) => escapeHtml(aliases.get(componentId) ?? boundaryName(components.get(componentId)));
     const resource = escapeHtml(resourceName(from.resource));
     const units = rateUnitsFor({ kind: "connection-rate", connectionId: id }, rateDisplayOverrides, rateDisplayUnits);
-    return `<tr><th scope="row">${resource}<small>${endpoint(from.componentId)} → ${endpoint(to.componentId)}${secondary ? " · Secondary" : ""}</small></th><td class="numeric">${rateText(rates.get(id), from.resource, units)}</td></tr>`;
+    const entry = rates.get(id);
+    const warnings = entry?.warnings?.map((warning) => `<small class="flow-warning">⚠ ${escapeHtml(flowWarningText(warning, from.resource, units))}</small>`).join("") ?? "";
+    return `<tr><th scope="row">${resource}<small>${endpoint(from.componentId)} → ${endpoint(to.componentId)}${secondary ? " · Secondary" : ""}</small>${warnings}</th><td class="numeric">${rateText(entry?.rate, from.resource, units)}</td></tr>`;
   });
   return `<h3 id="plan-processes">Processes</h3>${processes.length
     ? table("plan-processes", ["Process", "Outputs", "Setups"], processes, [2]) : "<p>No processes yet.</p>"}

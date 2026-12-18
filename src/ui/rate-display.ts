@@ -2,6 +2,8 @@ import { constraintTargetsFor, defaultRateDisplayUnits, normalizeRateDisplayUnit
 import type { Plant, PlantQuantityRef, RateDisplayUnits, Resource } from "../core/index.ts";
 import type { RateDisplayOverrides } from "../core/rate-units.ts";
 import type { RateValue } from "../plant-analysis.ts";
+import { throughputWarningText } from "../core/transport-throughput.ts";
+import type { ThroughputWarning } from "../core/transport-throughput.ts";
 import type { Recipe } from "../recipes.ts";
 
 const storageKey = "rate-display-units";
@@ -33,6 +35,11 @@ export function pruneRateDisplayOverrides(overrides: RateDisplayOverrides, plant
 }
 
 export function formatNumber(value: number): string { return new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(value); }
+
+export function flowWarningText(warning: ThroughputWarning, resource: Resource, units: RateDisplayUnits): string {
+  return throughputWarningText(warning, (capacity) =>
+    `${formatNumber(perMinuteToDisplayRate(capacity, resource, units))} ${rateDisplayUnit(resource, units)}`);
+}
 
 export function rateText(rate: RateValue | undefined, resource: Resource, units: RateDisplayUnits): string {
   const unit = rateDisplayUnit(resource, units);

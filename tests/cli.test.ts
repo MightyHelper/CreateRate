@@ -14,6 +14,17 @@ function run(args: string[]) {
   return result;
 }
 
+test("reports transport limits on over-capacity flows without changing plant balance", () => {
+  const fixture = fileURLToPath(new URL("../tests/resources/throughput-warnings.yaml", import.meta.url));
+  const result = run(["rates", fixture]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /— balanced/);
+  assert.match(result.stdout, /Belt limit: 5,120 items\/min at 32 RPM/);
+  assert.match(result.stdout, /Andesite funnel limit: 133\.33 items\/min/);
+  assert.match(result.stdout, /Brass funnel limit: 8,533\.33 items\/min/);
+  assert.match(result.stdout, /Mechanical pump limit: 19,200 mB\/min at 32 RPM/);
+});
+
 test("rejects unknown options for the selected command", () => {
   for (const [args, flag, suffix] of [
     [time, "--stack-szie", ["--stack-szie", "64"]],

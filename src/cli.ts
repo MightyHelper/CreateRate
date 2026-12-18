@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { listItemIcons } from "./recipes.ts";
+import { throughputWarningText } from "./core/transport-throughput.ts";
 import {
   analyzePlantRates,
   capacityForRecipe,
@@ -94,9 +95,14 @@ function showRates(file: string): void {
   }
 
   console.log(`\n${paint("Connections:", "1;36")}`);
+  const rates = new Map(analysis.connectionRates.map((entry) => [entry.connectionId, entry]));
   for (const connection of plant.connections) {
-    const rate = analysis.connectionRates.find(({ connectionId }) => connectionId === connection.id)?.rate;
-    console.log(`  ${componentLabel(connection.from.componentId, components, processAliases, boundaryAliases)} -> ${componentLabel(connection.to.componentId, components, processAliases, boundaryAliases)} · ${formatRateResource(connection.from.resource)}: ${formatRate(rate)}`);
+    const entry = rates.get(connection.id);
+    console.log(`  ${componentLabel(connection.from.componentId, components, processAliases, boundaryAliases)} -> ${componentLabel(connection.to.componentId, components, processAliases, boundaryAliases)} · ${formatRateResource(connection.from.resource)}: ${formatRate(entry?.rate)}`);
+    const unit = connection.from.resource.type === "fluid" ? "mB/min" : "items/min";
+    for (const warning of entry?.warnings ?? []) {
+      console.log(`    ${paint(`Warning: ${throughputWarningText(warning, (rate) => `${formatNumber(rate)} ${unit}`)}`, "33")}`);
+    }
   }
 
   console.log(`\n${paint("Ports:", "1;36")}`);
