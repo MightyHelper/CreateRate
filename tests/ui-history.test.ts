@@ -29,6 +29,8 @@ class TestElement extends EventTarget {
   set innerHTML(value: string) { this.markup = value; this.recipeButtons.clear(); }
   setAttribute(name: string, value: string) { this.attributes.set(name, value); }
   getAttribute(name: string) { return name === "aria-controls" ? "bom-panel" : this.attributes.get(name) ?? null; }
+  hasAttribute(name: string) { return this.attributes.has(name); }
+  removeAttribute(name: string) { this.attributes.delete(name); }
   querySelector(selector: string) { return this.id === "world" ? null : element(selector); }
   querySelectorAll(selector: string) {
     return this.id === "recipe-options" && selector === "[data-recipe]"
@@ -320,6 +322,20 @@ await test("re-applying the same RPM preset or advanced constraint preserves IDs
     assert.ok(key("y"));
     assert.deepEqual(snapshot(), after, "unchanged Apply must not clear redo");
   });
+  await t.test("changing only the constraint expression is an undoable edit", async () => {
+    const { ref } = await setup();
+    const applyExpression = (expression: string) => {
+      constraint(ref);
+      element("#constraint-equals").value = expression;
+      send(element("#constraint-form"), "submit");
+      const bound = plant().constraints.find((item) => item.target.kind === "rpm");
+      assert.ok(bound?.kind === "bound");
+      assert.equal(bound.value, 64);
+      assert.equal(bound.expression, expression);
+    };
+    applyExpression("32 * 2");
+    await edit("change expression without changing RPM", () => applyExpression("16 * 4"));
+  });
 });
 
 await test("undo and redo refit offscreen plants but keep a view that shows a restored node", async () => {
@@ -347,4 +363,15 @@ await test("undo and redo refit offscreen plants but keep a view that shows a re
   click("#delete-selected");
   assert.ok(key("z"));
   assert.equal(transform(), panned, "undo must keep the panned view when the restored node is already visible");
+});
+
+await test("undo hides the SVG marquee when it interrupts box selection", () => {
+  const marquee = element("#marquee");
+  marquee.setAttribute("hidden", "");
+  const background = new TestElement();
+  pointer("pointerdown", background, 120, 200, { shiftKey: true });
+  pointer("pointermove", background, 180, 240, { shiftKey: true });
+  assert.equal(marquee.getAttribute("hidden"), null);
+  assert.ok(key("z"));
+  assert.equal(marquee.getAttribute("hidden"), "");
 });

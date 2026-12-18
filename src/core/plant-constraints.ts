@@ -7,6 +7,8 @@ import { isGeneratedOperatingConstraint } from "./recipe-defaults.ts";
 export { validateConstraintSet } from "./constraint-validation.ts";
 import { recipeOutputPorts } from "../recipe-queries.ts";
 
+type Bound = Extract<PlantConstraint, { kind: "bound" }>;
+
 export function constraintTargetsFor(component: PlantComponent, recipe?: Recipe): PlantQuantityRef[] {
   if (component.kind !== "process") {
     if (component.kind === "pool") return (["input", "output"] as const).map((direction) => ({
@@ -39,34 +41,48 @@ export function replacePlantConstraints(plant: Plant, target: PlantQuantityRef, 
 
 export function savePlantConstraintSet(plant: Plant, target: PlantQuantityRef, values: {
   exact?: number; minimum?: number; maximum?: number; integer: boolean; powerOfTwo: boolean;
+  exactExpression?: string; minimumExpression?: string; maximumExpression?: string;
 }, createId: (prefix: string) => string): Plant {
   const integer = values.integer || isDiscretePlantQuantity(target);
   validateConstraintSet(values.exact, values.minimum, values.maximum, integer, values.powerOfTwo);
+  const bounds: [Bound["relation"], number | undefined, string | undefined][] = [
+    ["equals", values.exact, values.exactExpression],
+    ["at-least", values.minimum, values.minimumExpression],
+    ["at-most", values.maximum, values.maximumExpression],
+  ];
   const desired = [
-    ...(values.exact === undefined ? [] : [{ kind: "bound" as const, relation: "equals" as const, value: values.exact }]),
-    ...(values.minimum === undefined ? [] : [{ kind: "bound" as const, relation: "at-least" as const, value: values.minimum }]),
-    ...(values.maximum === undefined ? [] : [{ kind: "bound" as const, relation: "at-most" as const, value: values.maximum }]),
+    ...bounds.flatMap(([relation, value, expression]) => value === undefined ? [] : [{
+      kind: "bound" as const, relation, value, ...(expression !== undefined ? { expression } : {}),
+    }]),
     ...(integer ? [{ kind: "integer" as const }] : []),
     ...(values.powerOfTwo ? [{ kind: "power-of-two" as const }] : []),
   ];
   const current = plant.constraints.filter((constraint) => samePlantQuantity(constraint.target, target));
   if (current.length === desired.length && desired.every((next) => current.some((constraint) =>
     !isGeneratedOperatingConstraint(constraint) && constraint.kind === next.kind &&
-    (next.kind !== "bound" || constraint.kind === "bound" && constraint.relation === next.relation && constraint.value === next.value)))) return plant;
+    (next.kind !== "bound" || constraint.kind === "bound" && constraint.relation === next.relation &&
+      constraint.value === next.value && constraint.expression === next.expression)))) return plant;
   return replacePlantConstraints(plant, target, desired.map((constraint) => ({ ...constraint, id: createId("constraint"), target })));
 }
 
-export function setPlantExactConstraints(plant: Plant, targets: readonly PlantQuantityRef[], exact: number, createId: (prefix: string) => string): Plant {
+export function setPlantExactConstraints(plant: Plant, targets: readonly PlantQuantityRef[], exact: number, createId: (prefix: string) => string, exactExpression?: string): Plant {
   return targets.reduce((next, target) => {
     const current = plant.constraints.filter((constraint) => samePlantQuantity(constraint.target, target));
-    const bound = (relation: "at-least" | "at-most", combine: (...values: number[]) => number) => {
-      const values = current.flatMap((constraint) => constraint.kind === "bound" && constraint.relation === relation ? [constraint.value] : []);
-      return values.length ? combine(...values) : undefined;
+    const bound = (relation: "at-least" | "at-most", stronger: (a: number, b: number) => boolean) => {
+      let strongest: Bound | undefined;
+      for (const constraint of current) {
+        if (constraint.kind !== "bound" || constraint.relation !== relation) continue;
+        if (!strongest || stronger(constraint.value, strongest.value) ||
+          (constraint.value === strongest.value && !strongest.expression && constraint.expression)) strongest = constraint;
+      }
+      return strongest;
     };
+    const minimum = bound("at-least", (a, b) => a > b);
+    const maximum = bound("at-most", (a, b) => a < b);
     return savePlantConstraintSet(next, target, {
-      exact,
-      minimum: bound("at-least", Math.max),
-      maximum: bound("at-most", Math.min),
+      exact, exactExpression,
+      minimum: minimum?.value, minimumExpression: minimum?.expression,
+      maximum: maximum?.value, maximumExpression: maximum?.expression,
       integer: current.some(({ kind }) => kind === "integer"),
       powerOfTwo: current.some(({ kind }) => kind === "power-of-two"),
     }, createId);

@@ -60,6 +60,7 @@ import type { ChainTargetRequest, ChainTargetResponse, ChainWorkerRequest } from
 type Point = { x: number; y: number };
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 const svg = $("#plant-canvas");
+const marquee = document.querySelector<SVGRectElement>("#marquee")!;
 const world = $("#world");
 const interactionPreview = $("#interaction-preview");
 const menuToggle = $("#menu-toggle");
@@ -996,11 +997,10 @@ function pointerMove(event: PointerEvent) {
   if (gesture.kind === "port-reorder") { previewPoint = toWorld(point); renderCanvasInteractionPreview(canvasState()); return; }
   if (gesture.kind === "box-select") {
     if (!gesture.moved) return;
-    const box = $("#marquee");
-    box.setAttribute("x", String(Math.min(gesture.start.x, point.x)));
-    box.setAttribute("y", String(Math.min(gesture.start.y, point.y)));
-    box.setAttribute("width", String(Math.abs(point.x - gesture.start.x)));
-    box.setAttribute("height", String(Math.abs(point.y - gesture.start.y)));
+    marquee.setAttribute("x", String(Math.min(gesture.start.x, point.x)));
+    marquee.setAttribute("y", String(Math.min(gesture.start.y, point.y)));
+    marquee.setAttribute("width", String(Math.abs(point.x - gesture.start.x)));
+    marquee.setAttribute("height", String(Math.abs(point.y - gesture.start.y)));
     selectedIds = marqueeSelection(canvasState(), toWorld(gesture.start), toWorld(point));
     selected = selectedIds.values().next().value ?? "";
     scheduleDragRender(false); return;
@@ -1081,7 +1081,7 @@ function pointerUp(event: PointerEvent) {
     gesture = undefined; previewPoint = undefined; renderCanvasInteractionPreview(canvasState()); persist(); return;
   }
   if (gesture?.kind === "box-select") {
-    $("#marquee").hidden = true;
+    marquee.setAttribute("hidden", "");
     if (!gesture.moved && gesture.background) handleBackgroundTap(point, true);
     else if (gesture.moved) render();
     gesture = undefined; persist(); return;
@@ -1172,13 +1172,16 @@ function startCanvasPinch(event: PointerEvent, [a, b]: [Point, Point]) {
   clearTimeout(gesture?.timer);
   if (isDraggingComponent(gesture)) save();
   lastTap = undefined;
+  if (gesture?.kind === "box-select") marquee.setAttribute("hidden", "");
   gesture = { kind: "pinch", start: midpoint(a, b), origin: { ...view }, pinchDistance: distance(a, b), pinchScale: view.scale };
 }
 
 function startBoxSelect({ event, point, background = true }: { event: PointerEvent; point: Point; background?: boolean }) {
   svg.setPointerCapture(event.pointerId);
   gesture = { kind: "box-select", start: point, origin: point, background };
-  const box = $("#marquee"); box.hidden = false; box.setAttribute("x", String(point.x)); box.setAttribute("y", String(point.y)); box.setAttribute("width", "0"); box.setAttribute("height", "0");
+  marquee.setAttribute("x", String(point.x)); marquee.setAttribute("y", String(point.y));
+  marquee.setAttribute("width", "0"); marquee.setAttribute("height", "0");
+  marquee.removeAttribute("hidden");
   event.preventDefault();
 }
 
@@ -1257,7 +1260,7 @@ function pointerCancel(event: PointerEvent) {
   pointers.delete(event.pointerId); clearTimeout(gesture?.timer);
   lastTap = undefined;
   if (gesture?.kind === "move" || gesture?.kind === "duplicate") cancelNodeDrag();
-  $("#marquee").hidden = true; gesture = undefined; previewPoint = undefined; renderCanvasInteractionPreview(canvasState());
+  marquee.setAttribute("hidden", ""); gesture = undefined; previewPoint = undefined; renderCanvasInteractionPreview(canvasState());
 }
 
 function cancelNodeDrag() {
@@ -1454,6 +1457,7 @@ async function importPlantFromClipboard() {
       : {};
     rateDisplayOverrides = transfer.layout?.rateDisplayOverrides ?? {};
     blazeFuel = normalizeBlazeFuelSettings(transfer.layout?.blazeFuel);
+    if (gesture?.kind === "box-select") marquee.setAttribute("hidden", "");
     selected = ""; selectedIds.clear(); pendingPort = undefined; previewPoint = undefined; gesture = undefined;
     repairInvalidSelfConnections();
     for (const component of plant.components) positions[component.id] ??= defaults[component.id] ?? { x: 80, y: 80 };
@@ -1597,7 +1601,7 @@ function restoreEdit(direction: "undo" | "redo") {
   clearTimeout(gesture?.timer);
   gesture = undefined;
   pointers.clear();
-  $("#marquee").hidden = true;
+  marquee.setAttribute("hidden", "");
   selected = "";
   selectedIds.clear();
   selectedFlowIds.clear();

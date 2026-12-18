@@ -19,7 +19,7 @@ export type PlantConstraint = {
   id: string;
   target: PlantQuantityRef;
 } & (
-  | { kind: "bound"; relation: "equals" | "at-least" | "at-most"; value: number }
+  | { kind: "bound"; relation: "equals" | "at-least" | "at-most"; value: number; expression?: string }
   | { kind: "integer" | "power-of-two" }
 );
 
