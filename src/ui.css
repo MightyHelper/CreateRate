@@ -179,7 +179,7 @@ main { position: absolute; inset: 0; }
 .selection-advanced { color: #bccac0; }
 .selection-presets { display: flex; width: 100%; gap: 4px; padding-top: 1px; }
 .selection-presets button { flex: 1; min-height: 28px; padding-inline: 3px; }
-.selection-presets button:disabled { color: #7b8a7e; background: #212923; }
+.selection-presets button:disabled, #selection-actions button:disabled { color: #7b8a7e; background: #212923; }
 .selection-presets [aria-pressed="true"] { border-color: #82b78c; background: #344f3a; color: #e3fce7; }
 .selection-field .constraint-error { width: 100%; margin: 2px 0; }
 .selection-controls > .constraint-button { text-align: left; }
