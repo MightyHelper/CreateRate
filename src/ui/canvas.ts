@@ -46,8 +46,8 @@ export type CanvasState = {
   positions: Record<string, CanvasPoint>;
   portOrder: Record<string, { input?: string[]; output?: string[] }>;
   view: { x: number; y: number; scale: number };
-  selected: string;
   selectedIds: Set<string>;
+  selectedFlowIds: ReadonlySet<string>;
   pendingPort?: PortRef;
   previewPoint?: CanvasPoint;
   reorderingPort?: PortRef;
@@ -88,7 +88,7 @@ let hoveredEdgeLabel: SVGTextElement | undefined;
 const renderedDetailByWorld = new WeakMap<SVGGElement, ReturnType<typeof canvasDetailLevel>>();
 
 export function renderCanvas(state: CanvasState) {
-  const { plant, recipesById, positions, world, view, selected, selectedIds } = state;
+  const { plant, recipesById, positions, world, view, selectedIds } = state;
   const detail = canvasDetailLevel(view.scale);
   const overview = detail === "overview";
   const components = new Map(plant.components.map((component) => [component.id, component]));
@@ -104,7 +104,7 @@ export function renderCanvas(state: CanvasState) {
     const toTangent = portTangent(state, to, edge.to.direction, b);
     const laneY = returnLanes.get(edge.id);
     const path = connectionPath(a, b, laneY, fromTangent, toTangent);
-    markup.push(`<g class="edge-group ${selectedIds.size === 0 && selected === edge.id ? "selected" : ""}" tabindex="0" data-edge="${esc(edge.id)}"><path class="edge ${edge.secondary ? "secondary" : ""} ${legacyEdges.has(edge.id) ? "legacy-unresolved" : ""}" d="${path}"/><path class="edge-hit" d="${path}"/>`);
+    markup.push(`<g class="edge-group ${isSelectedFlow(state, edge.id) ? "selected" : ""}" tabindex="0" data-edge="${esc(edge.id)}"><path class="edge ${edge.secondary ? "secondary" : ""} ${legacyEdges.has(edge.id) ? "legacy-unresolved" : ""}" d="${path}"/><path class="edge-hit" d="${path}"/>`);
     if (!overview) {
       const edgeRate = rateForConnection(state.rateAnalysis, edge.id);
       const labelX = (a.x + b.x) / 2, labelY = laneY === undefined ? (a.y + b.y) / 2 - 8 : laneY - 8;
@@ -232,7 +232,7 @@ export function renderCanvasMovement(state: CanvasState, movedIds: string[]) {
     element.classList.toggle("selected", state.selectedIds.has(element.dataset.component ?? ""));
   }
   for (const element of state.world.querySelectorAll<SVGGElement>(".edge-group")) {
-    element.classList.toggle("selected", state.selectedIds.size === 0 && state.selected === element.dataset.edge);
+    element.classList.toggle("selected", isSelectedFlow(state, element.dataset.edge ?? ""));
   }
 
   const lanes = connectionLanes(state);
@@ -267,6 +267,10 @@ export function renderCanvasMovement(state: CanvasState, movedIds: string[]) {
   if (state.pendingPort || state.reorderingPort) renderCanvasInteractionPreview(state);
 }
 
+function isSelectedFlow(state: CanvasState, id: string) {
+  return state.selectedIds.size === 0 && state.selectedFlowIds.has(id);
+}
+
 export function renderRecipePreview(recipe: Recipe, state: CanvasState): string {
   const component: Extract<PlantComponent, { kind: "process" }> = { id: "recipe-preview", kind: "process", recipeId: recipe.id };
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -279,8 +283,8 @@ export function renderRecipePreview(recipe: Recipe, state: CanvasState): string 
     rateAnalysis: undefined,
     positions: { [component.id]: { x: 12, y: 8 } },
     portOrder: {},
-    selected: "",
     selectedIds: new Set(),
+    selectedFlowIds: new Set(),
   };
   const markup = processNodeMarkup(component, previewState);
   const defs = svg.querySelector("#machine-model-defs")?.outerHTML ?? "<defs></defs>";

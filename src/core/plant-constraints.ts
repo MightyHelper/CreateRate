@@ -50,6 +50,23 @@ export function savePlantConstraintSet(plant: Plant, target: PlantQuantityRef, v
   ]);
 }
 
+export function setPlantExactConstraints(plant: Plant, targets: readonly PlantQuantityRef[], exact: number, createId: (prefix: string) => string): Plant {
+  return targets.reduce((next, target) => {
+    const current = plant.constraints.filter((constraint) => samePlantQuantity(constraint.target, target));
+    const bound = (relation: "at-least" | "at-most", combine: (...values: number[]) => number) => {
+      const values = current.flatMap((constraint) => constraint.kind === "bound" && constraint.relation === relation ? [constraint.value] : []);
+      return values.length ? combine(...values) : undefined;
+    };
+    return savePlantConstraintSet(next, target, {
+      exact,
+      minimum: bound("at-least", Math.max),
+      maximum: bound("at-most", Math.min),
+      integer: current.some(({ kind }) => kind === "integer"),
+      powerOfTwo: current.some(({ kind }) => kind === "power-of-two"),
+    }, createId);
+  }, plant);
+}
+
 export function isDiscretePlantQuantity(target: PlantQuantityRef): boolean {
   return target.kind === "machine-count" || target.kind === "stack-size";
 }

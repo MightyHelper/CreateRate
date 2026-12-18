@@ -51,6 +51,7 @@ Object.assign(globalThis, {
   }),
   window: new EventTarget(),
   MutationObserver: class { observe() {} },
+  ResizeObserver: class { observe() {} },
   matchMedia: () => ({ matches: false }),
   fetch: async (path: string) => path === "build/browser-recipes.json" ? Response.json(recipes) : new Response(null, { status: 404 }),
   localStorage: {

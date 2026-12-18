@@ -43,6 +43,7 @@ import { canonicalizePortOrder, clampCanvasZoom, fitCanvasView, marqueeSelection
 import type { CanvasState } from "./canvas.ts";
 import { getRateDisplayUnits, pruneRateDisplayOverrides } from "./rate-display.ts";
 import { createPlantSummaries } from "./plant-summaries.ts";
+import { positionSelectionPopover } from "./selection-position.ts";
 import { normalizeRateDisplayOverrides } from "../core/rate-units.ts";
 import { cancelDrag, createGestureFramework, exceedsDragThreshold, HOLD_MS, isDoubleTap, isDraggingComponent, movedPositions, portGesture, gestureContextPath as resolveGestureContext } from "./gestures.ts";
 import type { GestureContext, GestureModality, GestureState, Tap } from "./gestures.ts";
@@ -79,6 +80,8 @@ let scheduledNodeMoveFrame: number | undefined;
 let pendingMovedIds = new Set<string>();
 let selected = "";
 let selectedIds = new Set<string>();
+let selectedFlowIds = new Set<string>();
+const emptyFlowSelection: ReadonlySet<string> = new Set();
 let pendingPort: { componentId: string; direction: "input" | "output"; resource: Resource } | undefined;
 let previewPoint: Point | undefined;
 let lastTap: Tap | undefined;
@@ -88,7 +91,7 @@ let gesture: { kind: "pan" | "move" | "duplicate" | "pending" | "pinch" | "box-s
 let dispatchGesture!: (id: string, payload?: unknown) => void;
 const summaries = createPlantSummaries(document, () => ({
   plant, recipesById, rateAnalysis, machineLayoutRules, rateDisplayUnits: getRateDisplayUnits(), rateDisplayOverrides,
-}));
+}), positionSelectionUi);
 const constraintUi = createConstraintUi({
   getPlant: () => plant,
   setPlant: (next) => { plant = next; },
@@ -137,10 +140,7 @@ const gestureFramework = createGestureFramework({
   "boundary.expand": ({ component }: { component: Extract<PlantComponent, { kind: "supply" | "demand" }> }) => expandBoundary(component, false),
   "boundary.expand-reverse": ({ component }: { component: Extract<PlantComponent, { kind: "supply" | "demand" }> }) => expandBoundary(component, true),
   "boundary.merge": ({ sourceId, targetId }: { sourceId: string; targetId: string }) => mergeBoundaries(sourceId, targetId),
-  "arrow.select": ({ id, focus }: { id: string; focus?: boolean }) => {
-    if (selected !== id || selectedIds.size) { selected = id; selectedIds.clear(); render(); }
-    if (focus) world.querySelector<SVGGElement>(`[data-edge="${CSS.escape(id)}"]`)?.focus();
-  },
+  "arrow.select": selectFlow,
   "arrow.insert-pool": ({ id, at }: { id: string; at: Point }) => insertPoolInConnection(id, at),
   "arrow.split": ({ id, at }: { id: string; at: Point }) => splitConnection(id, at),
   "selection.secondary": toggleSelectedSecondary,
@@ -166,6 +166,7 @@ const gestureFramework = createGestureFramework({
 });
 dispatchGesture = (id, payload) => gestureFramework.dispatch(id, payload);
 new MutationObserver(() => updateGestureHelp()).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["open"] });
+new ResizeObserver(positionSelectionUi).observe($("#selection-info"), { box: "border-box" });
 document.querySelectorAll<HTMLButtonElement>("dialog button[value='cancel']").forEach((button) => {
   button.addEventListener("click", (event) => { event.preventDefault(); gestureFramework.dispatch("dialog.close"); });
 });
@@ -256,7 +257,8 @@ $("#export-full").addEventListener("click", () => gestureFramework.dispatch("con
 $("#export-graph").addEventListener("click", () => gestureFramework.dispatch("controls.export-graph"));
 $("#import-plant").addEventListener("click", () => gestureFramework.dispatch("controls.import"));
 $("#delete-selected").addEventListener("click", () => gestureFramework.dispatch("selection.delete"));
-$("#selection-controls").addEventListener("click", (event) => {
+$("#close-selection").addEventListener("click", dismissSelection);
+$("#selection-actions").addEventListener("click", (event) => {
   const action = (event.target as Element).closest<HTMLButtonElement>("[data-selection-action]")?.dataset.selectionAction;
   if (!action) return;
   if (action === "produce" || action === "use") {
@@ -329,13 +331,14 @@ window.addEventListener("keydown", (event) => {
       event.preventDefault(); gestureFramework.dispatch("component.cancel-drag"); return;
     }
     if (pendingPort) { event.preventDefault(); gestureFramework.dispatch("canvas.cancel-link"); return; }
+    if (selected || selectedIds.size) { event.preventDefault(); dismissSelection(); return; }
     if (summaries.close()) { event.preventDefault(); return; }
   }
   const target = event.target as HTMLElement | null;
   if (target?.closest(".plant-summaries")) return;
   if ((event.key === "Enter" || event.key === " ") && target?.matches("[data-edge], g[data-component]")) {
     event.preventDefault();
-    if (target.dataset.edge !== undefined) gestureFramework.dispatch("arrow.select", { id: target.dataset.edge, focus: true });
+    if (target.dataset.edge !== undefined) gestureFramework.dispatch("arrow.select", { id: target.dataset.edge, focus: true, additive: event.ctrlKey || event.metaKey });
     else if (target.dataset.component !== undefined) {
       selected = target.dataset.component; selectedIds = new Set([selected]); lastTap = undefined;
       render();
@@ -350,11 +353,7 @@ window.addEventListener("keydown", (event) => {
   }
   if (event.key !== "Delete" && event.key !== "Backspace") return;
   if (isTextEntry(target)) return;
-  if (selectedIds.size === 0 && selected && plant.connections.some(({ id }) => id === selected)) {
-    event.preventDefault(); gestureFramework.dispatch("selection.delete"); return;
-  }
-  if (selectedIds.size === 0 && selected) selectedIds.add(selected);
-  if (selectedIds.size === 0) return;
+  if (selectedIds.size === 0 && activeFlowIds().size === 0) return;
   event.preventDefault(); gestureFramework.dispatch("selection.delete");
 });
 $("#plant-canvas").addEventListener("pointerdown", pointerDown);
@@ -451,19 +450,62 @@ function render(reanalyze = true) {
 function renderSelectionUi() {
   const components = new Map(plant.components.map((component) => [component.id, component]));
   const picked = selectedIds.has(selected) ? components.get(selected) : undefined;
-  const pickedConnection = selectedIds.size === 0 ? plant.connections.find(({ id }) => id === selected) : undefined;
-  const info = $("#selection-info");
-  info.hidden = !picked && !pickedConnection && selectedIds.size === 0;
-  $("#delete-selected").hidden = !picked && !pickedConnection && selectedIds.size === 0;
-  $("#delete-selected").textContent = pickedConnection && !picked ? "Delete flow" : "Delete";
-  $("#selection-label").textContent = selectedIds.size > 1 ? `${selectedIds.size} nodes selected` : picked
-    ? picked.kind === "process" ? `Process · ${picked.recipeId}` : `${picked.kind === "supply" ? "Infinite input" : picked.kind === "demand" ? "Infinite output" : "Storage pool"} · ${picked.resource.id}`
-    : pickedConnection ? `Flow · ${pickedConnection.from.resource.id}` : "";
-  $("#selection-controls").innerHTML = selectedIds.size > 1 ? "" : picked ? constraintUi.controlsFor(picked)
-    + (picked.kind === "supply" || picked.kind === "demand" ? '<button type="button" data-selection-action="produce">Produce</button><button type="button" data-selection-action="use">Use</button>' : "")
-    : pickedConnection ? `${constraintUi.controlFor({ kind: "connection-rate", connectionId: pickedConnection.id }, `Flow rate · ${pickedConnection.from.resource.id}`)}<button type="button" data-selection-action="secondary">${pickedConnection.secondary ? "Mark primary" : "Mark secondary"}</button><button type="button" data-selection-action="insert-pool">Insert pool</button><button type="button" data-selection-action="split">Split flow</button>`
-    : "";
+  const flows = selectedConnections();
+  const pickedConnection = flows.length === 1 ? flows[0] : undefined;
+  $("#selection-kind").textContent = selectedIds.size > 1 || flows.length > 1 ? "Bulk edit" : pickedConnection ? "Flow"
+    : picked?.kind === "process" ? "Process" : picked?.kind === "supply" ? "Infinite input"
+      : picked?.kind === "demand" ? "Infinite output" : picked ? "Storage pool" : "";
+  $("#delete-selected").textContent = flows.length > 1 ? "Delete flows" : pickedConnection ? "Delete flow" : "Delete";
+  $("#selection-label").textContent = flows.length > 1 ? `${flows.length} flows selected` : selectedIds.size > 1 ? `${selectedIds.size} nodes selected` : picked
+    ? short(picked.kind === "process" ? picked.recipeId : picked.resource.id)
+    : pickedConnection ? short(pickedConnection.from.resource.id) : "";
+  $("#selection-controls").innerHTML = flows.length ? constraintUi.flowControls(flows)
+    : constraintUi.controlsFor(plant.components.filter(({ id }) => selectedIds.has(id)));
+  $("#selection-actions").innerHTML = selectedIds.size > 1 ? "" : picked?.kind === "supply" || picked?.kind === "demand"
+    ? '<button type="button" data-selection-action="produce">Produce</button><button type="button" data-selection-action="use">Use</button>'
+    : pickedConnection ? `<button type="button" data-selection-action="secondary">${pickedConnection.secondary ? "Mark primary" : "Mark secondary"}</button><button type="button" data-selection-action="insert-pool">Insert pool</button><button type="button" data-selection-action="split">Split flow</button>` : "";
+  positionSelectionUi();
   updateGestureHelp();
+}
+
+function positionSelectionUi() {
+  const summaryLeft = summaries.activePanel?.getBoundingClientRect().left;
+  positionSelectionPopover($("#selection-info"), world, svg, selected, selectedIds, activeFlowIds(), summaryLeft);
+}
+
+function updateCanvasAndSelectionView() {
+  updateCanvasView(canvasState());
+  positionSelectionUi();
+}
+
+function dismissSelection() {
+  const active = document.activeElement;
+  const focusedGroup = world.contains(active) ? active?.closest<SVGGElement>("g[data-edge], g[data-component]") : undefined;
+  const id = focusedGroup
+    ? focusedGroup.dataset.component ?? focusedGroup.dataset.edge
+    : $("#selection-info").contains(active) ? selected || selectedIds.values().next().value : undefined;
+  const attribute = (focusedGroup ? focusedGroup.dataset.component !== undefined : selectedIds.size) ? "data-component" : "data-edge";
+  gestureFramework.dispatch("background.deselect");
+  if (id) world.querySelector<SVGGElement>(`g[${attribute}="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
+}
+
+function activeFlowIds(): ReadonlySet<string> {
+  return !selectedIds.size && selectedFlowIds.has(selected) ? selectedFlowIds : emptyFlowSelection;
+}
+
+function selectedConnections() {
+  const ids = activeFlowIds();
+  return ids.size ? plant.connections.filter(({ id }) => ids.has(id)) : [];
+}
+
+function selectFlow({ id, focus, additive }: { id: string; focus?: boolean; additive?: boolean }) {
+  selectedFlowIds = additive ? new Set(activeFlowIds()) : new Set();
+  if (additive && selectedFlowIds.has(id)) selectedFlowIds.delete(id);
+  else selectedFlowIds.add(id);
+  selected = selectedFlowIds.has(id) ? id : selectedFlowIds.values().next().value ?? "";
+  selectedIds.clear();
+  render(false);
+  if (focus) world.querySelector<SVGGElement>(`g[data-edge="${CSS.escape(id)}"]`)?.focus();
 }
 
 function selectConstraintOwner(target: PlantQuantityRef) {
@@ -473,13 +515,14 @@ function selectConstraintOwner(target: PlantQuantityRef) {
   const connection = target.kind === "connection-rate" ? plant.connections.find(({ id }) => id === target.connectionId) : undefined;
   if (target.kind === "connection-rate" && !connection) return;
   selected = connection?.id ?? componentId ?? "";
+  selectedFlowIds = connection ? new Set([connection.id]) : new Set();
   selectedIds.clear();
   if (componentId) selectedIds.add(componentId);
   for (const element of world.querySelectorAll<SVGGElement>("g[data-component]")) {
     element.classList.toggle("selected", selectedIds.has(element.dataset.component ?? ""));
   }
   for (const element of world.querySelectorAll<SVGGElement>(".edge-group")) {
-    element.classList.toggle("selected", selectedIds.size === 0 && element.dataset.edge === selected);
+    element.classList.toggle("selected", activeFlowIds().has(element.dataset.edge ?? ""));
   }
   renderSelectionUi();
 }
@@ -503,6 +546,7 @@ function scheduleNodeMoveRender(ids: string[]) {
     const movedIds = [...pendingMovedIds];
     pendingMovedIds.clear();
     renderCanvasMovement(canvasState(), movedIds);
+    positionSelectionUi();
   });
 }
 
@@ -516,22 +560,28 @@ function updateAnimationPlayback() {
 
 function canvasState(): CanvasState {
   return {
-    svg, world, interactionPreview, plant, recipesById, itemIcons, itemAnimations, itemModelIds, itemModels, machineModelIds, machineModels, machineLayoutRules, rateAnalysis, rateDisplayUnits: getRateDisplayUnits(), rateDisplayOverrides, positions, portOrder, view, selected, selectedIds,
+    svg, world, interactionPreview, plant, recipesById, itemIcons, itemAnimations, itemModelIds, itemModels, machineModelIds, machineModels, machineLayoutRules, rateAnalysis, rateDisplayUnits: getRateDisplayUnits(), rateDisplayOverrides, positions, portOrder, view, selectedIds, selectedFlowIds: activeFlowIds(),
     pendingPort, previewPoint, reorderingPort: gesture?.kind === "port-reorder" ? gesture.port : undefined,
   };
 }
 
 function deleteSelection() {
-  if (selectedIds.size === 0 && selected && plant.connections.some(({ id }) => id === selected)) {
+  const flows = selectedConnections();
+  if (flows.length) {
     try {
-      const result = deletePlantFlow(plant, selected);
-      plant = result.plant;
-      for (const id of result.removedComponentIds) { delete positions[id]; selectedIds.delete(id); }
-      selected = ""; save(); render(); setStatus("Flow deleted");
+      const removed: string[] = [];
+      plant = flows.reduce((next, { id }) => {
+        const result = deletePlantFlow(next, id);
+        removed.push(...result.removedComponentIds);
+        return result.plant;
+      }, plant);
+      for (const id of removed) delete positions[id];
+      selected = ""; selectedFlowIds.clear(); save(); render();
+      setStatus(flows.length === 1 ? "Flow deleted" : `${flows.length} flows deleted`);
     } catch (error) { setStatus(error instanceof Error ? error.message : "Could not delete flow"); }
     return;
   }
-  const ids = selectedIds.size ? [...selectedIds] : selected ? [selected] : [];
+  const ids = [...selectedIds];
   const previousPositions = { ...positions };
   let result: ReturnType<typeof deletePlantSelection>;
   try { result = deletePlantSelection(plant, ids, nextId); }
@@ -723,7 +773,7 @@ function pointerMove(event: PointerEvent) {
     const scale = clampCanvasZoom(gesture.pinchScale! * distance(a, b) / gesture.pinchDistance!, fittedScale);
     const worldAtMid = { x: (gesture.start.x - gesture.origin.x) / gesture.pinchScale!, y: (gesture.start.y - gesture.origin.y) / gesture.pinchScale! };
     view = { scale, x: mid.x - worldAtMid.x * scale, y: mid.y - worldAtMid.y * scale };
-    updateCanvasView(canvasState());
+    updateCanvasAndSelectionView();
     if (pendingPort) renderCanvasInteractionPreview(canvasState());
     return;
   }
@@ -772,7 +822,7 @@ function pointerMove(event: PointerEvent) {
     Object.assign(positions, movedPositions(origins, gesture.ids ?? [gesture.id], gesture.start, point, view.scale));
     scheduleNodeMoveRender(gesture.ids ?? [gesture.id]);
   } else if (gesture.kind === "pan") {
-    view.x = gesture.origin.x + point.x - gesture.start.x; view.y = gesture.origin.y + point.y - gesture.start.y; updateCanvasView(canvasState());
+    view.x = gesture.origin.x + point.x - gesture.start.x; view.y = gesture.origin.y + point.y - gesture.start.y; updateCanvasAndSelectionView();
   }
 }
 
@@ -809,8 +859,9 @@ function pointerUp(event: PointerEvent) {
   if (gesture?.kind === "flow") {
     if (!gesture.moved) {
       lastTap = undefined;
-      if (gesture.constraintTarget) gestureFramework.dispatch("constraint.edit", gesture.constraintTarget);
-      else gestureFramework.dispatch("arrow.select", { id: gesture.id });
+      const additive = event.ctrlKey || event.metaKey;
+      if (gesture.constraintTarget && !additive) gestureFramework.dispatch("constraint.edit", gesture.constraintTarget);
+      else gestureFramework.dispatch("arrow.select", { id: gesture.id, additive });
     }
     gesture = undefined; return;
   }
@@ -959,6 +1010,7 @@ function startComponentGesture(event: PointerEvent, point: Point, component: Pla
 function deselectCanvas() {
   selected = "";
   selectedIds.clear();
+  selectedFlowIds.clear();
   render();
 }
 
@@ -1126,7 +1178,7 @@ function updateGestureHelp(target?: Element | null, modality?: GestureModality) 
   if (document.querySelector("dialog[open]")) helpPath = ["modal"];
   else if (target && !target.closest("#gesture-help")) helpPath = resolveGestureContext(target);
   const components = new Map(plant.components.map((component) => [component.id, component]));
-  const selectedConnection = selectedIds.size === 0 ? plant.connections.find(({ id }) => id === selected) : undefined;
+  const flows = selectedConnections();
   const selectedComponent = selectedIds.has(selected) ? components.get(selected) : undefined;
   const hoveredComponentId = target?.closest<SVGElement>("[data-component]")?.dataset.component;
   const hoveredComponent = hoveredComponentId ? components.get(hoveredComponentId) : undefined;
@@ -1136,8 +1188,8 @@ function updateGestureHelp(target?: Element | null, modality?: GestureModality) 
   const state: GestureState = {
     modality: helpModality,
     pendingConnection: pendingPort !== undefined,
-    selectionCount: selectedIds.size || (selected || selectedConnection ? 1 : 0),
-    selectedKind: selectedConnection ? "arrow" : selectedComponent?.kind,
+    selectionCount: selectedIds.size || flows.length,
+    selectedKind: flows.length === 1 ? "arrow" : selectedComponent?.kind,
     hoveredKind: hoveredComponent?.kind,
     hoveredResource: hoveredResource ? short(hoveredResource) : undefined,
     hoveredDirection: hoveredPort?.dataset.port as "input" | "output" | undefined,
@@ -1271,12 +1323,12 @@ function fitView() {
   if (!fittedView) return;
   view = fittedView;
   fittedScale = fittedView.scale;
-  updateCanvasView(canvasState());
+  updateCanvasAndSelectionView();
 }
 function zoomAt(factor: number, point: Point) {
   const scale = clampCanvasZoom(view.scale * factor, fittedScale);
   const worldPoint = { x: (point.x - view.x) / view.scale, y: (point.y - view.y) / view.scale };
-  view = { scale, x: point.x - worldPoint.x * scale, y: point.y - worldPoint.y * scale }; updateCanvasView(canvasState());
+  view = { scale, x: point.x - worldPoint.x * scale, y: point.y - worldPoint.y * scale }; updateCanvasAndSelectionView();
 }
 function screenPoint(event: MouseEvent | WheelEvent): Point { const rect = svg.getBoundingClientRect(); return { x: event.clientX - rect.left, y: event.clientY - rect.top }; }
 function toWorld(p: Point): Point { return { x: (p.x - view.x) / view.scale, y: (p.y - view.y) / view.scale }; }

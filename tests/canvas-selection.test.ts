@@ -1,6 +1,8 @@
 import { strict as assert } from "node:assert";
+import { test } from "node:test";
 import { canvasDetailLevel, clampCanvasZoom, fitCanvasView, marqueeSelection, renderCanvas, updateCanvasView } from "../src/ui/canvas.ts";
 import type { CanvasState } from "../src/ui/canvas.ts";
+import { positionSelectionPopover } from "../src/ui/selection-position.ts";
 import { rateDisplayKey } from "../src/ui/rate-display.ts";
 const resource = { type: "item" as const, id: "iron" };
 function node() {
@@ -13,7 +15,7 @@ function node() {
 }
 const world = node(), preview = node(), grid = node(), hint = node();
 (globalThis as any).document = { querySelector: (selector: string) => selector === "#grid" ? grid : hint };
-const state = { plant: { id: "plant", components: [{ id: "same", kind: "supply", resource }, { id: "sink", kind: "demand", resource }], connections: [{ id: "same", from: { componentId: "same", direction: "output", resource }, to: { componentId: "sink", direction: "input", resource } }], constraints: [] }, world, interactionPreview: preview, positions: {}, view: { x: 0, y: 0, scale: 1 }, selected: "same", selectedIds: new Set<string>(), recipesById: new Map(), itemIcons: {}, itemModelIds: {}, itemModels: {}, itemAnimations: {}, portOrder: {}, rateDisplayUnits: { amount: "items", period: "minute" } } as unknown as CanvasState;
+const state = { plant: { id: "plant", components: [{ id: "same", kind: "supply", resource }, { id: "sink", kind: "demand", resource }], connections: [{ id: "same", from: { componentId: "same", direction: "output", resource }, to: { componentId: "sink", direction: "input", resource } }], constraints: [] }, world, interactionPreview: preview, positions: {}, view: { x: 0, y: 0, scale: 1 }, selectedFlowIds: new Set(["same"]), selectedIds: new Set<string>(), recipesById: new Map(), itemIcons: {}, itemModelIds: {}, itemModels: {}, itemAnimations: {}, portOrder: {}, rateDisplayUnits: { amount: "items", period: "minute" } } as unknown as CanvasState;
 renderCanvas(state);
 assert.match(world.innerHTML, /class="edge-group selected"/);
 assert.doesNotMatch(world.innerHTML, /class="resource selected"/);
@@ -23,6 +25,10 @@ state.selectedIds.add("same");
 renderCanvas(state);
 assert.match(world.innerHTML, /class="resource selected"/);
 assert.doesNotMatch(world.innerHTML, /class="edge-group selected"/);
+const sameFlow = state.plant.connections[0];
+renderCanvas({ ...state, selectedIds: new Set(), selectedFlowIds: new Set(["same", "other"]),
+  plant: { ...state.plant, connections: [sameFlow, { ...sameFlow, id: "other" }] } });
+assert.equal([...world.innerHTML.matchAll(/class="edge-group selected"/g)].length, 2);
 
 const water = { type: "fluid" as const, id: "water" };
 const waterFlow = {
@@ -170,13 +176,34 @@ assert.deepEqual([...marqueeSelection(marqueeState, ...inside)], ["supply", "dem
 
 // The browser entry point must frame a restored plant on startup.
 const startupElements = new Map<string, ReturnType<typeof startupElement>>();
-function startupElement() {
+let activeElement: unknown;
+let flowGroup: ReturnType<typeof makeFlowGroup>;
+function makeFlowGroup() {
   return {
-    innerHTML: "", textContent: "", hidden: false,
+    dataset: { edge: "saved-flow" },
+    closest: (selector: string) => selector === "g[data-edge], g[data-component]" ? flowGroup : null,
+    matches: (selector: string) => selector === "[data-edge], g[data-component]" || selector === "g[data-edge]",
+    focus: () => { activeElement = flowGroup; },
+  };
+}
+function startupElement() {
+  let markup = "";
+  return {
+    get innerHTML() { return markup; },
+    set innerHTML(value: string) {
+      markup = value;
+      if (this === startupElements.get("#world")) {
+        if (activeElement === flowGroup) activeElement = undefined;
+        flowGroup = makeFlowGroup();
+      }
+    },
+    textContent: "", hidden: false,
     attributes: new Map<string, string>(),
     addEventListener() {},
     setAttribute(name: string, value: string) { this.attributes.set(name, value); },
     getBoundingClientRect: () => ({ width: 800, height: 600 }),
+    contains(element: unknown) { return this === startupElements.get("#world") && element === flowGroup; },
+    querySelector: (selector: string) => selector === 'g[data-edge="saved-flow"]' ? flowGroup : null,
   };
 }
 function startupNode(selector: string) {
@@ -195,9 +222,10 @@ const storage = new Map([
   })],
 ]);
 Object.assign(globalThis, {
-  document: { querySelector: startupNode, querySelectorAll: () => [], hidden: true, addEventListener() {} },
-  window: { addEventListener() {} },
+  document: { querySelector: startupNode, querySelectorAll: () => [], hidden: true, addEventListener() {}, get activeElement() { return activeElement; } },
+  window: new EventTarget(),
   MutationObserver: class { observe() {} },
+  ResizeObserver: class { observe() {} },
   matchMedia: () => ({ matches: false }),
   localStorage: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value) },
   fetch: async (url: string) => url === "build/browser-recipes.json" ? Response.json([]) : new Response(null, { status: 404 }),
@@ -209,3 +237,66 @@ assert.match(restoredWorld.innerHTML, /data-component="saved-source" transform="
 assert.match(restoredWorld.innerHTML, /\? stacks\/h/);
 assert.deepEqual(JSON.parse(storage.get("createrate:rate-display-overrides")!), { [savedRateKey]: { amount: "stacks", period: "hour" } });
 assert.equal(restoredWorld.attributes.get("transform"), "translate(-5652.5 -4272) scale(1.5)", "startup should center the saved source on the canvas");
+
+class TestRect {
+  constructor(readonly x: number, readonly y: number, readonly width = 0, readonly height = 0) {}
+  get left() { return this.x; }
+  get top() { return this.y; }
+  get right() { return this.x + this.width; }
+  get bottom() { return this.y + this.height; }
+}
+Object.assign(globalThis, { CSS: { escape: (value: string) => value }, DOMRect: TestRect });
+const positionViewport = { getBoundingClientRect: () => new TestRect(0, 0, 1440, 900) } as Element;
+const popover = () => ({ hidden: true, offsetWidth: 304, offsetHeight: 240, style: { transform: "", zIndex: "" } });
+
+test("selection pop-out stays clear of an open summary panel", () => {
+  const panel = popover() as unknown as HTMLElement;
+  const selectionWorld = { querySelector: () => ({ getBoundingClientRect: () => new TestRect(525, 240, 350, 150) }) } as unknown as Element;
+  const position = (summaryLeft?: number) => positionSelectionPopover(panel, selectionWorld, positionViewport, "node", new Set(["node"]), new Set(), summaryLeft);
+  const x = () => Number(panel.style.transform.match(/translate\((\d+)px/)?.[1]);
+  position();
+  const collapsedX = x();
+  const summaryLeft = 944;
+  assert.ok(collapsedX + panel.offsetWidth > summaryLeft, "fixture overlaps the area where the summary opens");
+  position(summaryLeft);
+  assert.equal(panel.hidden, false);
+  assert.ok(x() + panel.offsetWidth <= summaryLeft, "open summary must not cover the selection pop-out");
+  position();
+  assert.equal(x(), collapsedX);
+});
+
+test("a visible flow segment anchors the rate pop-out when its midpoint is offscreen", () => {
+  const panel = popover();
+  const transform = { a: 1, d: 1, b: 0, c: 0 };
+  let start = -1000;
+  const selectionWorld = { querySelector: () => ({
+    getScreenCTM: () => transform,
+    getTotalLength: () => 1400,
+    getPointAtLength: (length: number) => ({ matrixTransform: () => ({ x: start + length, y: 320 }) }),
+  }) } as unknown as Element;
+  const position = () => positionSelectionPopover(panel as unknown as HTMLElement, selectionWorld, positionViewport, "flow", new Set(), new Set(["flow"]));
+  position();
+  assert.equal(panel.hidden, false, "fit the rate pop-out beside a visible point on the selected flow");
+  assert.match(panel.style.transform, /translate\(\d+px, 320px\)/);
+  start = -1500;
+  position();
+  assert.equal(panel.hidden, true, "a fully offscreen flow does not reserve canvas space");
+});
+
+test("Escape restores flow focus so Space can select it again", () => {
+  const key = (value: string) => {
+    const event = new Event("keydown", { cancelable: true });
+    Object.defineProperties(event, { key: { value }, target: { value: activeElement } });
+    window.dispatchEvent(event);
+    assert.equal(event.defaultPrevented, true);
+  };
+  startupNode("#canvas-menu-items")!.hidden = true;
+  flowGroup.focus();
+  key(" ");
+  const selectedGroup = flowGroup;
+  key("Escape");
+  assert.notEqual(flowGroup, selectedGroup, "deselection replaces the SVG element");
+  assert.equal(activeElement, flowGroup, "focus should be restored to the replacement flow");
+  key(" ");
+  assert.equal(activeElement, flowGroup);
+});

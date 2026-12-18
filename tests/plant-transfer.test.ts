@@ -122,6 +122,7 @@ Object.assign(globalThis, {
   }),
   window: new EventTarget(),
   MutationObserver: class { observe() {} },
+  ResizeObserver: class { observe() {} },
   matchMedia: () => ({ matches: false }),
   localStorage: { getItem: (key: string) => storage.get(key), setItem: (key: string, value: string) => storage.set(key, value) },
   fetch: async (url: string) => url === "build/browser-recipes.json" ? Response.json([]) : new Response(null, { status: 404 }),

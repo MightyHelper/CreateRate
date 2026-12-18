@@ -9,7 +9,7 @@ export type { PlantTransferDocument, PlantTransferLayout, PlantTransferMode } fr
 export { canonicalizePlantResources } from "../recipe-queries.ts";
 export { collectRecipeItems, loadBrowserRecipeCatalog, recipeOutputPorts, recipeOutputs, resourcesMatch } from "../recipe-queries.ts";
 export type { RecipeCatalog } from "../recipe-queries.ts";
-export { constraintTargetsFor, constraintUnit, isDiscretePlantQuantity, replacePlantConstraints, samePlantQuantity, savePlantConstraintSet, validateConstraintSet } from "./plant-constraints.ts";
+export { constraintTargetsFor, constraintUnit, isDiscretePlantQuantity, replacePlantConstraints, samePlantQuantity, savePlantConstraintSet, setPlantExactConstraints, validateConstraintSet } from "./plant-constraints.ts";
 export {
   addPlantRecipe,
   addPlantRecipeAtPort,
