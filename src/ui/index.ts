@@ -14,7 +14,7 @@ import {
   deletePlantFlow,
   deletePlantSelection,
   duplicatePlantSelection,
-  ensurePlantOutputDestinations,
+  repairInvalidPlantSelfConnections,
   expandPlantBoundary,
   insertPoolInPlantConnection,
   loadBrowserRecipeCatalog,
@@ -214,7 +214,7 @@ loadBrowserRecipeCatalog().then((catalog) => {
   plant = canonicalizePlantResources(plant, itemTags, fluidTags);
   portOrder = canonicalizePortOrder(portOrder, itemTags, fluidTags);
   recipeCatalogLoaded = true;
-  ensureOutputDestinations();
+  repairInvalidSelfConnections();
   fitView();
   render();
 }).catch(() => setStatus("Could not load the generated recipe catalog; run make build"));
@@ -794,9 +794,8 @@ function deleteSelection() {
     process.createdOutputs.forEach((output, index) => { positions[output.id] = { x: position.x + 360, y: position.y + index * 92 }; });
   }
   selected = selectedIds.values().next().value ?? "";
-  save(); render();
   if (result.deleted > 0) setStatus(result.mergedPools ? `Deleted ${result.deleted} node${result.deleted === 1 ? "" : "s"}; storage flows merged` : `Deleted ${result.deleted} selected node${result.deleted === 1 ? "" : "s"}`);
-  else if (result.blocked) setStatus("Cannot delete the only destination of a process output");
+  save(); render();
 }
 
 function pruneDisconnectedBoundaries(before: Plant) {
@@ -805,8 +804,8 @@ function pruneDisconnectedBoundaries(before: Plant) {
   for (const id of result.removedComponentIds) { delete positions[id]; selectedIds.delete(id); }
 }
 
-function ensureOutputDestinations() {
-  const result = ensurePlantOutputDestinations(plant, { createId: nextId, findRecipe: (id) => recipesById.get(id) });
+function repairInvalidSelfConnections() {
+  const result = repairInvalidPlantSelfConnections(plant, { createId: nextId, findRecipe: (id) => recipesById.get(id) });
   plant = result.plant;
   for (const sink of result.createdComponents) {
     if (sink.kind !== "demand") continue;
@@ -819,7 +818,7 @@ function ensureOutputDestinations() {
     positions[sink.id] = { x: position.x + 360, y: position.y + Math.max(index, 0) * 92 };
   }
   save();
-  if (result.removedConnectionIds.length) setStatus(`Removed ${result.removedConnectionIds.length} invalid self-connection${result.removedConnectionIds.length === 1 ? "" : "s"}; restored process output destinations`);
+  if (result.removedConnectionIds.length) setStatus(`Removed ${result.removedConnectionIds.length} invalid self-connection${result.removedConnectionIds.length === 1 ? "" : "s"}`);
 }
 
 function duplicateSelection(componentIds: string[]): string[] {
@@ -1441,10 +1440,10 @@ async function importPlantFromClipboard() {
     rateDisplayOverrides = transfer.layout?.rateDisplayOverrides ?? {};
     blazeFuel = normalizeBlazeFuelSettings(transfer.layout?.blazeFuel);
     selected = ""; selectedIds.clear(); pendingPort = undefined; previewPoint = undefined; gesture = undefined;
-    ensureOutputDestinations();
+    repairInvalidSelfConnections();
     for (const component of plant.components) positions[component.id] ??= defaults[component.id] ?? { x: 80, y: 80 };
-    save(); render(); fitView();
     setStatus(`${transfer.mode === "full" ? "Full plant" : "Graph-only plant"} imported from clipboard`);
+    save(); render(); fitView();
   } catch (error) {
     setStatus(error instanceof Error ? `Import failed: ${error.message}` : "Import failed: clipboard access unavailable");
   }

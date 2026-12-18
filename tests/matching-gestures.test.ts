@@ -38,15 +38,15 @@ for (const target of ["background", "boundary:source"]) {
 
 // Exercise the shared acceptance rule through plant inspection and editing.
 const { inspectPlant } = await import("../src/plant-analysis.ts");
-const { ensurePlantOutputDestinations } = await import("../src/core/plant-editing.ts");
+const { repairInvalidPlantSelfConnections } = await import("../src/core/plant-editing.ts");
 const output = { type: "item" as const, id: "minecraft:iron_ingot" };
 const recipe = { id: "r", inputs: [{ ...input, amount: 1 }], outputs: [{ resource: output, amount: 1 }], output, outputAmount: 1 };
 const plant = { id: "p", components: [{ id: "p1", kind: "process" as const, recipeId: "r" }], connections: [{ id: "loop", from: { componentId: "p1", direction: "output" as const, resource: output }, to: { componentId: "p1", direction: "input" as const, resource: output } }], constraints: [] };
 assert.equal(inspectPlant(plant, () => recipe as never).valid, true);
-assert.deepEqual(ensurePlantOutputDestinations(plant, { createId: () => "new", findRecipe: () => recipe as never }).removedConnectionIds, []);
+assert.deepEqual(repairInvalidPlantSelfConnections(plant, { createId: () => "new", findRecipe: () => recipe as never }).removedConnectionIds, []);
 const badRecipe = { ...recipe, inputs: [{ ...input, alternatives: ["minecraft:gold_ingot"], amount: 1 }] };
 assert.ok(inspectPlant(plant, () => badRecipe as never).issues.some(({ code }) => code === "invalid-port"));
-assert.deepEqual(ensurePlantOutputDestinations(plant, { createId: () => "new", findRecipe: () => badRecipe as never }).removedConnectionIds, ["loop"]);
+assert.deepEqual(repairInvalidPlantSelfConnections(plant, { createId: () => "new", findRecipe: () => badRecipe as never }).removedConnectionIds, ["loop"]);
 
 const { addPlantRecipeAtPort } = await import("../src/core/plant-editing.ts");
 const { resourcesMatch } = await import("../src/recipe-queries.ts");
