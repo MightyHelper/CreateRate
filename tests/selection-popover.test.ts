@@ -284,6 +284,18 @@ test("tapping an already-selected node on touch opens the inline pop-out", () =>
   assert.equal(selectionInfo.hidden, true, "tapping the node while its pop-out is open should close it");
 });
 
+test("dismissing a source/sink inline pop-out quickly on touch does not open the recipe picker", async () => {
+  const recipePicker = getElement("#recipe-picker")!;
+  recipePicker.open = false;
+  rightClick(makeComponentTarget("src-1"));
+  assert.equal(selectionInfo.hidden, false);
+
+  tap(makeComponentTarget("src-1"), "touch");
+  await new Promise<void>((resolve) => setTimeout(resolve, 10));
+  assert.equal(selectionInfo.hidden, true, "tapping the source while its pop-out is open should close it");
+  assert.equal(recipePicker.open, false, "dismissing the editor must not trigger boundary double-tap expansion");
+});
+
 test("inline pop-out stays clear of the right-hand summary rail when positioned near the right edge", () => {
   componentRect = new TestRect(650, 200, 280, 160);
   try {

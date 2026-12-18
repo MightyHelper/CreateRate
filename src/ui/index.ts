@@ -1282,6 +1282,14 @@ function selectTappedComponent(component: PlantComponent, point: Point, ctrlKey:
       : `Storage pool · ${component.resource.id}${pointerType === "mouse" ? "" : " · Tap again to edit"}`);
     return;
   }
+  if (wasPopoverOpen) {
+    lastTap = undefined;
+    selectionPopoverOpen = false;
+    selected = component.id;
+    selectedIds.clear(); selectedIds.add(component.id);
+    render();
+    return;
+  }
   if (registerTap(`boundary:${component.id}`, point, ctrlKey)) {
     selectionPopoverOpen = false;
     selected = component.id;
@@ -1291,6 +1299,7 @@ function selectTappedComponent(component: PlantComponent, point: Point, ctrlKey:
     return;
   }
   if (touchEdit) {
+    lastTap = undefined;
     gestureFramework.dispatch("component.edit", { id: component.id });
     return;
   }
