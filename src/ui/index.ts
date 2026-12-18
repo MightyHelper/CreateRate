@@ -41,7 +41,7 @@ import { createConstraintUi } from "./constraints.ts";
 import { createPickers } from "./pickers.ts";
 import { canonicalizePortOrder, clampCanvasZoom, fitCanvasView, marqueeSelection, orderedPorts, portPoint, processGeometry, renderCanvas, renderCanvasInteractionPreview, renderCanvasMovement, renderRecipePreview, renderResourceIcon, resolveCanvasPort, updateCanvasView, updateEdgeTooltip } from "./canvas.ts";
 import type { CanvasState } from "./canvas.ts";
-import { getRateDisplayUnits, pruneRateDisplayOverrides } from "./rate-display.ts";
+import { flowWarningText, getRateDisplayUnits, pruneRateDisplayOverrides, rateUnitsFor } from "./rate-display.ts";
 import { createPlantSummaries } from "./plant-summaries.ts";
 import { positionSelectionPopover } from "./selection-position.ts";
 import { normalizeRateDisplayOverrides } from "../core/rate-units.ts";
@@ -461,6 +461,16 @@ function renderSelectionUi() {
     : pickedConnection ? short(pickedConnection.from.resource.id) : "";
   $("#selection-controls").innerHTML = flows.length ? constraintUi.flowControls(flows)
     : constraintUi.controlsFor(plant.components.filter(({ id }) => selectedIds.has(id)));
+  if (pickedConnection) {
+    const warnings = rateAnalysis?.connectionRates.find(({ connectionId }) => connectionId === pickedConnection.id)?.warnings;
+    const units = rateUnitsFor({ kind: "connection-rate", connectionId: pickedConnection.id }, rateDisplayOverrides, getRateDisplayUnits());
+    for (const warning of warnings ?? []) {
+      const note = document.createElement("p");
+      note.className = "selection-note flow-warning";
+      note.textContent = `⚠ ${flowWarningText(warning, pickedConnection.from.resource, units)}`;
+      $("#selection-controls").append(note);
+    }
+  }
   $("#selection-actions").innerHTML = selectedIds.size > 1 ? "" : picked?.kind === "supply" || picked?.kind === "demand"
     ? '<button type="button" data-selection-action="produce">Produce</button><button type="button" data-selection-action="use">Use</button>'
     : pickedConnection ? `<button type="button" data-selection-action="secondary">${pickedConnection.secondary ? "Mark primary" : "Mark secondary"}</button><button type="button" data-selection-action="insert-pool">Insert pool</button><button type="button" data-selection-action="split">Split flow</button>` : "";

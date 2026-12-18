@@ -10,7 +10,7 @@ import type { Ingredient, MachineLayoutRules, MachineModel, MachineModelElement,
 import type { PlantRateAnalysis, RateValue } from "../plant-analysis.ts";
 import { rasterizeModel } from "./model-raster.ts";
 import type { RasterModel, RasterTriangle } from "./model-raster.ts";
-import { formatNumber, rateText, rateUnitsFor } from "./rate-display.ts";
+import { flowWarningText, formatNumber, rateText, rateUnitsFor } from "./rate-display.ts";
 import { machineCountDisplay, processQuantityDisplay, stressQuantity } from "./quantity-display.ts";
 
 const $ = <T extends Element>(selector: string) => document.querySelector<T>(selector)!;
@@ -93,6 +93,7 @@ export function renderCanvas(state: CanvasState) {
   const overview = detail === "overview";
   const components = new Map(plant.components.map((component) => [component.id, component]));
   const legacyEdges = new Set(legacyFluidPorts(plant, (id) => recipesById.get(id)).map(({ connectionId }) => connectionId));
+  const connectionRates = new Map(state.rateAnalysis?.connectionRates.map((entry) => [entry.connectionId, entry]));
   const returnLanes = connectionLanes(state);
   const markup: string[] = [];
   for (const edge of plant.connections) {
@@ -104,13 +105,23 @@ export function renderCanvas(state: CanvasState) {
     const toTangent = portTangent(state, to, edge.to.direction, b);
     const laneY = returnLanes.get(edge.id);
     const path = connectionPath(a, b, laneY, fromTangent, toTangent);
-    markup.push(`<g class="edge-group ${isSelectedFlow(state, edge.id) ? "selected" : ""}" tabindex="0" data-edge="${esc(edge.id)}"><path class="edge ${edge.secondary ? "secondary" : ""} ${legacyEdges.has(edge.id) ? "legacy-unresolved" : ""}" d="${path}"/><path class="edge-hit" d="${path}"/>`);
+    const entry = connectionRates.get(edge.id);
+    const target: PlantQuantityRef = { kind: "connection-rate", connectionId: edge.id };
+    const units = rateUnitsFor(target, state.rateDisplayOverrides, state.rateDisplayUnits);
+    const warnings = entry?.warnings;
+    const warn = warnings !== undefined && warnings.length > 0;
+    const labelX = (a.x + b.x) / 2, labelY = laneY === undefined ? (a.y + b.y) / 2 - 8 : laneY - 8;
+    markup.push(`<g class="edge-group ${isSelectedFlow(state, edge.id) ? "selected" : ""}${warn ? " throughput-warning" : ""}" tabindex="0" data-edge="${esc(edge.id)}">`);
+    if (warn) {
+      const limits = warnings.map((warning) => flowWarningText(warning, edge.from.resource, units));
+      markup.push(`<title>${esc(`${resourceLabel(edge.from.resource)} — Throughput warning: ${limits.join("; ")}`)}</title>`);
+    }
+    markup.push(`<path class="edge ${edge.secondary ? "secondary" : ""} ${legacyEdges.has(edge.id) ? "legacy-unresolved" : ""}" d="${path}"/><path class="edge-hit" d="${path}"/>`);
     if (!overview) {
-      const edgeRate = rateForConnection(state.rateAnalysis, edge.id);
-      const labelX = (a.x + b.x) / 2, labelY = laneY === undefined ? (a.y + b.y) / 2 - 8 : laneY - 8;
+      const edgeRate = entry?.rate;
       const iconMarkup = resourceIconMarkup(edge.from.resource, state, "edge-icon", labelX - 12, labelY - 22, 24);
-      const target: PlantQuantityRef = { kind: "connection-rate", connectionId: edge.id };
-      markup.push(`${iconMarkup ?? ""}<text class="edge-label ${rateClass(edgeRate)}" data-constraint-target="${esc(JSON.stringify(target))}" data-base-x="${labelX}" data-base-y="${labelY}" x="${labelX}" y="${labelY}" text-anchor="middle">${esc(resourceLabel(edge.from.resource))} · ${esc(rateText(edgeRate, edge.from.resource, rateUnitsFor(target, state.rateDisplayOverrides, state.rateDisplayUnits)))}</text>`);
+      markup.push(`${iconMarkup ?? ""}<text class="edge-label ${rateClass(edgeRate)}" data-constraint-target="${esc(JSON.stringify(target))}" data-base-x="${labelX}" data-base-y="${labelY}" x="${labelX}" y="${labelY}" text-anchor="middle">${esc(resourceLabel(edge.from.resource))} · ${esc(rateText(edgeRate, edge.from.resource, units))}</text>`);
+      if (warn) markup.push(`<text class="edge-warning" aria-hidden="true" x="${labelX}" y="${labelY + 26}" text-anchor="middle">⚠</text>`);
     }
     markup.push("</g>");
   }
@@ -249,6 +260,11 @@ export function renderCanvasMovement(state: CanvasState, movedIds: string[]) {
     element.querySelector<SVGPathElement>(".edge-hit")?.setAttribute("d", path);
     const labelX = (a.x + b.x) / 2;
     const labelY = laneY === undefined ? (a.y + b.y) / 2 - 8 : laneY - 8;
+    const warning = element.querySelector<SVGTextElement>(".edge-warning");
+    if (warning) {
+      warning.setAttribute("x", String(labelX));
+      warning.setAttribute("y", String(labelY + 26));
+    }
     const label = element.querySelector<SVGTextElement>(".edge-label");
     if (label) {
       label.setAttribute("x", String(labelX));
@@ -532,7 +548,6 @@ export function connectionLanes(state: CanvasState): Map<string, number> {
 function rateForPort(analysis: PlantRateAnalysis | undefined, target: Extract<PlantQuantityRef, { kind: "port-rate" }>): RateValue | undefined {
   return analysis?.portRates.find(({ port }) => port.componentId === target.port.componentId && port.direction === target.port.direction && resourceKey(port.resource) === resourceKey(target.port.resource))?.rate;
 }
-function rateForConnection(analysis: PlantRateAnalysis | undefined, connectionId: string): RateValue | undefined { return analysis?.connectionRates.find((rate) => rate.connectionId === connectionId)?.rate; }
 function rateClass(rate: RateValue | undefined): string {
   const state = !rate || rate.state === "underconstrained" ? "underconstrained" : rate.state;
   return rate?.surplus !== undefined && rate.surplus > 1e-7 ? `${state} surplus` : state;

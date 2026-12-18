@@ -6,6 +6,7 @@ import { resourceKey } from "../src/plant.ts";
 import { plantProcessMetrics } from "../src/core/plant-analysis.ts";
 import { summarizeEquipment } from "../src/ui/plant-summaries.ts";
 import { defaultRateDisplayUnits } from "../src/core/rate-units.ts";
+import { throughputWarnings, transportRpmByProcess } from "../src/core/transport-throughput.ts";
 import machineLayoutRules from "../data/machine-layout-rules.json";
 
 const plant = parsePlantTransferYaml(readFileSync(new URL("../tests/resources/machine-bound.yaml", import.meta.url), "utf8")).plant;
@@ -24,6 +25,30 @@ assert.equal(metrics.machineCount, 1);
 let nextId = 0;
 const added = addPlantRecipe(createPlant("default-rpm"), recipe, (prefix) => `${prefix}-${nextId++}`);
 assert.ok(added.plant.constraints.some((constraint) => constraint.target.kind === "rpm" && constraint.target.componentId === added.processId && constraint.kind === "bound" && constraint.relation === "equals" && constraint.value === 256));
+
+const item = { type: "item" as const, id: "minecraft:iron_ingot" };
+const water = { type: "fluid" as const, id: "minecraft:water" };
+const itemFlow = { id: "item", from: { componentId: "a", direction: "output" as const, resource: item }, to: { componentId: "b", direction: "input" as const, resource: item } };
+const fluidFlow = { ...itemFlow, id: "fluid", from: { ...itemFlow.from, resource: water }, to: { ...itemFlow.to, resource: water } };
+const linePlant = createPlant("transport");
+for (const [componentId, value] of [["a", 64], ["b", 15]] as const) {
+  linePlant.constraints.push({ id: componentId, target: { kind: "rpm", componentId }, kind: "bound", relation: "equals", value });
+}
+const lineRpm = transportRpmByProcess(linePlant);
+const derived = (perMinute: number) => ({ state: "derived" as const, perMinute });
+const andesite = { component: "Andesite funnel", capacityPerMinute: 1200 / 9 };
+assert.deepEqual(throughputWarnings(itemFlow, derived(1200 / 9), lineRpm), []);
+assert.deepEqual(throughputWarnings(itemFlow, derived(2400), lineRpm), [andesite]);
+assert.deepEqual(throughputWarnings(itemFlow, { state: "underconstrained", minimum: 2401 }, lineRpm), [
+  { component: "Belt", capacityPerMinute: 2400, rpm: 15 }, andesite,
+]);
+assert.deepEqual(throughputWarnings(itemFlow, derived(9000), new Map()), [
+  andesite, { component: "Brass funnel", capacityPerMinute: (1200 / 9) * 64 },
+]);
+assert.deepEqual(throughputWarnings(itemFlow, { state: "underconstrained", minimum: 0, maximum: 9000 }, lineRpm), []);
+assert.deepEqual(throughputWarnings(itemFlow, { state: "conflict" }, lineRpm), []);
+assert.deepEqual(throughputWarnings(fluidFlow, derived(8400), lineRpm), []);
+assert.deepEqual(throughputWarnings(fluidFlow, derived(8401), lineRpm), [{ component: "Mechanical pump", capacityPerMinute: 8400, rpm: 15 }]);
 
 const { calculateTiming } = await import("../src/timing.ts");
 const duplicateOutcomeRecipe = { ...recipe, outputs: [

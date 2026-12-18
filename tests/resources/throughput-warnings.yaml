@@ -1,0 +1,27 @@
+format: "CreateRate plant"
+version: 1
+mode: "full"
+plant:
+  id: "throughput-demo"
+  components:
+    - {"id": "f", "kind": "supply", "resource": {"type": "item", "id": "minecraft:flint"}}
+    - {"id": "g", "kind": "supply", "resource": {"type": "item", "id": "minecraft:gravel"}}
+    - {"id": "l", "kind": "supply", "resource": {"type": "fluid", "id": "minecraft:lava"}}
+    - {"id": "d", "kind": "demand", "resource": {"type": "item", "id": "minecraft:andesite"}}
+    - {"id": "press", "kind": "process", "recipeId": "create:compacting/andesite_from_flint"}
+  connections:
+    - {"id": "flint", "from": {"componentId": "f", "direction": "output", "resource": {"type": "item", "id": "minecraft:flint"}}, "to": {"componentId": "press", "direction": "input", "resource": {"type": "item", "id": "minecraft:flint"}}}
+    - {"id": "gravel", "from": {"componentId": "g", "direction": "output", "resource": {"type": "item", "id": "minecraft:gravel"}}, "to": {"componentId": "press", "direction": "input", "resource": {"type": "item", "id": "minecraft:gravel"}}}
+    - {"id": "lava", "from": {"componentId": "l", "direction": "output", "resource": {"type": "fluid", "id": "minecraft:lava"}}, "to": {"componentId": "press", "direction": "input", "resource": {"type": "fluid", "id": "minecraft:lava"}}}
+    - {"id": "andesite", "from": {"componentId": "press", "direction": "output", "resource": {"type": "item", "id": "minecraft:andesite"}}, "to": {"componentId": "d", "direction": "input", "resource": {"type": "item", "id": "minecraft:andesite"}}}
+  constraints:
+    - {"id": "rpm", "target": {"kind": "rpm", "componentId": "press"}, "kind": "bound", "relation": "equals", "value": 32}
+    - {"id": "target", "target": {"kind": "connection-rate", "connectionId": "andesite"}, "kind": "bound", "relation": "equals", "value": 5500}
+layout:
+  positions:
+    f: {"x": 0, "y": 80}
+    g: {"x": 0, "y": 225}
+    l: {"x": 0, "y": 370}
+    press: {"x": 385, "y": 131}
+    d: {"x": 900, "y": 217}
+  portOrder: {}
