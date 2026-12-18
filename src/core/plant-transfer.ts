@@ -2,11 +2,14 @@ import { parse as parseYamlDocument } from "yaml";
 import { connectPlantPorts } from "../plant.ts";
 import type { Plant, PlantComponent, PlantConnection, PlantConstraint, PortRef, Resource } from "../plant.ts";
 import { normalizeNbt } from "../resource-nbt.ts";
+import { normalizeRateDisplayOverrides } from "./rate-units.ts";
+import type { RateDisplayOverrides } from "./rate-units.ts";
 
 export type PlantTransferMode = "full" | "graph";
 export type PlantTransferLayout = {
   positions: Record<string, { x: number; y: number }>;
   portOrder: Record<string, { input?: string[]; output?: string[] }>;
+  rateDisplayOverrides?: RateDisplayOverrides;
 };
 export type PlantTransferDocument = {
   mode: PlantTransferMode;
@@ -130,7 +133,8 @@ function parseLayout(value: unknown): PlantTransferLayout {
       ...(order.output ? { output: order.output } : {}),
     };
   }
-  return { positions, portOrder };
+  const rateDisplayOverrides = normalizeRateDisplayOverrides(value.rateDisplayOverrides);
+  return { positions, portOrder, ...(Object.keys(rateDisplayOverrides).length ? { rateDisplayOverrides } : {}) };
 }
 
 function parseYaml(source: string): unknown {
