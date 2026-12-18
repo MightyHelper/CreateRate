@@ -1,5 +1,5 @@
 import { strict as assert } from "node:assert";
-import { deletePlantFlow, deletePlantSelection, ensurePlantOutputDestinations } from "../src/core/plant-editing.ts";
+import { deletePlantFlow, deletePlantSelection, repairInvalidPlantSelfConnections } from "../src/core/plant-editing.ts";
 import { analyzePlantRates, plantProcessMetrics } from "../src/core/plant-analysis.ts";
 import { setPlantExactConstraints } from "../src/core/plant-constraints.ts";
 import { parsePlantTransferYaml, plantTransferYaml } from "../src/core/plant-transfer.ts";
@@ -24,9 +24,21 @@ const bypassed = deletePlantSelection(plant, ["pool"], createId);
 assert.equal(bypassed.mergedPools, 1);
 assert.equal(bypassed.plant.connections.length, 1);
 assert.equal(bypassed.plant.connections[0].to.componentId, "sink");
-const blocked = deletePlantSelection(bypassed.plant, ["sink"], createId);
-assert.equal(blocked.blocked, true);
-assert.equal(blocked.deleted, 0);
+const productionTarget: Plant["constraints"][number] = { id: "production-target", target: { kind: "port-rate", port: port("process", "output") }, kind: "bound", relation: "equals", value: 4 };
+const sinkDeleted = deletePlantSelection({ ...bypassed.plant, constraints: [
+  productionTarget,
+  { ...productionTarget, id: "demand-rate", target: { kind: "port-rate", port: port("sink", "input") } },
+  { ...productionTarget, id: "flow-rate", target: { kind: "connection-rate", connectionId: bypassed.plant.connections[0].id } },
+] }, ["sink"], createId);
+assert.equal(sinkDeleted.deleted, 1);
+assert.deepEqual(sinkDeleted.removedComponentIds, ["sink"]);
+assert.deepEqual(sinkDeleted.plant.components.map(({ id }) => id), ["process"]);
+assert.deepEqual(sinkDeleted.plant.connections, []);
+assert.deepEqual(sinkDeleted.plant.constraints, [productionTarget]);
+const danglingPool = { ...plant, components: plant.components.slice(0, 2), connections: plant.connections.slice(0, 1) };
+const poolDeleted = deletePlantSelection(danglingPool, ["pool"], createId);
+assert.deepEqual(poolDeleted.removedComponentIds, ["pool"]);
+assert.deepEqual(poolDeleted.plant.connections, []);
 assert.throws(() => deletePlantFlow(bypassed.plant, bypassed.plant.connections[0].id), /only destination/);
 const removed = deletePlantSelection(plant, ["process"], createId);
 assert.ok(removed.removedComponentIds.includes("process"));
@@ -202,7 +214,7 @@ assert.equal(recipesForPlantBoundary([ironRecipe as never, goldRecipe as never],
 const oldPaint = { type: "fluid" as const, id: "railways:paint" };
 const paintRecipe = { id: "paint", inputs: [{ ...oldPaint, nbt: { Color: "yellow" }, amount: 1 }, { ...oldPaint, nbt: { Color: "green" }, amount: 1 }], output: { ...oldPaint, nbt: { Color: "chartreuse" } }, outputAmount: 1 };
 const legacyPlant = { id: "legacy", components: [{ id: "p", kind: "process" as const, recipeId: "paint" }], connections: [{ id: "loop", from: { componentId: "p", direction: "output" as const, resource: oldPaint }, to: { componentId: "p", direction: "input" as const, resource: oldPaint } }], constraints: [{ id: "rate", kind: "bound" as const, relation: "equals" as const, value: 1, target: { kind: "connection-rate" as const, connectionId: "loop" } }] };
-const protectedLegacy = ensurePlantOutputDestinations(legacyPlant, { createId, findRecipe: () => paintRecipe as never });
+const protectedLegacy = repairInvalidPlantSelfConnections(legacyPlant, { createId, findRecipe: () => paintRecipe as never });
 assert.deepEqual(protectedLegacy.plant, legacyPlant);
 assert.deepEqual(protectedLegacy.removedConnectionIds, []);
 assert.throws(() => expandPlantBoundary(restrictedGraph, broadSource.id, goldRecipe as never, matchDependencies), /does not match/);
@@ -229,10 +241,10 @@ const standaloneConstraint: Plant["constraints"][number] = { id: "standalone-rat
 const withStandalone: Plant = { ...plant, components: [...plant.components, standalone], constraints: [standaloneConstraint] };
 const noOp = deletePlantSelection(withStandalone, [], createId);
 assert.deepEqual(noOp.plant, withStandalone);
-const blockedDelete = deletePlantSelection({ ...bypassed.plant, components: [...bypassed.plant.components, standalone], constraints: [standaloneConstraint] }, ["sink"], createId);
-assert.equal(blockedDelete.deleted, 0);
-assert.ok(blockedDelete.plant.components.some(({ id }) => id === "standalone"));
-assert.ok(blockedDelete.plant.constraints.some(({ id }) => id === "standalone-rate"));
+const deleteWithStandalone = deletePlantSelection({ ...bypassed.plant, components: [...bypassed.plant.components, standalone], constraints: [standaloneConstraint] }, ["sink"], createId);
+assert.equal(deleteWithStandalone.deleted, 1);
+assert.ok(deleteWithStandalone.plant.components.some(({ id }) => id === "standalone"));
+assert.ok(deleteWithStandalone.plant.constraints.some(({ id }) => id === "standalone-rate"));
 const { deletePlantFlow: deleteFlow } = await import("../src/core/plant-editing.ts");
 const flowGraph: Plant = { id: "flow", components: [{ id: "source", kind: "supply", resource }, { id: "sink-flow", kind: "demand", resource }, standalone], connections: [{ id: "flow-to-delete", from: port("source", "output"), to: port("sink-flow", "input") }], constraints: [standaloneConstraint] };
 const flowDeleted = deleteFlow(flowGraph, "flow-to-delete");
@@ -283,17 +295,23 @@ assert.ok(poolRemoval.constraints.some((constraint) => constraint.kind === "inte
 
 const loopRecipe = { id: "loop-recipe", inputs: [{ ...resource, amount: 1 }], output: gold, outputAmount: 1, outputs: [{ resource: gold, amount: 1 }] };
 const incompatibleLoop: Plant = { id: "loop-repair", components: [{ id: "p", kind: "process", recipeId: "loop-recipe" }], connections: [{ id: "bad-loop", from: { componentId: "p", direction: "output", resource: gold }, to: { componentId: "p", direction: "input", resource } }], constraints: [{ id: "loop-rate", kind: "bound", relation: "equals", value: 1, target: { kind: "connection-rate", connectionId: "bad-loop" } }] };
-const repaired = ensurePlantOutputDestinations(incompatibleLoop, { createId, findRecipe: () => loopRecipe as never });
+const repaired = repairInvalidPlantSelfConnections(incompatibleLoop, { createId, findRecipe: () => loopRecipe as never });
 assert.deepEqual(repaired.removedConnectionIds, ["bad-loop"]);
 assert.equal(repaired.createdComponents.filter((component) => component.kind === "demand").length, 1);
 assert.ok(!repaired.plant.constraints.some(({ id }) => id === "loop-rate"));
 const alternativeLoopRecipe = { ...loopRecipe, inputs: [{ type: "item" as const, id: "#metals", alternatives: [resource.id, gold.id], amount: 1 }] };
 const alternativeLoop: Plant = { ...incompatibleLoop, connections: [{ ...incompatibleLoop.connections[0], to: { componentId: "p", direction: "input", resource: alternativeLoopRecipe.inputs[0] } }] };
-assert.deepEqual(ensurePlantOutputDestinations(alternativeLoop, { createId, findRecipe: () => alternativeLoopRecipe as never }).removedConnectionIds, []);
+assert.deepEqual(repairInvalidPlantSelfConnections(alternativeLoop, { createId, findRecipe: () => alternativeLoopRecipe as never }).removedConnectionIds, []);
 
 const item = (id: string): Resource => ({ type: "item", id });
 const make = (id: string, output: Resource, inputs: Recipe["inputs"], outputs: Recipe["outputs"] = [{ resource: output, amount: 1 }]): Recipe =>
   ({ id, output, inputs, outputs, outputAmount: 1, machine: "mechanical_press", method: "pressing" });
+const sinkDeletedRecipe = make("recipe", resource, []);
+const reopened = repairInvalidPlantSelfConnections(sinkDeleted.plant, { createId, findRecipe: () => sinkDeletedRecipe });
+assert.deepEqual(reopened.plant, sinkDeleted.plant);
+const sinkDeletedAnalysis = analyzePlantRates(reopened.plant, new Map([[sinkDeletedRecipe.id, sinkDeletedRecipe]]));
+assert.equal(sinkDeletedAnalysis.status, "conflicting");
+assert.ok(sinkDeletedAnalysis.issues.length > 0);
 const sheet = item("sheet"), ore = item("ore"), slag = item("slag"), stone = item("stone"), sand = item("sand");
 const metal = { ...item("#metal"), alternatives: [gold.id, resource.id] };
 const press = make("press", sheet, [{ ...metal, amount: 2 }]);
