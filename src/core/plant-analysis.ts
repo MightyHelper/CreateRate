@@ -17,6 +17,12 @@ export function analyzePlantRates(plant: Plant, recipes: Map<string, Recipe>): P
   });
 }
 
+export function machinesForOutputRate(targetRate: number, capacityPerMachine: number): number {
+  const requiredMachines = targetRate / capacityPerMachine;
+  const wholeMachines = Math.max(1, Math.round(requiredMachines));
+  return strictlyLess(wholeMachines * capacityPerMachine, targetRate) ? Math.ceil(requiredMachines) : wholeMachines;
+}
+
 export function plantProcessMetrics(plant: Plant, componentId: string, recipe: Recipe | undefined, analysis?: PlantRateAnalysis) {
   const rpm = exactValue(plant, "rpm", componentId);
   const stackSize = exactValue(plant, "stack-size", componentId);
@@ -33,9 +39,7 @@ export function plantProcessMetrics(plant: Plant, componentId: string, recipe: R
         const timing = calculateTiming(recipe, rpm ?? 0, stackSize ?? 1);
         const capacity = timing.batchesPerMinute * timing.runsPerCycle * output.amount;
         if (capacity > 0) {
-          const requiredMachines = targetRate / capacity;
-          const wholeMachines = Math.max(1, Math.round(requiredMachines));
-          machineCount = strictlyLess(wholeMachines * capacity, targetRate) ? Math.ceil(requiredMachines) : wholeMachines;
+          machineCount = machinesForOutputRate(targetRate, capacity);
           machineCountIsMaximum = rate?.state === "underconstrained" && rate.maximum !== undefined;
           machineCountIsMinimum = !machineCountIsMaximum;
         }

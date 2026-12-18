@@ -36,6 +36,7 @@ import { findFeasibleTimings } from "./timing.ts";
 import type { FeasibleTimingRequest, FeasibleTimingResult, OperationTiming } from "./timing.ts";
 import { analyzePlantRates as analyzePlantRatesWith, inspectPlant as inspectPlantWith } from "./plant-analysis.ts";
 import type { PlantInspection, PlantRateAnalysis } from "./plant-analysis.ts";
+import { machinesForOutputRate } from "./core/plant-analysis.ts";
 export { parsePlantTransferYaml, plantTransferYaml } from "./core/plant-transfer.ts";
 export type { PlantTransferDocument, PlantTransferLayout, PlantTransferMode } from "./core/plant-transfer.ts";
 export {
@@ -168,7 +169,7 @@ export function capacityForRecipe(
   );
   const outputPerCycle = primaryOutputAmount(recipe) * runsPerCycle;
   const inputLimitedOutputPerMinute = inputLimitedBatchesPerMinute * outputPerCycle;
-  const machinesForTarget = Math.ceil(targetOutputPerMinute / timing.outputPerMinute);
+  const machinesForTarget = machinesForOutputRate(targetOutputPerMinute, timing.outputPerMinute);
   const targetBatchesPerMinute = targetOutputPerMinute / outputPerCycle;
   const targetInputRates = Object.fromEntries(
     recipe.inputs.map((input) => [resourceKey(input), input.amount * runsPerCycle * targetBatchesPerMinute]),
