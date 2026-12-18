@@ -117,6 +117,10 @@ main { position: absolute; inset: 0; }
 .summary-content tbody tr:last-child > * { border-bottom: 0; }
 .summary-content .numeric { text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .summary-content small { display: block; margin-top: 2px; color: #b5c3b7; }
+.plan-label { display: grid; grid-template-columns: 18px minmax(0, 1fr); column-gap: 6px; }
+.plan-label > span { grid-column: 2; }
+.plan-label + .plan-label { margin-top: 7px; }
+.plan-icon { grid-column: 1; grid-row: 1; image-rendering: pixelated; }
 .summary-content .flow-warning, .selection-controls .flow-warning { color: #ffd481; }
 .summary-content .fuel-section { margin-top: 18px; padding-top: 14px; border-top: 1px solid #344138; }
 .summary-content .fuel-toggle { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; color: #dde7df; cursor: pointer; }
