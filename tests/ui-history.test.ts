@@ -144,6 +144,15 @@ const constraint = (ref: object) => click("#selection-controls", target({ constr
 
 await edit("add process", () => { click("#add-process"); chooseRecipe(mixer.id); });
 const process = plant().components.find(({ kind }) => kind === "process")!.id;
+const originalOutput = plant().connections.find(({ from }) => from.componentId === process)!;
+await edit("delete the only destination of a process output", () => {
+  select({ component: originalOutput.to.componentId });
+  click("#delete-selected");
+  assert.ok(plant().components.some(({ id }) => id === process));
+  assert.ok(!plant().connections.some(({ id }) => id === originalOutput.id));
+  assert.ok(!plant().components.some(({ id }) => id === originalOutput.to.componentId));
+});
+assert.ok(key("z"));
 await edit("add item", () => { click("#add-item"); chooseItem(mixer.output.id, "supply"); });
 const source = plant().components.at(-1)!.id;
 const beforeMove = snapshot();
@@ -219,6 +228,20 @@ const importGraph = async (value: Plant, mode: "graph" | "full") => {
   click("#import-plant");
   await settle();
 };
+await edit("import and repair an invalid self-connection as one edit", async () => {
+  const loop: Plant = {
+    ...createPlant("loop"),
+    components: [{ id: "loop-process", kind: "process", recipeId: mixer.id }],
+    connections: [{
+      id: "invalid-loop",
+      from: { componentId: "loop-process", direction: "output", resource: mixer.output },
+      to: { componentId: "loop-process", direction: "input", resource: mixer.output },
+    }],
+  };
+  await importGraph(loop, "graph");
+  assert.ok(!plant().connections.some(({ id }) => id === "invalid-loop"));
+  assert.ok(plant().components.some(({ kind }) => kind === "demand"));
+});
 const legacy: Plant = {
   ...createPlant("legacy"),
   components: [{ id: "tank", kind: "supply", resource: oldFluid }, { id: "pump", kind: "process", recipeId: legacyRecipe.id }],

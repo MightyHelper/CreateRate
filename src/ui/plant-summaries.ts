@@ -27,11 +27,16 @@ type SummaryState = {
   rateDisplayOverrides?: RateDisplayOverrides;
   blazeFuel?: BlazeFuelSettings;
 };
+type PlanState = SummaryState & {
+  renderResourceIcon: (resource: Resource, size: number) => string | undefined;
+  renderMachineIcon: (recipe: Recipe, size: number) => string;
+};
 type EquipmentCount = { quantity?: DisplayQuantity; unresolved: boolean };
+const planIconSize = 18;
 
 export function createPlantSummaries(
   root: Document,
-  getState: () => SummaryState,
+  getState: () => PlanState,
   onPanelChange: () => void,
   onBlazeFuelChange?: (next: BlazeFuelSettings) => void,
 ) {
@@ -90,7 +95,7 @@ function processRows({ plant, recipesById, rateAnalysis }: SummaryState) {
   });
 }
 
-function planMarkup(state: SummaryState) {
+function planMarkup(state: PlanState) {
   const { plant, rateAnalysis, rateDisplayUnits, rateDisplayOverrides } = state;
   if (!plant.components.length) return "<p>Add a process or item to see your plant plan.</p>";
   const aliases = new Map<string, string>();
@@ -101,12 +106,14 @@ function planMarkup(state: SummaryState) {
     aliases.set(component.id, alias);
     const outputs = recipeOutputPorts(recipe).map(({ resource }) => {
       const units = rateUnitsFor({ kind: "port-rate", port: { componentId: component.id, direction: "output", resource } }, rateDisplayOverrides, rateDisplayUnits);
-      return `${escapeHtml(resourceName(resource))}<small>${rateText(portRates.get(JSON.stringify([component.id, resourceKey(resource)])), resource, units)}</small>`;
+      const rate = rateText(portRates.get(JSON.stringify([component.id, resourceKey(resource)])), resource, units);
+      return planLabel(escapeHtml(resourceName(resource)), `<small>${rate}</small>`, state.renderResourceIcon(resource, planIconSize));
     });
     const display = machineCountDisplay(plant, component.id, metrics);
     const count = display.quantity?.relation === "exact" ? quantityText(display.quantity) : display.text;
     const hint = display.quantity ? "" : ` title="${unknownMachineCount}"`;
-    return `<tr><th scope="row">${escapeHtml(label(component.recipeId))}<small>${alias}</small></th><td>${outputs.join("<br>") || "—"}</td><td class="numeric"${hint}>${count}</td></tr>`;
+    const process = planLabel(escapeHtml(label(component.recipeId)), `<small>${alias}</small>`, recipe && state.renderMachineIcon(recipe, planIconSize));
+    return `<tr><th scope="row">${process}</th><td>${outputs.join("") || "—"}</td><td class="numeric"${hint}>${count}</td></tr>`;
   });
   const components = new Map(plant.components.map((component) => [component.id, component]));
   const rates = new Map(rateAnalysis?.connectionRates.map((entry) => [entry.connectionId, entry]));
@@ -116,12 +123,19 @@ function planMarkup(state: SummaryState) {
     const units = rateUnitsFor({ kind: "connection-rate", connectionId: id }, rateDisplayOverrides, rateDisplayUnits);
     const entry = rates.get(id);
     const warnings = entry?.warnings?.map((warning) => `<small class="flow-warning">⚠ ${escapeHtml(flowWarningText(warning, from.resource, units))}</small>`).join("") ?? "";
-    return `<tr><th scope="row">${resource}<small>${endpoint(from.componentId)} → ${endpoint(to.componentId)}${secondary ? " · Secondary" : ""}</small>${warnings}</th><td class="numeric">${rateText(entry?.rate, from.resource, units)}</td></tr>`;
+    const route = `<small>${endpoint(from.componentId)} → ${endpoint(to.componentId)}${secondary ? " · Secondary" : ""}</small>`;
+    const flow = planLabel(resource, route + warnings, state.renderResourceIcon(from.resource, planIconSize));
+    return `<tr><th scope="row">${flow}</th><td class="numeric">${rateText(entry?.rate, from.resource, units)}</td></tr>`;
   });
   return `<h3 id="plan-processes">Processes</h3>${processes.length
     ? table("plan-processes", ["Process", "Outputs", "Setups"], processes, [2]) : "<p>No processes yet.</p>"}
     <h3 id="plan-flows">Flows</h3>${flows.length
     ? table("plan-flows", ["Resource and route", "Rate"], flows, [1]) : "<p>No connected flows yet.</p>"}`;
+}
+
+function planLabel(name: string, detail: string, icon?: string) {
+  const visual = icon ? `<svg class="plan-icon" viewBox="0 0 ${planIconSize} ${planIconSize}" width="${planIconSize}" height="${planIconSize}" aria-hidden="true">${icon}</svg>` : "";
+  return `<div class="plan-label">${visual}<span>${name}${detail}</span></div>`;
 }
 
 export function summarizeEquipment(state: SummaryState) {

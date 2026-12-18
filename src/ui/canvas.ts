@@ -27,12 +27,8 @@ export function canvasDetailLevel(scale: number): "overview" | "full" {
 }
 
 export type CanvasPoint = { x: number; y: number };
-export type CanvasState = {
-  svg: SVGSVGElement;
-  world: SVGGElement;
-  interactionPreview: SVGGElement;
-  plant: Plant;
-  recipesById: Map<string, Recipe>;
+type IconState = {
+  svg?: SVGSVGElement;
   itemIcons: Record<string, string>;
   itemAnimations: Record<string, TextureAnimation>;
   itemModelIds: Record<string, string>;
@@ -40,6 +36,14 @@ export type CanvasState = {
   machineModelIds: Record<string, string>;
   machineModels: Record<string, MachineModel>;
   machineLayoutRules: MachineLayoutRules;
+};
+
+export type CanvasState = IconState & {
+  svg: SVGSVGElement;
+  world: SVGGElement;
+  interactionPreview: SVGGElement;
+  plant: Plant;
+  recipesById: Map<string, Recipe>;
   rateDisplayUnits: RateDisplayUnits;
   rateDisplayOverrides?: RateDisplayOverrides;
   rateAnalysis?: PlantRateAnalysis;
@@ -552,19 +556,20 @@ function rateClass(rate: RateValue | undefined): string {
   const state = !rate || rate.state === "underconstrained" ? "underconstrained" : rate.state;
   return rate?.surplus !== undefined && rate.surplus > 1e-7 ? `${state} surplus` : state;
 }
-function resourceIconMarkup(resource: Pick<Ingredient, "type" | "id" | "alternatives">, state: CanvasState, className: string, x: number, y: number, size: number): string | undefined {
+function resourceIconMarkup(resource: Pick<Ingredient, "type" | "id" | "alternatives">, state: IconState, className: string, x: number, y: number, size: number): string | undefined {
   const { tagId, members: alternatives } = resourceChoice(resource);
   const tagName = tagId?.split(":").at(-1);
   const preferred = tagName && alternatives.find((id) => id.split(":").at(-1) === tagName);
   const ids = [...new Set([resource.id, ...(preferred ? [preferred] : []), ...alternatives])];
+  const hasIcon = (key: string) => state.itemIcons[key] || state.itemModels[state.itemModelIds[key]];
   const keys = ids.flatMap((id) => resource.type === "fluid" ? [`${id}_still`, id, `${id}_bucket`] : [id]);
-  const available = [...new Set(keys.filter((candidate) => state.itemIcons[candidate] || state.itemModelIds[candidate]))];
+  const available = [...new Set(keys.filter(hasIcon))];
   if (!available.length) return undefined;
   const members = alternatives;
   if (!tagId || members.length < 2) return resourceIconKeyMarkup(available[0], state, className, x, y, size);
   const memberKeys = members.map((id) => {
     const memberCandidates = resource.type === "fluid" ? [`${id}_still`, id, `${id}_bucket`] : [id];
-    return memberCandidates.find((candidate) => state.itemIcons[candidate] || state.itemModelIds[candidate]);
+    return memberCandidates.find(hasIcon);
   }).filter((key): key is string => !!key);
   if (!memberKeys.length) return undefined;
   const interval = 0.5;
@@ -572,7 +577,7 @@ function resourceIconMarkup(resource: Pick<Ingredient, "type" | "id" | "alternat
   return `<svg class="${className} tag-cycle-icon" data-tag-id="${esc(tagId)}" data-tag-type="${resource.type}" data-tag-alternatives="${esc(JSON.stringify(members))}" x="${x}" y="${y}" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" preserveAspectRatio="xMidYMid meet">${memberKeys.map((key, index) => `<g opacity="0"><animate attributeName="opacity" values="1;0;0" keyTimes="0;${1 / memberKeys.length};1" dur="${duration}s" begin="${index * interval}s" calcMode="discrete" repeatCount="indefinite"/><g>${resourceIconKeyMarkup(key, state, "tag-cycle-member", 0, 0, size)}</g></g>`).join("")}</svg>`;
 }
 
-function resourceIconKeyMarkup(key: string, state: CanvasState, className: string, x: number, y: number, size: number): string {
+function resourceIconKeyMarkup(key: string, state: IconState, className: string, x: number, y: number, size: number): string {
   const modelId = state.itemModelIds[key];
   if (modelId && state.itemModels[modelId]) {
     const model = renderModelParts([{ model: modelId, position: [0, 0, 0] }], state.itemModels, state, x, y, size, size, "item", className);
@@ -581,7 +586,8 @@ function resourceIconKeyMarkup(key: string, state: CanvasState, className: strin
   return resourceTextureKeyMarkup(key, state, className, x, y, size);
 }
 
-function resourceTextureKeyMarkup(key: string, state: CanvasState, className: string, x: number, y: number, size: number): string {
+function resourceTextureKeyMarkup(key: string, state: IconState, className: string, x: number, y: number, size: number): string {
+  if (!state.itemIcons[key]) return "";
   const href = esc(state.itemIcons[key]);
   const animation = state.itemAnimations[key];
   if (!animation) return `<image class="${className}" href="${href}" data-base-x="${x}" data-base-y="${y}" x="${x}" y="${y}" width="${size}" height="${size}" preserveAspectRatio="xMidYMid meet"/>`;
@@ -609,28 +615,37 @@ export function tagAttributes(resource: Pick<Ingredient, "type" | "id" | "altern
     : "";
 }
 
-export function renderResourceIcon(resource: Pick<Ingredient, "type" | "id" | "alternatives">, state: CanvasState, size: number): string | undefined {
+export function renderResourceIcon(resource: Pick<Ingredient, "type" | "id" | "alternatives">, state: IconState, size: number): string | undefined {
   return resourceIconMarkup(resource, state, "recipe-option-icon-image", 0, 0, size);
 }
 
+export function renderMachineIcon(recipe: Recipe, state: IconState, size: number): string {
+  const layout = machineLayoutForRecipe(recipe, state.machineModelIds, state.machineLayoutRules);
+  return machineIconMarkup(layout, state, 0, 0, size, size);
+}
+
 function machineLayoutMarkup(layout: MachineLayout, state: CanvasState, x: number, y: number): string {
-  const markup = renderModelParts(layout.parts, state.machineModels, state, x, y, 68, 72, "machine", "machine-layout-icon");
-  if (markup) return `${markup}${layout.machineCountMultiplier > 1 ? `<text class="machine-layout-count" x="318" y="11" text-anchor="end">×${layout.machineCountMultiplier}</text>` : ""}`;
-  const texture = layout.parts.map(({ model }) => state.machineModels[model]?.fallbackTexture).find((id): id is string => !!id);
-  const icon = texture ? resourceIconMarkup({ type: "item", id: texture }, state, "machine-layout-fallback", x + 10, y + 10, 48) ?? "" : "";
+  const icon = machineIconMarkup(layout, state, x, y, 68, 72, 10);
   return `${icon}${icon && layout.machineCountMultiplier > 1 ? `<text class="machine-layout-count" x="318" y="11" text-anchor="end">×${layout.machineCountMultiplier}</text>` : ""}`;
+}
+
+function machineIconMarkup(layout: MachineLayout, state: IconState, x: number, y: number, width: number, height: number, padding = 0): string {
+  const markup = renderModelParts(layout.parts, state.machineModels, state, x, y, width, height, "machine", "machine-layout-icon");
+  if (markup) return markup;
+  const texture = layout.parts.map(({ model }) => state.machineModels[model]?.fallbackTexture).find((id): id is string => !!id);
+  return texture ? resourceIconMarkup({ type: "item", id: texture }, state, "machine-layout-fallback", x + padding, y + padding, Math.min(width, height) - 2 * padding) ?? "" : "";
 }
 
 type ModelPart = { model: string; position: [number, number, number] };
 
-function renderModelParts(parts: ModelPart[], models: Record<string, MachineModel>, state: CanvasState, x: number, y: number, width: number, height: number, cacheKey: string, className = ""): string {
+function renderModelParts(parts: ModelPart[], models: Record<string, MachineModel>, state: IconState, x: number, y: number, width: number, height: number, cacheKey: string, className = ""): string {
   const key = `${cacheKey}:${JSON.stringify(parts)}`;
   const classes = `machine-model${className ? ` ${className}` : ""}`;
   const raster = rasterizedModels.get(key);
   if (raster) return `<image class="${classes}" href="${raster.href}" x="${x}" y="${y}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" image-rendering="pixelated"/>`;
-  let layouts = machineLayoutIds.get(state.svg);
-  if (!layouts) machineLayoutIds.set(state.svg, layouts = new Map());
-  const cachedId = layouts.get(key);
+  let layouts = state.svg && machineLayoutIds.get(state.svg);
+  if (state.svg && !layouts) machineLayoutIds.set(state.svg, layouts = new Map());
+  const cachedId = layouts?.get(key);
   if (cachedId) return `<use class="${classes}" href="#${cachedId}" x="${x}" y="${y}" width="${width}" height="${height}"/>`;
 
   let symbol = renderedModelSymbols.get(key);
@@ -662,9 +677,11 @@ function renderModelParts(parts: ModelPart[], models: Record<string, MachineMode
   const idPrefix = `machine-layout-${nextMachineLayoutId++}`;
   const symbolId = idPrefix.replace("machine-layout-", "");
   const localSymbol = symbol.replaceAll("__model__", symbolId);
+  const use = `<use class="${classes}" href="#${idPrefix}" x="${x}" y="${y}" width="${width}" height="${height}"/>`;
+  if (!state.svg) return `<defs>${localSymbol}</defs>${use}`;
   state.svg.querySelector<SVGDefsElement>("#machine-model-defs")?.insertAdjacentHTML("beforeend", localSymbol);
-  layouts.set(key, idPrefix);
-  return `<use class="${classes}" href="#${idPrefix}" x="${x}" y="${y}" width="${width}" height="${height}"/>`;
+  layouts?.set(key, idPrefix);
+  return use;
 }
 
 type ProjectedFace = { points: CanvasPoint[]; uvs: CanvasPoint[]; depths: number[]; texture: string; href: string; transform: string; depth: number; shade: number };
@@ -680,7 +697,7 @@ const visibleNormals: Record<string, [number, number, number]> = {
   north: [0, 0, -1], south: [0, 0, 1], west: [-1, 0, 0], east: [1, 0, 0], up: [0, 1, 0], down: [0, -1, 0],
 };
 
-function modelFaces(element: MachineModelElement, offset: [number, number, number], state: CanvasState): ProjectedFace[] {
+function modelFaces(element: MachineModelElement, offset: [number, number, number], state: IconState): ProjectedFace[] {
   const [x0, y0, z0] = element.from, [x1, y1, z1] = element.to;
   const pointsByFace: Record<string, CanvasPoint[]> = {
     north: [[x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0]],
@@ -709,7 +726,7 @@ function modelFaces(element: MachineModelElement, offset: [number, number, numbe
   return projected;
 }
 
-function modelTriangles(triangle: { texture: string; vertices: Array<{ position: [number, number, number]; uv: [number, number] }> }, offset: [number, number, number], state: CanvasState): ProjectedFace[] {
+function modelTriangles(triangle: { texture: string; vertices: Array<{ position: [number, number, number]; uv: [number, number] }> }, offset: [number, number, number], state: IconState): ProjectedFace[] {
   const href = state.itemIcons[triangle.texture];
   if (!href || triangle.vertices.length !== 3) return [];
   const positions = triangle.vertices.map(({ position }) => position.map((value, index) => value + offset[index]) as [number, number, number]);
@@ -726,7 +743,7 @@ function modelTriangles(triangle: { texture: string; vertices: Array<{ position:
   return [{ points, uvs: uv, depths: positions.map(([x, y, z]) => x + y + z), texture: triangle.texture, href, transform, depth, shade }];
 }
 
-function rasterizeWhenStatic(key: string, faces: ProjectedFace[], bounds: { x: number; y: number; width: number; height: number }, state: CanvasState) {
+function rasterizeWhenStatic(key: string, faces: ProjectedFace[], bounds: { x: number; y: number; width: number; height: number }, state: IconState) {
   if (faces.length > 512 || faces.some((face) => textureAnimation(state, face.texture)) || rasterizingModels.has(key)) return;
   const triangles: RasterTriangle[] = faces.flatMap((face) => {
     if (face.points.length !== 3 && face.points.length !== 4) return [];
@@ -753,12 +770,12 @@ function rasterizeWhenStatic(key: string, faces: ProjectedFace[], bounds: { x: n
   }).finally(() => rasterizingModels.delete(key));
 }
 
-function textureAnimation(state: CanvasState, texture: string): TextureAnimation | undefined {
+function textureAnimation(state: IconState, texture: string): TextureAnimation | undefined {
   const [namespace, path] = texture.split(":", 2);
   return state.itemAnimations[texture] ?? state.itemAnimations[`${namespace}:${path.replace(/^(?:block|item)\//, "")}`];
 }
 
-function machineTextureMarkup(face: ProjectedFace, clipId: string, state: CanvasState): string {
+function machineTextureMarkup(face: ProjectedFace, clipId: string, state: IconState): string {
   const [namespace, path] = face.texture.split(":", 2);
   const animation = state.itemAnimations[face.texture] ?? state.itemAnimations[`${namespace}:${path.replace(/^(?:block|item)\//, "")}`];
   if (!animation) {

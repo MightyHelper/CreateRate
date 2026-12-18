@@ -20,7 +20,7 @@ export type PlantEditDependencies = {
 };
 
 export function deletePlantSelection(plant: Plant, ids: string[], createId: (prefix: string) => string) {
-  let next = plant, deleted = 0, mergedPools = 0, blocked = false;
+  let next = plant, deleted = 0, mergedPools = 0;
   const processes: Array<{ id: string; result: ReturnType<typeof deletePlantProcess> }> = [];
   for (const id of ids) {
     const component = next.components.find((item) => item.id === id);
@@ -33,14 +33,11 @@ export function deletePlantSelection(plant: Plant, ids: string[], createId: (pre
       const bypassed = bypassPlantPool(next, id, createId);
       if (bypassed) { next = bypassed; deleted++; mergedPools++; continue; }
     }
-    if ((component.kind === "demand" || component.kind === "pool") && isLastPlantProcessOutputDestination(next, id)) {
-      blocked = true; continue;
-    }
     next = removePlantComponent(next, id); deleted++;
   }
   const pruned = removeDisconnectedPlantBoundaries(next, plant);
   const remaining = new Set(pruned.plant.components.map(({ id }) => id));
-  return { plant: pruned.plant, deleted, mergedPools, blocked, processes,
+  return { plant: pruned.plant, deleted, mergedPools, processes,
     removedComponentIds: plant.components.filter(({ id }) => !remaining.has(id)).map(({ id }) => id) };
 }
 
@@ -514,7 +511,7 @@ export function removeDisconnectedPlantBoundaries(plant: Plant, before?: Plant) 
   return { plant: next, removedComponentIds };
 }
 
-export function ensurePlantOutputDestinations(plant: Plant, dependencies: PlantEditDependencies) {
+export function repairInvalidPlantSelfConnections(plant: Plant, dependencies: PlantEditDependencies) {
   const legacyProcesses = new Set([...legacyFluidPorts(plant, dependencies.findRecipe), ...legacyFluidConstraints(plant, dependencies.findRecipe)].map(({ port }) => port.componentId));
   const selfConnections = plant.connections.filter((edge) =>
     edge.from.componentId === edge.to.componentId && !legacyProcesses.has(edge.from.componentId) && !isValidSelfConnection(edge, plant, dependencies));
@@ -522,11 +519,13 @@ export function ensurePlantOutputDestinations(plant: Plant, dependencies: PlantE
   for (const edge of selfConnections) next = disconnectPlantPorts(next, edge.id);
   const createdComponents: PlantComponent[] = [];
   for (const process of next.components.filter((component): component is Extract<PlantComponent, { kind: "process" }> => component.kind === "process")) {
-    if (legacyProcesses.has(process.id)) continue;
+    const removedOutputs = new Set(selfConnections.filter((edge) => edge.from.componentId === process.id).map((edge) => resourceKey(edge.from.resource)));
+    if (!removedOutputs.size) continue;
     const recipe = dependencies.findRecipe(process.recipeId);
     const outputs = recipeOutputs(recipe);
     for (const output of outputs) {
-      if (next.connections.some((edge) => edge.from.componentId === process.id && resourceKey(edge.from.resource) === resourceKey(output.resource))) continue;
+      const key = resourceKey(output.resource);
+      if (!removedOutputs.has(key) || next.connections.some((edge) => edge.from.componentId === process.id && resourceKey(edge.from.resource) === key)) continue;
       const id = dependencies.createId("output-sink");
       const component: PlantComponent = { id, kind: "demand", resource: output.resource };
       next = addPlantComponent(next, component);
@@ -546,16 +545,6 @@ function isValidSelfConnection(edge: PlantConnection, plant: Plant, dependencies
   const outputs = recipeOutputs(recipe);
   return outputs.some(({ resource }) => resourceKey(resource) === resourceKey(edge.from.resource)) &&
     ingredientConnectionAccepts(recipe.inputs, edge.to.resource, edge.from.resource);
-}
-
-export function isLastPlantProcessOutputDestination(plant: Plant, componentId: string): boolean {
-  const component = plant.components.find(({ id }) => id === componentId);
-  if (component?.kind !== "demand" && component?.kind !== "pool") return false;
-  return plant.connections.filter((edge) => edge.to.componentId === componentId).some((edge) => {
-    const source = plant.components.find(({ id }) => id === edge.from.componentId);
-    return source?.kind === "process" && plant.connections.filter((candidate) => candidate.from.componentId === source.id &&
-      candidate.from.direction === edge.from.direction && resourceKey(candidate.from.resource) === resourceKey(edge.from.resource)).length <= 1;
-  });
 }
 
 function remapTarget(constraint: PlantConstraint, componentIds: Map<string, string>, connectionIds: Map<string, string>): PlantConstraint["target"] | undefined {
