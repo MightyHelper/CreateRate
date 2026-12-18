@@ -2,6 +2,7 @@ import { constraintTargetsFor, constraintUnit, displayToPerMinuteRate, isDiscret
 import type { Plant, PlantComponent, PlantConnection, PlantQuantityRef, Resource } from "../plant.ts";
 import type { Recipe } from "../recipes.ts";
 import { minimumOperatingRpm, validateOperatingConditions } from "../timing.ts";
+import { evaluateNumericExpression } from "./numeric-expression.ts";
 import { getRateDisplayUnits, setRateDisplayUnits } from "./rate-display.ts";
 
 type Dependencies = {
@@ -17,6 +18,7 @@ type Dependencies = {
 };
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
+const boundInputs = ["#constraint-equals", "#constraint-minimum", "#constraint-maximum"];
 export const RPM_PRESETS = [16, 32, 64, 128, 256] as const;
 
 function bulkTargetKey(target: PlantQuantityRef): string | undefined {
@@ -59,7 +61,7 @@ export function createConstraintUi(dependencies: Dependencies) {
     if (!form.matches("[data-inline-targets]")) return;
     const input = form.querySelector<HTMLInputElement>("input")!;
     try {
-      const value = readNumber(input);
+      const value = readInlineNumber(input);
       if (value === undefined) throw new Error("Enter a value to apply");
       applyInline(form, value);
     } catch (error) { inlineError(form, error); }
@@ -67,7 +69,21 @@ export function createConstraintUi(dependencies: Dependencies) {
   $("#constraint-clear").addEventListener("click", clear);
   $("#constraint-close").addEventListener("click", dependencies.closeDialog);
   $("#constraint-form").addEventListener("submit", (event) => { event.preventDefault(); save(); });
-  $("#constraint-form").addEventListener("input", (event) => { if ((event.target as HTMLElement).matches("input")) cleared = false; });
+  $("#constraint-form").addEventListener("input", (event) => {
+    if (!(event.target as HTMLElement).matches("input")) return;
+    cleared = false;
+    $("#constraint-error").hidden = true;
+  });
+  for (const selector of boundInputs) {
+    const input = $<HTMLInputElement>(selector);
+    input.addEventListener("blur", () => {
+      if (!editingTarget) return;
+      try {
+        const value = readDisplayValue(input);
+        input.value = value === undefined ? "" : String(value);
+      } catch (error) { showError(error); }
+    });
+  }
   amountSelect.addEventListener("change", changeRateUnits);
   periodSelect.addEventListener("change", changeRateUnits);
 
@@ -220,17 +236,13 @@ export function createConstraintUi(dependencies: Dependencies) {
       }, dependencies.nextId));
       $("#constraint-editor").close();
       dependencies.save(); dependencies.render(); dependencies.setStatus(cleared ? "Constraints cleared" : "Constraints saved"); editingTarget = undefined;
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "Invalid constraint";
-      $("#constraint-error").textContent = message;
-      $("#constraint-error").hidden = false;
-    }
+    } catch (error) { showError(error); }
   }
 
   function clear() {
     if (!editingTarget) return;
     cleared = true;
-    for (const selector of ["#constraint-equals", "#constraint-minimum", "#constraint-maximum"]) $(selector).value = "";
+    for (const selector of boundInputs) $(selector).value = "";
     $("#constraint-integer").checked = isDiscretePlantQuantity(editingTarget);
     $("#constraint-power-two").checked = false;
     $("#constraint-error").hidden = true;
@@ -239,15 +251,13 @@ export function createConstraintUi(dependencies: Dependencies) {
   function changeRateUnits() {
     const previous = getRateDisplayUnits();
     const next = normalizeRateDisplayUnits({ amount: $("#constraint-amount-unit").value, period: $("#constraint-period-unit").value });
-    const selectors = ["#constraint-equals", "#constraint-minimum", "#constraint-maximum"];
     try {
-      const values = editingResource ? selectors.map((selector) => readNumberInput(selector, editingResource, previous)) : [];
-      if (editingResource) selectors.forEach((selector, index) => setNumberInput(selector, values[index], editingResource, next));
+      const values = editingResource ? boundInputs.map((selector) => readNumberInput(selector, editingResource, previous)) : [];
+      if (editingResource) boundInputs.forEach((selector, index) => setNumberInput(selector, values[index], editingResource, next));
     } catch (error) {
       amountSelect.value = previous.amount;
       periodSelect.value = previous.period;
-      $("#constraint-error").textContent = error instanceof Error ? error.message : "Invalid constraint";
-      $("#constraint-error").hidden = false;
+      showError(error);
       return;
     }
     $("#constraint-error").hidden = true;
@@ -259,6 +269,10 @@ export function createConstraintUi(dependencies: Dependencies) {
     dependencies.render();
   }
 
+  function showError(error: unknown) {
+    $("#constraint-error").textContent = error instanceof Error ? error.message : "Invalid constraint";
+    $("#constraint-error").hidden = false;
+  }
 }
 
 function isAdvancedOnly(target: PlantQuantityRef): boolean {
@@ -286,10 +300,18 @@ function constraintTitle(target: PlantQuantityRef): string {
 
 function setNumberInput(selector: string, value: number | undefined, resource?: Resource, units = getRateDisplayUnits()) { $(selector).value = value === undefined ? "" : String(resource ? perMinuteToDisplayRate(value, resource, units) : value); }
 function readNumberInput(selector: string, resource?: Resource, units = getRateDisplayUnits()): number | undefined {
-  const value = readNumber($<HTMLInputElement>(selector));
-  return value !== undefined && resource ? displayToPerMinuteRate(value, resource, units) : value;
+  const value = readDisplayValue($<HTMLInputElement>(selector));
+  return value === undefined || !resource ? value : displayToPerMinuteRate(value, resource, units);
 }
-function readNumber(input: HTMLInputElement): number | undefined {
+function readDisplayValue(input: HTMLInputElement): number | undefined {
+  if (input.validity.badInput) throw new Error("Enter a valid number");
+  const raw = input.value.trim();
+  if (!raw) return undefined;
+  const value = evaluateNumericExpression(raw);
+  if (value < 0) throw new Error("Values must be finite and non-negative");
+  return value;
+}
+function readInlineNumber(input: HTMLInputElement): number | undefined {
   if (input.validity.badInput) throw new Error("Enter a valid number");
   const raw = input.value.trim();
   if (!raw) return undefined;
