@@ -67,6 +67,7 @@ type TimingRules = {
   randomTick: { blocksPerSection: number; attemptsPerSectionPerTick: number };
   randomTickProcesses: Record<string, { successChancePerRandomTick: number; successfulTicksPerOutput?: number }>;
   encasedFan: FanRules;
+  spout: { fillingTicks: number; applyAtRemainingTicks: number };
   crushingWheels: CrushingWheelRules;
   millstone: MillstoneRules;
   mechanicalSaw: SawRules;
@@ -169,6 +170,11 @@ export function calculateTiming(recipe: Recipe, rpm: number, stackSize = 1): Ope
     return fixedCycleTiming(ticksPerSuccess * (randomTickProcess.successfulTicksPerOutput ?? 1), primaryOutputAmount(recipe), 1);
   }
   if (recipe.machine === "encased_fan") return fanTiming(recipe, stackSize);
+  if (recipe.machine === "spout") {
+    const { fillingTicks, applyAtRemainingTicks } = rules.spout;
+    // Filling starts again only after the countdown passes zero.
+    return fixedCycleTiming(fillingTicks + 1, primaryOutputAmount(recipe), 1, fillingTicks - applyAtRemainingTicks);
+  }
   if (recipe.machine === "crushing_wheels") return crushingWheelTiming(recipe, rpm, stackSize);
   if (recipe.machine === "millstone") return millstoneTiming(recipe, rpm);
   if (recipe.machine === "mechanical_saw") return sawTiming(recipe, rpm, stackSize);
@@ -421,12 +427,12 @@ function itemRunsPerCycle(recipe: Recipe, stackSize: number, machine: string): n
   return stackSize / recipe.inputs[0].amount;
 }
 
-function fixedCycleTiming(cycleTicks: number, outputAmount: number, runsPerCycle: number): OperationTiming {
+function fixedCycleTiming(cycleTicks: number, outputAmount: number, runsPerCycle: number, firstBatchTicks = cycleTicks): OperationTiming {
   const batchesPerMinute = ticksPerMinute / cycleTicks;
   return {
-    firstBatchTicks: cycleTicks,
+    firstBatchTicks,
     cycleTicks,
-    firstBatchSeconds: cycleTicks / rules.ticksPerSecond,
+    firstBatchSeconds: firstBatchTicks / rules.ticksPerSecond,
     cycleSeconds: cycleTicks / rules.ticksPerSecond,
     batchesPerMinute,
     runsPerCycle,

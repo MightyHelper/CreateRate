@@ -31,7 +31,12 @@ class TestElement extends EventTarget {
   getAttribute(name: string) { return name === "aria-controls" ? "bom-panel" : this.attributes.get(name) ?? null; }
   hasAttribute(name: string) { return this.attributes.has(name); }
   removeAttribute(name: string) { this.attributes.delete(name); }
-  querySelector(selector: string) { return this.id === "world" ? null : element(selector); }
+  querySelector(selector: string) {
+    if (this.id !== "world") return element(selector);
+    return selector.endsWith(" .edge")
+      ? Object.assign(new TestElement(), { getScreenCTM: () => null, getTotalLength: () => 100, getPointAtLength: () => ({ x: 300, y: 280 }) })
+      : null;
+  }
   querySelectorAll(selector: string) {
     return this.id === "recipe-options" && selector === "[data-recipe]"
       ? [...this.innerHTML.matchAll(/data-recipe="([^"]+)"/g)].map(([, recipe]) => {
@@ -146,6 +151,8 @@ const select = (dataset: Record<string, string>) => key("Enter", {}, Object.assi
 const selectionAction = (selectionAction: string) => click("#selection-actions", target({ selectionAction }, "[data-selection-action]"));
 const constraint = (ref: object) => click("#selection-controls", target({ constraintTarget: JSON.stringify(ref) }, "[data-constraint-target]"));
 
+assert.match(element("#gesture-help").innerHTML, /Ctrl \+ Y<\/kbd><span>Redo edit<\/span>/);
+
 await edit("add process", () => { click("#add-process"); chooseRecipe(mixer.id); });
 const process = plant().components.find(({ kind }) => kind === "process")!.id;
 const originalOutput = plant().connections.find(({ from }) => from.componentId === process)!;
@@ -197,8 +204,8 @@ const toggleFlow = () => {
 await edit("connect flow", toggleFlow);
 const flow = plant().connections.at(-1)!.id;
 await edit("mark flow secondary", () => { select({ edge: flow }); selectionAction("secondary"); });
-const contextFlow = (ctrlKey = false) => pointer("contextmenu", target({ edge: flow }, "[data-edge]"), 300, 280, { ctrlKey });
-await edit("insert pool into flow", contextFlow);
+const contextFlow = (ctrlKey = false) => pointer("contextmenu", target({ edge: flow }, "g[data-component], [data-edge]"), 300, 280, { ctrlKey });
+await edit("insert pool into flow", () => { contextFlow(); selectionAction("insert-pool"); });
 key("z");
 await edit("split flow", () => contextFlow(true));
 key("z");
@@ -284,6 +291,31 @@ await test("undo and redo accept shortcuts from a focused rate-unit dropdown", a
   constraint({ kind: "connection-rate", connectionId: "paint" });
   assert.ok(key("y", {}, dropdown), "Ctrl+Y must be handled from the open dropdown");
   assert.deepEqual(snapshot(), after);
+});
+
+await test("clicking the highlighted default RPM preset after undoing a delete preserves redo", () => {
+  click("#reset-plant");
+  click("#add-process");
+  chooseRecipe(mixer.id);
+  const { from, to } = plant().connections.find(({ from }) => plant().components.find(({ id }) => id === from.componentId)?.kind === "process")!;
+  const before = snapshot();
+  select({ component: to.componentId });
+  click("#delete-selected");
+  const after = snapshot();
+  assert.ok(!plant().components.some(({ id }) => id === to.componentId));
+  assert.ok(key("z"));
+  assert.deepEqual(snapshot(), before);
+  pointer("contextmenu", node(from.componentId));
+  const markup = element("#selection-controls").innerHTML;
+  const pressed = /data-rpm-preset="256" aria-pressed="(true|false)"/.exec(markup)?.[1];
+  assert.equal(pressed, "true", "the generated default RPM should be highlighted");
+  const ref = { kind: "rpm", componentId: from.componentId };
+  const form = Object.assign(new TestElement(), { dataset: { inlineTargets: JSON.stringify([ref]) } });
+  const button = { dataset: { rpmPreset: "256" }, closest: (selector: string) => selector === "form" ? form : null };
+  click("#selection-controls", { closest: (selector: string) => selector === "[data-rpm-preset]" ? button : null });
+  assert.deepEqual(snapshot(), before, "the highlighted preset must not turn a generated default into a user constraint");
+  assert.ok(key("Z", { shiftKey: true }));
+  assert.deepEqual(snapshot(), after, "the delete must still be redoable");
 });
 
 await test("re-applying the same RPM preset or advanced constraint preserves IDs and redo", async (t) => {

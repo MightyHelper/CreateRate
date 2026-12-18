@@ -1,4 +1,4 @@
-import { analyzePlantRates as analyze } from "../plant-analysis.ts";
+import { analyzePlantRates as analyze, strictlyLess } from "../plant-analysis.ts";
 import { calculateStressImpact, calculateTiming, minimumOperatingRpm, requiredOperatingConditions, stressImpactPerMachine, validateOperatingConditions } from "../timing.ts";
 import { resourceKey } from "../plant.ts";
 import type { Plant } from "../plant.ts";
@@ -17,6 +17,12 @@ export function analyzePlantRates(plant: Plant, recipes: Map<string, Recipe>): P
   });
 }
 
+export function machinesForOutputRate(targetRate: number, capacityPerMachine: number): number {
+  const requiredMachines = targetRate / capacityPerMachine;
+  const wholeMachines = Math.max(1, Math.round(requiredMachines));
+  return strictlyLess(wholeMachines * capacityPerMachine, targetRate) ? Math.ceil(requiredMachines) : wholeMachines;
+}
+
 export function plantProcessMetrics(plant: Plant, componentId: string, recipe: Recipe | undefined, analysis?: PlantRateAnalysis) {
   const rpm = exactValue(plant, "rpm", componentId);
   const stackSize = exactValue(plant, "stack-size", componentId);
@@ -33,21 +39,22 @@ export function plantProcessMetrics(plant: Plant, componentId: string, recipe: R
         const timing = calculateTiming(recipe, rpm ?? 0, stackSize ?? 1);
         const capacity = timing.batchesPerMinute * timing.runsPerCycle * output.amount;
         if (capacity > 0) {
-          machineCount = Math.ceil(targetRate / capacity);
+          machineCount = machinesForOutputRate(targetRate, capacity);
           machineCountIsMaximum = rate?.state === "underconstrained" && rate.maximum !== undefined;
           machineCountIsMinimum = !machineCountIsMaximum;
         }
       } catch { /* An unavailable operating condition leaves machine count unknown. */ }
     }
   }
-  const stress = recipe && rpm !== undefined && machineCount !== undefined ? calculateStressImpact(recipe, rpm, machineCount) : undefined;
+  const stressPerMachine = recipe?.machine === "spout" ? 0
+    : recipe && rpm !== undefined ? calculateStressImpact(recipe, rpm, 1) : undefined;
   return {
     rpm,
     machineCount,
     machineCountIsMinimum,
     machineCountIsMaximum,
     stackSize,
-    stress,
+    stressPerMachine,
     requiresRpm: recipe !== undefined && recipe.processKind !== "natural",
     tracksStress: recipe !== undefined && recipe.processKind !== "natural",
   };

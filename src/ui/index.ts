@@ -50,7 +50,7 @@ import type { CanvasState } from "./canvas.ts";
 import { flowWarningText, getRateDisplayUnits, pruneRateDisplayOverrides, rateUnitsFor, setRateDisplayUnits } from "./rate-display.ts";
 import { createHistory } from "./history.ts";
 import { createPlantSummaries, formatFuelRate } from "./plant-summaries.ts";
-import { quantityText } from "./quantity-display.ts";
+import { machineCountDisplay, quantityText, stressQuantity } from "./quantity-display.ts";
 import { positionSelectionPopover } from "./selection-position.ts";
 import { normalizeRateDisplayOverrides } from "../core/rate-units.ts";
 import { cancelDrag, createGestureFramework, exceedsDragThreshold, HOLD_MS, isDoubleTap, isDraggingComponent, movedPositions, portGesture, gestureContextPath as resolveGestureContext } from "./gestures.ts";
@@ -98,12 +98,13 @@ let pendingMovedIds = new Set<string>();
 let selected = "";
 let selectedIds = new Set<string>();
 let selectedFlowIds = new Set<string>();
+let selectionPopoverOpen = false;
 const emptyFlowSelection: ReadonlySet<string> = new Set();
 let pendingPort: { componentId: string; direction: "input" | "output"; resource: Resource } | undefined;
 let previewPoint: Point | undefined;
 let lastTap: Tap | undefined;
 const pointers = new Map<number, Point>();
-let gesture: { kind: "pan" | "move" | "duplicate" | "pending" | "pinch" | "box-select" | "link" | "reorder-or-link" | "port-reorder" | "flow"; id?: string; ids?: string[]; origins?: Record<string, Point>; port?: PortRef; pointerType?: string; button?: number; start: Point; origin: Point; timer?: number; moved?: boolean; background?: boolean; duplicated?: boolean; pinchDistance?: number; pinchScale?: number; constraintTarget?: PlantQuantityRef; initialPlant?: Plant; initialPositions?: Record<string, Point>; initialPortOrder?: typeof portOrder; initialSelected?: string; initialSelectedIds?: string[] } | undefined;
+let gesture: { kind: "pan" | "move" | "duplicate" | "pending" | "pinch" | "box-select" | "link" | "reorder-or-link" | "port-reorder" | "flow"; id?: string; ids?: string[]; origins?: Record<string, Point>; port?: PortRef; pointerType?: string; button?: number; start: Point; origin: Point; timer?: number; moved?: boolean; background?: boolean; duplicated?: boolean; wasSelected?: boolean; wasPopoverOpen?: boolean; pinchDistance?: number; pinchScale?: number; constraintTarget?: PlantQuantityRef; initialPlant?: Plant; initialPositions?: Record<string, Point>; initialPortOrder?: typeof portOrder; initialSelected?: string; initialSelectedIds?: string[] } | undefined;
 
 let dispatchGesture!: (id: string, payload?: unknown) => void;
 const summaries = createPlantSummaries(document, () => ({
@@ -156,7 +157,8 @@ const gestureFramework = createGestureFramework({
   "background.deselect": deselectCanvas,
   "background.add-process": ({ location }: { location: Point }) => openBackgroundPicker(false, location),
   "background.add-item": ({ location }: { location: Point }) => openBackgroundPicker(true, location),
-  "component.select": ({ component, point, ctrlKey, pointerType }: { component: PlantComponent; point: Point; ctrlKey: boolean; pointerType: string }) => selectTappedComponent(component, point, ctrlKey, pointerType),
+  "component.select": ({ component, point, ctrlKey, pointerType, wasSelected, wasPopoverOpen }: { component: PlantComponent; point: Point; ctrlKey: boolean; pointerType: string; wasSelected?: boolean; wasPopoverOpen?: boolean }) => selectTappedComponent(component, point, ctrlKey, pointerType, wasSelected, wasPopoverOpen),
+  "component.edit": openComponentPopover,
   "component.move": startComponentMove,
   "component.cancel-drag": cancelNodeDrag,
   "component.duplicate": startComponentDuplicate,
@@ -167,6 +169,7 @@ const gestureFramework = createGestureFramework({
   "boundary.expand-reverse": ({ component }: { component: Extract<PlantComponent, { kind: "supply" | "demand" }> }) => expandBoundary(component, true),
   "boundary.merge": ({ sourceId, targetId }: { sourceId: string; targetId: string }) => mergeBoundaries(sourceId, targetId),
   "arrow.select": selectFlow,
+  "arrow.edit": openFlowPopover,
   "arrow.insert-pool": ({ id, at }: { id: string; at: Point }) => insertPoolInConnection(id, at),
   "arrow.split": ({ id, at }: { id: string; at: Point }) => splitConnection(id, at),
   "selection.secondary": toggleSelectedSecondary,
@@ -180,6 +183,7 @@ const gestureFramework = createGestureFramework({
   "controls.export-graph": () => { setMenuOpen(false); copyPlantYaml("graph"); },
   "controls.import": importPlantFromClipboard,
   "constraint.edit": (target: PlantQuantityRef) => {
+    selectionPopoverOpen = false;
     selectConstraintOwner(target);
     constraintUi.open(target);
   },
@@ -321,7 +325,7 @@ $("#export-full").addEventListener("click", () => gestureFramework.dispatch("con
 $("#export-graph").addEventListener("click", () => gestureFramework.dispatch("controls.export-graph"));
 $("#import-plant").addEventListener("click", () => gestureFramework.dispatch("controls.import"));
 $("#delete-selected").addEventListener("click", () => gestureFramework.dispatch("selection.delete"));
-$("#close-selection").addEventListener("click", dismissSelection);
+$("#close-selection").addEventListener("click", closeSelectionPopover);
 $("#selection-actions").addEventListener("click", (event) => {
   const action = (event.target as Element).closest<HTMLButtonElement>("[data-selection-action]")?.dataset.selectionAction;
   if (!action) return;
@@ -406,6 +410,7 @@ window.addEventListener("keydown", (event) => {
       event.preventDefault(); gestureFramework.dispatch("component.cancel-drag"); return;
     }
     if (pendingPort) { event.preventDefault(); gestureFramework.dispatch("canvas.cancel-link"); return; }
+    if (selectionPopoverOpen) { event.preventDefault(); closeSelectionPopover(); return; }
     if (selected || selectedIds.size) { event.preventDefault(); dismissSelection(); return; }
     if (summaries.close()) { event.preventDefault(); return; }
   }
@@ -414,6 +419,7 @@ window.addEventListener("keydown", (event) => {
     event.preventDefault();
     if (target.dataset.edge !== undefined) gestureFramework.dispatch("arrow.select", { id: target.dataset.edge, focus: true, additive: event.ctrlKey || event.metaKey });
     else if (target.dataset.component !== undefined) {
+      selectionPopoverOpen = false;
       selected = target.dataset.component; selectedIds = new Set([selected]); lastTap = undefined;
       render();
       world.querySelector<SVGGElement>(`g[data-component="${CSS.escape(selected)}"]`)?.focus();
@@ -436,13 +442,19 @@ $("#plant-canvas").addEventListener("pointermove", pointerMove);
 $("#plant-canvas").addEventListener("pointerup", pointerUp);
 $("#plant-canvas").addEventListener("pointercancel", pointerCancel);
 $("#plant-canvas").addEventListener("contextmenu", (event) => {
-  const edge = (event.target as Element).closest<SVGElement>("[data-edge]");
-  if (!edge) return;
+  const target = (event.target as Element).closest<SVGElement>("g[data-component], [data-edge]");
+  if (!target) return;
   event.preventDefault();
   if ((event as PointerEvent).pointerType === "touch" || gesture?.kind === "flow" && gesture.pointerType !== "mouse") return;
-  const at = toWorld(screenPoint(event));
-  if (event.shiftKey || event.ctrlKey) gestureFramework.dispatch("arrow.split", { id: edge.dataset.edge!, at });
-  else gestureFramework.dispatch("arrow.insert-pool", { id: edge.dataset.edge!, at });
+  if (target.dataset.edge !== undefined) {
+    if (event.shiftKey || event.ctrlKey) gestureFramework.dispatch("arrow.split", { id: target.dataset.edge, at: toWorld(screenPoint(event)) });
+    else gestureFramework.dispatch("arrow.edit", { id: target.dataset.edge });
+    return;
+  }
+  if (target.dataset.component !== undefined) {
+    lastTap = undefined;
+    gestureFramework.dispatch("component.edit", { id: target.dataset.component });
+  }
 });
 $("#plant-canvas").addEventListener("wheel", (event) => {
   event.preventDefault(); gestureFramework.dispatch("canvas.zoom", { factor: event.deltaY < 0 ? 1.1 : 1 / 1.1, point: screenPoint(event) });
@@ -462,6 +474,7 @@ function addRecipe(recipe: Recipe, position: Point) {
   if (pending) { pendingPort = undefined; previewPoint = undefined; }
   positions[result.processId] = position;
   placeRecipeBoundaries(result.createdComponents, result.processId, position);
+  selectionPopoverOpen = false;
   selected = result.processId; selectedIds.clear(); selectedIds.add(result.processId); save(); render(); setStatus(pending ? "Process added and connected" : "Process added");
 }
 
@@ -486,6 +499,7 @@ function expandBoundary(component: Extract<PlantComponent, { kind: "supply" | "d
     const position = { x: oldPosition.x + (component.kind === "supply" ? (ctrlKey ? 260 : -260) : (ctrlKey ? -260 : 260)), y: oldPosition.y };
     positions[result.processId] = position;
     placeRecipeBoundaries(result.createdComponents, result.processId, position);
+    selectionPopoverOpen = false;
     selected = result.processId; selectedIds.clear(); selectedIds.add(result.processId);
     save(); render();
   });
@@ -594,6 +608,7 @@ function placeChain(components: PlantComponent[], depths: Map<string, number>, o
 }
 
 function finishChainEdit(cycleInputs: string[], message: string, processId?: string) {
+  selectionPopoverOpen = false;
   selected = processId ?? "";
   selectedIds = new Set(processId ? [processId] : []);
   selectedFlowIds.clear();
@@ -640,8 +655,11 @@ function renderSelectionUi() {
   $("#selection-label").textContent = flows.length > 1 ? `${flows.length} flows selected` : selectedIds.size > 1 ? `${selectedIds.size} nodes selected` : picked
     ? short(picked.kind === "process" ? picked.recipeId : picked.resource.id)
     : pickedConnection ? short(pickedConnection.from.resource.id) : "";
+  const metrics = picked?.kind === "process" && selectedIds.size === 1
+    ? plantProcessMetrics(plant, picked.id, recipesById.get(picked.recipeId), rateAnalysis) : undefined;
+  const selectedStress = picked && metrics ? stressQuantity(plant, picked.id, metrics, machineCountDisplay(plant, picked.id, metrics).quantity) : undefined;
   $("#selection-controls").innerHTML = flows.length ? constraintUi.flowControls(flows)
-    : constraintUi.controlsFor(plant.components.filter(({ id }) => selectedIds.has(id)));
+    : constraintUi.controlsFor(plant.components.filter(({ id }) => selectedIds.has(id)), selectedStress);
   if (pickedConnection) {
     const warnings = rateAnalysis?.connectionRates.find(({ connectionId }) => connectionId === pickedConnection.id)?.warnings;
     const units = rateUnitsFor({ kind: "connection-rate", connectionId: pickedConnection.id }, rateDisplayOverrides, getRateDisplayUnits());
@@ -679,8 +697,22 @@ function renderSelectionUi() {
 }
 
 function positionSelectionUi() {
-  const summaryLeft = summaries.activePanel?.getBoundingClientRect().left;
-  positionSelectionPopover($("#selection-info"), world, svg, selected, selectedIds, activeFlowIds(), summaryLeft);
+  const panel = $("#selection-info");
+  if (!selectionPopoverOpen) { panel.hidden = true; return; }
+  const summaryObstacle = summaries.activePanel ?? document.querySelector<HTMLElement>(".summary-rail");
+  const summaryRect = summaryObstacle?.getBoundingClientRect();
+  const summaryLeft = summaryRect && summaryRect.width > 0 ? summaryRect.left : undefined;
+  positionSelectionPopover(panel, world, svg, selected, selectedIds, activeFlowIds(), summaryLeft);
+}
+
+function closeSelectionPopover() {
+  const focusInPopover = $("#selection-info").contains(document.activeElement);
+  const id = selected || selectedIds.values().next().value;
+  const attribute = selectedIds.size ? "data-component" : "data-edge";
+  selectionPopoverOpen = false;
+  positionSelectionUi();
+  updateGestureHelp();
+  if (focusInPopover && id) world.querySelector<SVGGElement>(`g[${attribute}="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
 }
 
 function updateCanvasAndSelectionView() {
@@ -709,6 +741,7 @@ function selectedConnections() {
 }
 
 function selectFlow({ id, focus, additive }: { id: string; focus?: boolean; additive?: boolean }) {
+  selectionPopoverOpen = false;
   selectedFlowIds = additive ? new Set(activeFlowIds()) : new Set();
   if (additive && selectedFlowIds.has(id)) selectedFlowIds.delete(id);
   else selectedFlowIds.add(id);
@@ -716,6 +749,24 @@ function selectFlow({ id, focus, additive }: { id: string; focus?: boolean; addi
   selectedIds.clear();
   render(false);
   if (focus) world.querySelector<SVGGElement>(`g[data-edge="${CSS.escape(id)}"]`)?.focus();
+}
+
+function openComponentPopover({ id }: { id: string }) {
+  if (!plant.components.some((component) => component.id === id)) return;
+  if (!selectedIds.has(id)) selectedIds = new Set([id]);
+  selected = id;
+  selectedFlowIds.clear();
+  selectionPopoverOpen = true;
+  render(false);
+}
+
+function openFlowPopover({ id }: { id: string }) {
+  if (!plant.connections.some((connection) => connection.id === id)) return;
+  if (!activeFlowIds().has(id)) selectedFlowIds = new Set([id]);
+  selected = id;
+  selectedIds.clear();
+  selectionPopoverOpen = true;
+  render(false);
 }
 
 function selectConstraintOwner(target: PlantQuantityRef) {
@@ -790,6 +841,7 @@ function deleteSelection() {
         return result.plant;
       }, plant);
       for (const id of removed) delete positions[id];
+      selectionPopoverOpen = false;
       selected = ""; selectedFlowIds.clear(); save(); render();
       setStatus(flows.length === 1 ? "Flow deleted" : `${flows.length} flows deleted`);
     } catch (error) { setStatus(error instanceof Error ? error.message : "Could not delete flow"); }
@@ -807,6 +859,7 @@ function deleteSelection() {
     process.createdInputs.forEach((input, index) => { positions[input.id] = { x: position.x, y: position.y + index * 92 }; });
     process.createdOutputs.forEach((output, index) => { positions[output.id] = { x: position.x + 360, y: position.y + index * 92 }; });
   }
+  selectionPopoverOpen = false;
   selected = selectedIds.values().next().value ?? "";
   if (result.deleted > 0) setStatus(result.mergedPools ? `Deleted ${result.deleted} node${result.deleted === 1 ? "" : "s"}; storage flows merged` : `Deleted ${result.deleted} selected node${result.deleted === 1 ? "" : "s"}`);
   save(); render();
@@ -888,6 +941,7 @@ function splitConnection(connectionId: string, at: Point) {
   const { demandId, supplyId } = result;
   positions[demandId] = { x: at.x - 40, y: at.y + 24 };
   positions[supplyId] = { x: at.x + 40, y: at.y - 94 };
+  selectionPopoverOpen = false;
   selected = ""; selectedIds.clear(); save(); render(); setStatus("Flow split into an output sink and input source");
 }
 
@@ -897,6 +951,7 @@ function insertPoolInConnection(connectionId: string, at: Point) {
   catch { return; }
   plant = result.plant;
   positions[result.poolId] = { x: at.x - 26, y: at.y - 26 };
+  selectionPopoverOpen = false;
   selected = result.poolId; selectedIds.clear(); selectedIds.add(result.poolId);
   save(); render(); setStatus("Storage pool inserted into flow");
 }
@@ -964,7 +1019,8 @@ function pointerDown(event: PointerEvent) {
       if (gesture !== flow) return;
       lastTap = undefined;
       gesture = undefined;
-      gestureFramework.dispatch(event.shiftKey ? "arrow.split" : "arrow.insert-pool", { id, at: toWorld(point) });
+      if (event.shiftKey) gestureFramework.dispatch("arrow.split", { id, at: toWorld(point) });
+      else gestureFramework.dispatch("arrow.edit", { id });
     }, HOLD_MS);
     return;
   }
@@ -1094,7 +1150,7 @@ function pointerUp(event: PointerEvent) {
   } else {
     if (gesture?.kind === "pending" && !gesture.moved) {
       const component = plant.components.find(({ id }) => id === gesture!.id);
-      if (component) gestureFramework.dispatch("component.select", { component, point: screenPoint(event), ctrlKey: event.ctrlKey, pointerType: event.pointerType });
+      if (component) gestureFramework.dispatch("component.select", { component, point: screenPoint(event), ctrlKey: event.ctrlKey, pointerType: event.pointerType, wasSelected: gesture.wasSelected, wasPopoverOpen: gesture.wasPopoverOpen });
     }
     if (gesture?.kind === "move" && gesture.pointerType === "mouse" && !gesture.moved) {
       const component = plant.components.find(({ id }) => id === gesture!.id);
@@ -1177,6 +1233,7 @@ function startCanvasPinch(event: PointerEvent, [a, b]: [Point, Point]) {
 }
 
 function startBoxSelect({ event, point, background = true }: { event: PointerEvent; point: Point; background?: boolean }) {
+  selectionPopoverOpen = false;
   svg.setPointerCapture(event.pointerId);
   gesture = { kind: "box-select", start: point, origin: point, background };
   marquee.setAttribute("x", String(point.x)); marquee.setAttribute("y", String(point.y));
@@ -1203,9 +1260,12 @@ function startComponentDuplicate({ event, point, component }: { event: PointerEv
 function startComponentGesture(event: PointerEvent, point: Point, component: PlantComponent, duplicate: boolean, port?: PortRef) {
   const worldPoint = toWorld(point);
   const initialSelected = selected, initialSelectedIds = [...selectedIds];
+  const wasSelected = selectedIds.has(component.id);
+  const wasPopoverOpen = selectionPopoverOpen;
   svg.setPointerCapture(event.pointerId);
-  const ids = selectedIds.has(component.id) ? [...selectedIds] : [component.id];
+  const ids = wasSelected ? [...selectedIds] : [component.id];
   if (!port) {
+    selectionPopoverOpen = false;
     selectedIds = new Set(ids);
     selected = component.id;
   }
@@ -1213,7 +1273,7 @@ function startComponentGesture(event: PointerEvent, point: Point, component: Pla
   if (event.pointerType === "mouse") {
     gesture = { kind: duplicate ? "duplicate" : "move", id: component.id, ids, origins, pointerType: event.pointerType, start: point, origin: origins[component.id], ...(duplicate ? { initialPlant: plant, initialPositions: { ...positions }, initialPortOrder: { ...portOrder }, initialSelected, initialSelectedIds } : {}) };
   } else {
-    gesture = { kind: "pending", id: component.id, ids, origins, port, pointerType: event.pointerType, start: point, origin: origins[component.id], timer: window.setTimeout(() => {
+    gesture = { kind: "pending", id: component.id, ids, origins, port, pointerType: event.pointerType, wasSelected, wasPopoverOpen, start: point, origin: origins[component.id], timer: window.setTimeout(() => {
       if (gesture?.kind === "pending" && gesture.id === component.id) {
         gesture.kind = "move";
         setStatus(`Moving ${component.kind === "process" ? "process" : component.kind === "pool" ? "pool" : "resource"}`);
@@ -1225,36 +1285,60 @@ function startComponentGesture(event: PointerEvent, point: Point, component: Pla
 }
 
 function deselectCanvas() {
+  selectionPopoverOpen = false;
   selected = "";
   selectedIds.clear();
   selectedFlowIds.clear();
   render();
 }
 
-function selectTappedComponent(component: PlantComponent, point: Point, ctrlKey: boolean, pointerType: string) {
-  selected = component.id;
-  selectedIds.clear(); selectedIds.add(component.id);
-  render();
-  if (component.kind === "process") {
+function selectTappedComponent(component: PlantComponent, point: Point, ctrlKey: boolean, pointerType: string, wasSelected = false, wasPopoverOpen = false) {
+  const touchEdit = pointerType !== "mouse" && wasSelected && !wasPopoverOpen;
+  if (component.kind === "process" || component.kind === "pool") {
     lastTap = undefined;
-    setStatus("Process selected");
-    return;
-  }
-  if (component.kind === "pool") {
-    lastTap = undefined;
-    setStatus(`Storage pool · ${component.resource.id}`);
+    if (touchEdit) {
+      gestureFramework.dispatch("component.edit", { id: component.id });
+      return;
+    }
+    selectionPopoverOpen = false;
+    selected = component.id;
+    selectedIds.clear(); selectedIds.add(component.id);
+    render();
+    setStatus(component.kind === "process"
+      ? (pointerType === "mouse" ? "Process selected" : "Process selected · Tap again to edit")
+      : `Storage pool · ${component.resource.id}${pointerType === "mouse" ? "" : " · Tap again to edit"}`);
     return;
   }
   if (registerTap(`boundary:${component.id}`, point, ctrlKey)) {
+    selectionPopoverOpen = false;
+    selected = component.id;
+    selectedIds.clear(); selectedIds.add(component.id);
+    render();
     window.setTimeout(() => gestureFramework.dispatch(ctrlKey ? "boundary.expand-reverse" : "boundary.expand", { component }), 0);
-  } else {
-    const normalAction = component.kind === "supply" ? "produce" : "use";
-    const controlAction = component.kind === "supply" ? "use" : "produce";
-    const doubleGesture = pointerType === "mouse" ? "Double-click" : "Double-tap";
-    setStatus(pointerType === "mouse" && ctrlKey
-      ? `Ctrl-double-click to ${controlAction} ${short(component.resource.id)}`
-      : `${doubleGesture} to ${normalAction} ${short(component.resource.id)}${pointerType === "mouse" ? ` · Ctrl-double-click to ${controlAction}` : ""}`);
+    return;
   }
+  if (wasPopoverOpen) {
+    lastTap = undefined;
+    selectionPopoverOpen = false;
+    selected = component.id;
+    selectedIds.clear(); selectedIds.add(component.id);
+    render();
+    return;
+  }
+  if (touchEdit) {
+    gestureFramework.dispatch("component.edit", { id: component.id });
+    return;
+  }
+  selectionPopoverOpen = false;
+  selected = component.id;
+  selectedIds.clear(); selectedIds.add(component.id);
+  render();
+  const normalAction = component.kind === "supply" ? "produce" : "use";
+  const controlAction = component.kind === "supply" ? "use" : "produce";
+  const doubleGesture = pointerType === "mouse" ? "Double-click" : "Double-tap";
+  setStatus(pointerType === "mouse" && ctrlKey
+    ? `Ctrl-double-click to ${controlAction} ${short(component.resource.id)}`
+    : `${doubleGesture} to ${normalAction} ${short(component.resource.id)}${pointerType === "mouse" ? ` · Ctrl-double-click to ${controlAction}` : ""}`);
 }
 function pointerCancel(event: PointerEvent) {
   pointers.delete(event.pointerId); clearTimeout(gesture?.timer);
@@ -1285,6 +1369,7 @@ function samePort(a: PortRef, b: PortRef): boolean {
 }
 
 function handlePort(port: PortRef, touch = false) {
+  selectionPopoverOpen = false;
   const component = plant.components.find(({ id }) => id === port.componentId);
   if (component?.kind === "pool") {
     if (pendingPort?.componentId === component.id) { gestureFramework.dispatch("canvas.cancel-link"); return; }
@@ -1357,6 +1442,7 @@ function addItemBoundary(kind: "supply" | "demand" | "pool", item: Resource, pos
   }
   const size = kind === "pool" ? 52 : 70;
   positions[id] = { x: position.x - size / 2, y: position.y - size / 2 };
+  selectionPopoverOpen = false;
   selected = id; selectedIds.clear(); selectedIds.add(id);
   save(); render(); setStatus(pending ? `Connected ${item.id}` : `${kind === "supply" ? "Infinite input" : kind === "demand" ? "Infinite output" : "Storage pool"} added: ${item.id}`);
 }
@@ -1372,11 +1458,13 @@ function setMenuOpen(open: boolean) {
 function resetPlant() {
   if (!confirm("Reset the plant? This clears the canvas and the plant saved in this browser.")) return;
   setMenuOpen(false);
+  selectionPopoverOpen = false;
   plant = createPlant("main"); positions = {}; portOrder = {}; blazeFuel = defaultBlazeFuelSettings(); selected = ""; selectedIds.clear(); pendingPort = undefined;
   save(); render(); setStatus("Plant reset");
 }
 
 function selectAllNodes() {
+  selectionPopoverOpen = false;
   selectedIds = new Set(plant.components.map(({ id }) => id));
   selected = selectedIds.size === 1 ? selectedIds.values().next().value ?? "" : "";
   render();
@@ -1457,6 +1545,7 @@ async function importPlantFromClipboard() {
       : {};
     rateDisplayOverrides = transfer.layout?.rateDisplayOverrides ?? {};
     blazeFuel = normalizeBlazeFuelSettings(transfer.layout?.blazeFuel);
+    selectionPopoverOpen = false;
     if (gesture?.kind === "box-select") marquee.setAttribute("hidden", "");
     selected = ""; selectedIds.clear(); pendingPort = undefined; previewPoint = undefined; gesture = undefined;
     repairInvalidSelfConnections();
@@ -1602,6 +1691,7 @@ function restoreEdit(direction: "undo" | "redo") {
   gesture = undefined;
   pointers.clear();
   marquee.setAttribute("hidden", "");
+  selectionPopoverOpen = false;
   selected = "";
   selectedIds.clear();
   selectedFlowIds.clear();

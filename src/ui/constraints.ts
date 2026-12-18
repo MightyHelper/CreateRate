@@ -1,11 +1,14 @@
 import { constraintTargetsFor, constraintUnit, displayToPerMinuteRate, isDiscretePlantQuantity, normalizeRateDisplayUnits, perMinuteToDisplayRate, rateDisplayUnit, ratePeriods, replacePlantConstraints, resourceKey, samePlantQuantity, savePlantConstraintSet, setPlantExactConstraints } from "../core/index.ts";
 import type { RateDisplayUnits } from "../core/index.ts";
 import type { RateDisplayOverrides } from "../core/rate-units.ts";
+import { isGeneratedOperatingConstraint } from "../core/recipe-defaults.ts";
 import type { Plant, PlantComponent, PlantConnection, PlantConstraint, PlantQuantityRef, Resource } from "../plant.ts";
 import type { Recipe } from "../recipes.ts";
 import { minimumOperatingRpm, validateOperatingConditions } from "../timing.ts";
 import { evaluateNumericExpression } from "./numeric-expression.ts";
 import { formatNumber, getRateDisplayUnits, rateDisplayKey, rateUnitsFor, setRateDisplayUnits } from "./rate-display.ts";
+import { quantityText } from "./quantity-display.ts";
+import type { DisplayQuantity } from "./quantity-display.ts";
 
 type Dependencies = {
   getPlant: () => Plant;
@@ -57,7 +60,7 @@ export function createConstraintUi(dependencies: Dependencies) {
     const element = event.target as Element;
     const preset = element.closest<HTMLButtonElement>("[data-rpm-preset]");
     const form = preset?.closest<HTMLFormElement>("form");
-    if (preset && form) { applyInline(form, Number(preset.dataset.rpmPreset)); return; }
+    if (preset && form) { applyInline(form, Number(preset.dataset.rpmPreset), undefined, true); return; }
     const button = element.closest<HTMLButtonElement>("[data-constraint-target]");
     if (!button) return;
     try { dependencies.dispatchGesture(JSON.parse(button.dataset.constraintTarget!) as PlantQuantityRef); }
@@ -115,7 +118,7 @@ export function createConstraintUi(dependencies: Dependencies) {
 
   function close() { editingTarget = undefined; $("#constraint-editor").close(); }
 
-  function controlsFor(components: PlantComponent[]): string {
+  function controlsFor(components: PlantComponent[], stress?: DisplayQuantity): string {
     if (!components.length) return "";
     const groups = components.map((component) => constraintTargetsFor(component, component.kind === "process" ? dependencies.getRecipe(component.recipeId) : undefined));
     const bulk = components.length > 1;
@@ -127,7 +130,7 @@ export function createConstraintUi(dependencies: Dependencies) {
       const label = bulk && target.kind === "port-rate" ? `${target.port.direction === "input" ? "Input" : "Output"} ${resourceLabel(target.port.resource)}`
         : controlLabel(components[0], target);
       return isAdvancedOnly(target)
-        ? constraintControl(target, label)
+        ? constraintControl(target, label, target.kind === "stress" ? stress : undefined)
         : inlineControl(targets, label);
     }).join("");
   }
@@ -168,12 +171,16 @@ export function createConstraintUi(dependencies: Dependencies) {
     </form>`;
   }
 
-  function applyInline(form: HTMLFormElement, value: number, expression?: string) {
+  function applyInline(form: HTMLFormElement, value: number, expression?: string, fromPreset = false) {
     try {
       const targets = JSON.parse(form.dataset.inlineTargets!) as PlantQuantityRef[];
       const plant = dependencies.getPlant();
       const resource = targetResource(targets[0], plant);
       const exact = resource ? displayToPerMinuteRate(value, resource, inlineRateUnits(targets, resource)) : value;
+      if (fromPreset && targets.every((target) => {
+        const bound = findBound(plant, target, "equals");
+        return bound?.value === exact && isGeneratedOperatingConstraint(bound);
+      })) return;
       for (const recipe of recipesForRpmTargets(plant, targets)) validateOperatingConditions(recipe, exact);
       const focused = form.contains(document.activeElement) ? document.activeElement as HTMLElement : undefined;
       const selector = focused?.dataset.rpmPreset ? `[data-rpm-preset="${focused.dataset.rpmPreset}"]`
@@ -212,9 +219,10 @@ export function createConstraintUi(dependencies: Dependencies) {
     return rest.every((target) => rateDisplayUnit(resource, unitsFor(target)) === label) ? units : getRateDisplayUnits();
   }
 
-  function constraintControl(target: PlantQuantityRef, label: string): string {
+  function constraintControl(target: PlantQuantityRef, label: string, measured?: DisplayQuantity): string {
     const constrained = dependencies.getPlant().constraints.some((constraint) => samePlantQuantity(constraint.target, target));
-    return `<button type="button" class="constraint-button ${constrained ? "constrained" : "unset"}" data-constraint-target="${esc(JSON.stringify(target))}">${esc(label)} · ${esc(constraintSummary(target))}</button>`;
+    const summary = !constrained && measured ? `${quantityText(measured)} ${constraintUnit(target, dependencies.getPlant())}` : constraintSummary(target);
+    return `<button type="button" class="constraint-button ${constrained ? "constrained" : "unset"}" data-constraint-target="${esc(JSON.stringify(target))}">${esc(label)} · ${esc(summary)}</button>`;
   }
 
   function constraintSummary(target: PlantQuantityRef): string {
