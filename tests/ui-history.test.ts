@@ -1,0 +1,243 @@
+import { strict as assert } from "node:assert";
+import { webcrypto } from "node:crypto";
+import { defaultBlazeFuelSettings } from "../src/core/blaze-burner-fuel.ts";
+import { createRecipeChainPlanner } from "../src/core/recipe-chain.ts";
+import { plantTransferYaml } from "../src/core/plant-transfer.ts";
+import { createPlant, resourceKey } from "../src/plant.ts";
+import type { Plant } from "../src/plant.ts";
+import { listRecipes } from "../src/recipes.ts";
+import type { ChainWorkerRequest } from "../src/ui/recipe-chain-worker.ts";
+import { getRateDisplayUnits } from "../src/ui/rate-display.ts";
+
+class TestElement extends EventTarget {
+  dataset: Record<string, string> = {};
+  value = "";
+  open = false;
+  hidden = false;
+  tagName = "";
+  checked = false;
+  validity = { badInput: false };
+  style = {};
+  clientWidth = 1000;
+  clientHeight = 700;
+  private markup = "";
+  private recipeButtons = new Map<string, TestElement>();
+  constructor(readonly id = "") { super(); }
+  get innerHTML() { return this.markup; }
+  set innerHTML(value: string) { this.markup = value; this.recipeButtons.clear(); }
+  setAttribute() {}
+  getAttribute(name: string) { return name === "aria-controls" ? "bom-panel" : null; }
+  querySelector(selector: string) { return this.id === "world" ? null : element(selector); }
+  querySelectorAll(selector: string) {
+    return this.id === "recipe-options" && selector === "[data-recipe]"
+      ? [...this.innerHTML.matchAll(/data-recipe="([^"]+)"/g)].map(([, recipe]) => {
+        if (!this.recipeButtons.has(recipe)) this.recipeButtons.set(recipe, Object.assign(new TestElement(), { dataset: { recipe } }));
+        return this.recipeButtons.get(recipe)!;
+      })
+      : [];
+  }
+  closest() { return null; }
+  matches() { return false; }
+  contains() { return false; }
+  setPointerCapture() {}
+  replaceChildren() {}
+  select() {}
+  append() {}
+  focus() {}
+  showModal() { this.open = true; }
+  close() { this.open = false; this.dispatchEvent(new Event("close")); }
+  getBoundingClientRect() { return { left: 0, top: 0, right: 1000, bottom: 700, width: 1000, height: 700 }; }
+}
+
+const elements = new Map<string, TestElement>();
+function element(selector: string) {
+  if (!elements.has(selector)) elements.set(selector, new TestElement(selector.slice(1)));
+  return elements.get(selector)!;
+}
+const mixer = listRecipes().find(({ id }) => id === "create:mixing/andesite_alloy")!;
+const alternate = listRecipes().find(({ id }) => id === "create:compacting/andesite_from_flint")!;
+const oldFluid = { type: "fluid" as const, id: "railways:paint" };
+const painted = { ...oldFluid, nbt: { Color: "yellow" } };
+const legacyRecipe = { ...mixer, id: "test:legacy", inputs: [{ ...painted, amount: 125 }] };
+const recipes = [mixer, alternate, legacyRecipe];
+const storage = new Map<string, string>();
+const win = Object.assign(new EventTarget(), { innerWidth: 1000, innerHeight: 700, setTimeout, clearTimeout });
+const planner = createRecipeChainPlanner(recipes);
+let dropTarget: TestElement | null = null;
+let clipboard = "";
+Object.defineProperty(globalThis, "navigator", { value: { clipboard: { readText: async () => clipboard } } });
+if (!globalThis.crypto) Object.defineProperty(globalThis, "crypto", { value: webcrypto });
+Object.assign(globalThis, {
+  document: Object.assign(new EventTarget(), {
+    baseURI: "http://localhost/",
+    querySelector: (selector: string) => selector === "dialog[open]" ? [...elements.values()].find(({ open }) => open) ?? null : element(selector),
+    querySelectorAll: (selector: string) => selector === "[data-summary-toggle]" ? [element("#bom-toggle")] : [],
+    createElement: () => new TestElement(),
+    hasFocus: () => true,
+    elementFromPoint: () => dropTarget,
+  }),
+  window: win,
+  Element: TestElement,
+  CSS: { escape: (id: string) => id },
+  MutationObserver: class { observe() {} },
+  ResizeObserver: class { observe() {} },
+  Option: class {},
+  Worker: class {
+    onmessage?: (event: unknown) => void;
+    postMessage(request: ChainWorkerRequest) {
+      if ("target" in request) this.onmessage?.({ data: { id: request.id, route: planner.defaultRoute(request.target), options: planner.alternatives(request.target) } });
+    }
+  },
+  requestAnimationFrame: () => 1,
+  cancelAnimationFrame() {},
+  matchMedia: () => ({ matches: false }),
+  fetch: async (path: string) => path === "build/browser-recipes.json" ? Response.json(recipes) : new Response(null, { status: 404 }),
+  localStorage: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value) },
+  confirm: () => true,
+});
+
+await import("../src/ui/index.ts");
+const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
+await settle();
+const send = (receiver: EventTarget, type: string, target: unknown = receiver, properties = {}) => {
+  const event = Object.assign(new Event(type, { cancelable: true }), properties);
+  Object.defineProperty(event, "target", { value: target });
+  receiver.dispatchEvent(event);
+  return event.defaultPrevented;
+};
+const click = (selector: string, target?: unknown) => send(element(selector), "click", target);
+const key = (value: string, properties = {}, target: unknown = new TestElement()) => send(win, "keydown", target, { key: value, ctrlKey: true, ...properties });
+const target = (dataset: Record<string, string>, selector: string) =>
+  Object.assign(new TestElement(), { dataset, closest: (query: string) => query === selector ? { dataset } : null });
+const pointer = (type: string, target: unknown, x = 120, y = 200, properties = {}) =>
+  send(element("#plant-canvas"), type, target, { pointerId: 1, pointerType: "mouse", button: 0, clientX: x, clientY: y, ...properties });
+const tap = (target: unknown, properties = {}) => { pointer("pointerdown", target, 120, 200, properties); pointer("pointerup", target, 120, 200, properties); };
+const drag = (target: unknown, properties = {}, endY = 420, end = "pointerup") => {
+  pointer("pointerdown", target, 120, 200, properties);
+  pointer("pointermove", target, 220, endY, properties);
+  pointer(end, target, 220, endY, properties);
+};
+const stored = (key: string, fallback = "{}") => JSON.parse(storage.get("createrate:" + key) ?? fallback);
+const plant = (): Plant => stored("plant");
+const snapshot = () => [plant(), stored("positions"), stored("port-order"), stored("rate-display-overrides"), stored("blaze-fuel", JSON.stringify(defaultBlazeFuelSettings())), getRateDisplayUnits()];
+const edit = async (name: string, action: () => unknown) => {
+  const before = snapshot();
+  await action();
+  const after = snapshot();
+  assert.notDeepEqual(after, before, `${name}: action must change editor state`);
+  assert.ok(key("z"), `${name}: undo shortcut must be intercepted`);
+  assert.deepEqual(snapshot(), before, `${name}: one undo must restore all prior state`);
+  assert.ok(key("Z", { ctrlKey: false, metaKey: true, shiftKey: true }));
+  assert.deepEqual(snapshot(), after, `${name}: redo must restore the edited state`);
+};
+
+const chooseRecipe = (id: string) => {
+  const options = element("#recipe-options");
+  options.querySelectorAll("[data-recipe]").find(({ dataset }) => dataset.recipe === id)!.dispatchEvent(new Event("click"));
+};
+const chooseItem = (itemId: string, itemKind: string) =>
+  click("#item-options", target({ itemId, itemType: "item", itemKind }, "[data-item-kind]"));
+const node = (component: string) => target({ component }, "g[data-component], [data-edge]");
+const select = (dataset: Record<string, string>) => key("Enter", {}, Object.assign(new TestElement(), { dataset, matches: () => true }));
+const selectionAction = (selectionAction: string) => click("#selection-actions", target({ selectionAction }, "[data-selection-action]"));
+const constraint = (ref: object) => click("#selection-controls", target({ constraintTarget: JSON.stringify(ref) }, "[data-constraint-target]"));
+
+await edit("add process", () => { click("#add-process"); chooseRecipe(mixer.id); });
+const process = plant().components.find(({ kind }) => kind === "process")!.id;
+await edit("add item", () => { click("#add-item"); chooseItem(mixer.output.id, "supply"); });
+const source = plant().components.at(-1)!.id;
+const beforeMove = snapshot();
+await edit("move node", () => drag(node(source)));
+const moved = snapshot();
+drag(node(source), { altKey: true }, 420, "pointercancel");
+assert.deepEqual(snapshot(), moved, "canceled duplicate must leave the graph and layout alone");
+tap(new TestElement());
+assert.ok(key("z"));
+assert.deepEqual(snapshot(), beforeMove, "no-op and canceled gestures must not consume undo");
+assert.ok(key("y"));
+assert.deepEqual(snapshot(), moved);
+await edit("move completed when a second pointer starts a pinch", () => {
+  const sourceNode = node(source);
+  pointer("pointerdown", sourceNode);
+  pointer("pointermove", sourceNode, 220, 420);
+  pointer("pointerdown", new TestElement(), 360, 420, { pointerId: 2, pointerType: "touch" });
+  pointer("pointerup", new TestElement(), 360, 420, { pointerId: 2, pointerType: "touch" });
+  pointer("pointerup", sourceNode, 220, 420);
+});
+await edit("duplicate node", () => drag(node(source), { altKey: true }));
+const duplicate = plant().components.at(-1)!.id;
+await edit("merge on drop", () => {
+  dropTarget = target({ component: source }, "[data-component]");
+  drag(node(duplicate));
+  dropTarget = null;
+});
+const port = (component: string, port: string, resource: string) => target({ component, port, resource }, "[data-port]");
+await edit("reorder ports", () => drag(port(process, "input", resourceKey(mixer.inputs[0])), { ctrlKey: true }, 680));
+await edit("delete node", () => { select({ component: source }); click("#delete-selected"); });
+await edit("add unconnected sink", () => { click("#add-item"); chooseItem(mixer.output.id, "demand"); });
+const sink = plant().components.at(-1)!.id;
+const outputKey = resourceKey(mixer.output);
+const toggleFlow = () => {
+  tap(port(process, "output", outputKey), { ctrlKey: true });
+  tap(port(sink, "input", outputKey), { ctrlKey: true });
+};
+await edit("connect flow", toggleFlow);
+const flow = plant().connections.at(-1)!.id;
+await edit("mark flow secondary", () => { select({ edge: flow }); selectionAction("secondary"); });
+const contextFlow = (ctrlKey = false) => pointer("contextmenu", target({ edge: flow }, "[data-edge]"), 300, 280, { ctrlKey });
+await edit("insert pool into flow", contextFlow);
+key("z");
+await edit("split flow", () => contextFlow(true));
+key("z");
+await edit("delete flow", () => { select({ edge: flow }); click("#delete-selected"); });
+key("z");
+const flowRef = { kind: "connection-rate", connectionId: flow };
+await edit("advanced flow rate", () => {
+  constraint(flowRef);
+  element("#constraint-equals").value = "60";
+  send(element("#constraint-form"), "submit");
+});
+const inlineForm = Object.assign(new TestElement(), { dataset: { inlineTargets: JSON.stringify([{ kind: "rpm", componentId: process }]) }, matches: () => true });
+await edit("inline RPM", () => { element("input").value = "64"; send(element("#selection-controls"), "submit", inlineForm); });
+await edit("rate unit override", () => {
+  constraint(flowRef);
+  element("#constraint-period-unit").value = "second";
+  send(element("#constraint-period-unit"), "change");
+});
+await edit("default rate units", () => { constraint(flowRef); click("#constraint-units-default"); });
+await edit("BOM fuel toggle", () => send(element("#bom-content"), "change", { checked: true, matches: (selector: string) => selector === "[data-blaze-fuel-toggle]" }));
+await edit("disconnect flow", toggleFlow);
+await edit("build chain", () => {
+  click("#plan-chain");
+  chooseItem(mixer.output.id, "target");
+  element("#chain-target-rate").value = "60";
+  send(element("#chain-target-form"), "submit");
+});
+
+const importGraph = async (value: Plant, mode: "graph" | "full") => {
+  clipboard = plantTransferYaml(value, mode, { positions: { tank: { x: 80, y: 111 } }, portOrder: {} });
+  click("#import-plant");
+  await settle();
+};
+const legacy: Plant = {
+  ...createPlant("legacy"),
+  components: [{ id: "tank", kind: "supply", resource: oldFluid }, { id: "pump", kind: "process", recipeId: legacyRecipe.id }],
+  connections: [{ id: "paint", from: { componentId: "tank", direction: "output", resource: oldFluid }, to: { componentId: "pump", direction: "input", resource: oldFluid } }],
+};
+await edit("graph import", () => importGraph(legacy, "graph"));
+await edit("full import", () => importGraph(legacy, "full"));
+await edit("legacy fluid repair", () => click("#legacy-repair-options", target({ legacyKind: "connection", legacyPort: "0", legacyCandidate: "0" }, "[data-legacy-port]")));
+await edit("reset", () => click("#reset-plant"));
+const empty = snapshot();
+for (const tagName of ["INPUT", "TEXTAREA", "SELECT"]) assert.equal(key("z", {}, Object.assign(new TestElement(), { tagName })), false);
+assert.equal(key("z", {}, Object.assign(new TestElement(), { isContentEditable: true })), false);
+assert.deepEqual(snapshot(), empty);
+assert.ok(key("z"));
+const original = snapshot();
+click("#add-item");
+chooseItem(mixer.output.id, "pool");
+const branched = snapshot();
+assert.notDeepEqual(branched, original);
+assert.ok(key("y"));
+assert.deepEqual(snapshot(), branched, "new edit invalidates redo");
+console.log("UI edit history: topology, drag/merge, rates and units, fuel, chain, imports, repair, reset, and native text undo passed");

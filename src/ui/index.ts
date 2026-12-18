@@ -47,7 +47,8 @@ import { createPickers } from "./pickers.ts";
 import { evaluateNumericExpression } from "./numeric-expression.ts";
 import { canonicalizePortOrder, clampCanvasZoom, fitCanvasView, marqueeSelection, orderedPorts, portPoint, processGeometry, renderCanvas, renderCanvasInteractionPreview, renderCanvasMovement, renderRecipePreview, renderResourceIcon, resolveCanvasPort, updateCanvasView, updateEdgeTooltip } from "./canvas.ts";
 import type { CanvasState } from "./canvas.ts";
-import { flowWarningText, getRateDisplayUnits, pruneRateDisplayOverrides, rateUnitsFor } from "./rate-display.ts";
+import { flowWarningText, getRateDisplayUnits, pruneRateDisplayOverrides, rateUnitsFor, setRateDisplayUnits } from "./rate-display.ts";
+import { createHistory } from "./history.ts";
 import { createPlantSummaries, formatFuelRate } from "./plant-summaries.ts";
 import { quantityText } from "./quantity-display.ts";
 import { positionSelectionPopover } from "./selection-position.ts";
@@ -86,6 +87,7 @@ let positions: Record<string, Point> = load("positions", {});
 let portOrder: Record<string, { input?: string[]; output?: string[] }> = load("port-order", {});
 let rateDisplayOverrides = normalizeRateDisplayOverrides(load("rate-display-overrides", {}));
 let blazeFuel = normalizeBlazeFuelSettings(load("blaze-fuel", null));
+const history = createHistory(editState());
 let view = { x: 0, y: 0, scale: 1 };
 let fittedScale = view.scale;
 let scheduledDragRender: number | undefined;
@@ -107,7 +109,7 @@ const summaries = createPlantSummaries(document, () => ({
   plant, recipesById, rateAnalysis, machineLayoutRules, rateDisplayUnits: getRateDisplayUnits(), rateDisplayOverrides, blazeFuel,
 }), positionSelectionUi, (next) => {
   blazeFuel = normalizeBlazeFuelSettings(next);
-  saveBlazeFuel();
+  save();
   summaries.render();
   renderSelectionUi();
 });
@@ -119,7 +121,7 @@ const constraintUi = createConstraintUi({
   setRateDisplayOverride: (key, units) => {
     if (units) rateDisplayOverrides[key] = units;
     else delete rateDisplayOverrides[key];
-    saveRateDisplayOverrides();
+    save();
   },
   save,
   render,
@@ -138,6 +140,8 @@ const pickers = createPickers({
 });
 const gestureFramework = createGestureFramework({
   "canvas.select-all": selectAllNodes,
+  "canvas.undo": () => restoreEdit("undo"),
+  "canvas.redo": () => restoreEdit("redo"),
   "selection.delete": deleteSelection,
   "canvas.cancel-link": cancelPortLink,
   "canvas.zoom": (payload: { factor?: number; point?: Point; event?: PointerEvent; points?: [Point, Point] }) => {
@@ -213,6 +217,8 @@ loadBrowserRecipeCatalog().then((catalog) => {
   portOrder = canonicalizePortOrder(portOrder, itemTags, fluidTags);
   recipeCatalogLoaded = true;
   ensureOutputDestinations();
+  persist();
+  history.rebase(editState());
   fitView();
   render();
 }).catch(() => setStatus("Could not load the generated recipe catalog; run make build"));
@@ -380,6 +386,13 @@ function renderLegacyRepair() {
   $("#legacy-repair-options").innerHTML = ports.map((entry, index) => renderEntry(entry, index, "connection", entry.connectionId)).join("") + constraints.map((entry, index) => renderEntry(entry, index, "constraint", entry.constraintId)).join("") || "<p>No unresolved fluid ports remain.</p>";
 }
 window.addEventListener("keydown", (event) => {
+  const target = event.target as HTMLElement | null;
+  const key = event.key.toLowerCase();
+  if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.isComposing && !isTextEntry(target) && (key === "z" || key === "y")) {
+    event.preventDefault();
+    gestureFramework.dispatch(key === "y" || event.shiftKey ? "canvas.redo" : "canvas.undo");
+    return;
+  }
   if (document.querySelector("dialog[open]")) {
     if (event.key === "Escape") { event.preventDefault(); gestureFramework.dispatch("dialog.close"); }
     return;
@@ -393,7 +406,6 @@ window.addEventListener("keydown", (event) => {
     if (selected || selectedIds.size) { event.preventDefault(); dismissSelection(); return; }
     if (summaries.close()) { event.preventDefault(); return; }
   }
-  const target = event.target as HTMLElement | null;
   if (target?.closest(".plant-summaries")) return;
   if ((event.key === "Enter" || event.key === " ") && target?.matches("[data-edge], g[data-component]")) {
     event.preventDefault();
@@ -812,7 +824,6 @@ function ensureOutputDestinations() {
     const position = positions[process.id] ?? { x: 0, y: 0 };
     positions[sink.id] = { x: position.x + 360, y: position.y + Math.max(index, 0) * 92 };
   }
-  save();
   if (result.removedConnectionIds.length) setStatus(`Removed ${result.removedConnectionIds.length} invalid self-connection${result.removedConnectionIds.length === 1 ? "" : "s"}; restored process output destinations`);
 }
 
@@ -1048,7 +1059,7 @@ function pointerUp(event: PointerEvent) {
       lastTap = undefined;
       gestureFramework.dispatch("port.connect", { port: gesture.port, touch: gesture.kind === "pending" });
     }
-    gesture = undefined; save(); return;
+    gesture = undefined; persist(); return;
   }
   if (gesture?.kind === "flow") {
     if (!gesture.moved) {
@@ -1061,13 +1072,13 @@ function pointerUp(event: PointerEvent) {
   }
   if (gesture?.kind === "port-reorder") {
     if (gesture.port) reorderPort(gesture.port, toWorld(screenPoint(event)));
-    gesture = undefined; previewPoint = undefined; renderCanvasInteractionPreview(canvasState()); save(); return;
+    gesture = undefined; previewPoint = undefined; renderCanvasInteractionPreview(canvasState()); persist(); return;
   }
   if (gesture?.kind === "box-select") {
     $("#marquee").hidden = true;
     if (!gesture.moved && gesture.background) handleBackgroundTap(point, true);
     else if (gesture.moved) render();
-    gesture = undefined; save(); return;
+    gesture = undefined; persist(); return;
   }
   if (gesture?.kind === "move" && gesture.port && !gesture.moved) {
     lastTap = undefined;
@@ -1094,7 +1105,9 @@ function pointerUp(event: PointerEvent) {
   }
   if (gesture?.kind === "duplicate" && gesture.duplicated) setStatus(`Duplicated ${gesture.ids?.length ?? 0} nodes`);
   const movedComponent = (gesture?.kind === "move" || gesture?.kind === "duplicate") && gesture.moved;
-  gesture = undefined; save();
+  gesture = undefined;
+  if (movedComponent) save();
+  else persist();
   if (movedComponent) renderSelectionUi();
 }
 function handleBackgroundTap(point: Point, shiftKey: boolean) {
@@ -1151,6 +1164,7 @@ function startCanvasPan({ event, point }: { event: PointerEvent; point: Point })
 function startCanvasPinch(event: PointerEvent, [a, b]: [Point, Point]) {
   svg.setPointerCapture(event.pointerId);
   clearTimeout(gesture?.timer);
+  if (isDraggingComponent(gesture)) save();
   lastTap = undefined;
   gesture = { kind: "pinch", start: midpoint(a, b), origin: { ...view }, pinchDistance: distance(a, b), pinchScale: view.scale };
 }
@@ -1246,7 +1260,7 @@ function cancelNodeDrag() {
     ({ plant, positions, portOrder, selected } = restored);
     selectedIds = new Set(restored.selectedIds);
   }
-  gesture = undefined; previewPoint = undefined; lastTap = undefined; save(); render(); setStatus("Drag cancelled");
+  gesture = undefined; previewPoint = undefined; lastTap = undefined; persist(); render(); setStatus("Drag cancelled");
 }
 
 function isOutsideViewport(event: PointerEvent): boolean {
@@ -1561,6 +1575,37 @@ function loadPlant(): Plant {
   };
 }
 function save() {
+  persist();
+  history.commit(editState());
+}
+
+function editState() {
+  return { plant, positions, portOrder, rateDisplayOverrides, blazeFuel, rateDisplayUnits: getRateDisplayUnits() };
+}
+
+function restoreEdit(direction: "undo" | "redo") {
+  if (gesture?.kind === "move" || gesture?.kind === "duplicate") cancelNodeDrag();
+  const state = history[direction]();
+  if (!state) return;
+  dispatchGesture("dialog.close");
+  clearTimeout(gesture?.timer);
+  gesture = undefined;
+  pointers.clear();
+  $("#marquee").hidden = true;
+  selected = "";
+  selectedIds.clear();
+  selectedFlowIds.clear();
+  pendingPort = undefined;
+  previewPoint = undefined;
+  lastTap = undefined;
+  ({ plant, positions, portOrder, rateDisplayOverrides, blazeFuel } = state);
+  if (JSON.stringify(getRateDisplayUnits()) !== JSON.stringify(state.rateDisplayUnits)) setRateDisplayUnits(state.rateDisplayUnits);
+  persist();
+  render();
+  setStatus(direction === "undo" ? "Undid last edit" : "Redid last edit");
+}
+
+function persist() {
   localStorage.setItem("createrate:plant", JSON.stringify(plant));
   localStorage.setItem("createrate:positions", JSON.stringify(positions));
   localStorage.setItem("createrate:port-order", JSON.stringify(portOrder));

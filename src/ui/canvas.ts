@@ -126,7 +126,7 @@ export function renderCanvas(state: CanvasState) {
     markup.push("</g>");
   }
   for (const component of plant.components) {
-    const p = positions[component.id] ?? (positions[component.id] = { x: 0, y: 0 });
+    const p = positions[component.id] ?? { x: 0, y: 0 };
     if (component.kind === "pool") {
       const target: PlantQuantityRef = { kind: "port-rate", port: { componentId: component.id, direction: "output", resource: component.resource } };
       const rate = overview ? undefined : rateForPort(state.rateAnalysis, target);

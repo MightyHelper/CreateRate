@@ -45,6 +45,8 @@ export function portGesture(pointerType: string, ctrlKey: boolean, process: bool
 
 export const gestureDefinitions: GestureDefinition[] = [
   { id: "canvas.select-all", context: "canvas", description: () => "Ctrl/⌘ + A · Select all nodes" },
+  { id: "canvas.undo", context: "canvas", description: () => "Ctrl/⌘ + Z · Undo edit" },
+  { id: "canvas.redo", context: "canvas", description: () => "Ctrl/⌘ + Shift + Z · Redo edit" },
   { id: "selection.delete", context: "canvas", description: (state) => state.selectionCount ? "Delete / Backspace · Delete selection" : undefined },
   { id: "canvas.cancel-link", context: "canvas", description: (state) => state.pendingConnection ? "Esc · Cancel connection" : undefined },
   { id: "canvas.zoom", context: "canvas", description: (state) => state.modality === "mouse" ? "Scroll · Zoom at cursor" : "Pinch · Zoom" },
