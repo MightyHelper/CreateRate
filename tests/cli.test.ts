@@ -33,7 +33,8 @@ test("reports optional Blaze Burner fuel rates with --blaze-fuel", () => {
 
   const cakeFull = run(["rates", fixture, "--blaze-fuel=blaze_cake_full"]);
   assert.equal(cakeFull.status, 0, cakeFull.stderr);
-  assert.match(cakeFull.stdout, /Total create:blaze_cake: 0\.95\/min \(3 burners\)/);
+  assert.match(cakeFull.stdout, /Total create:blaze_cake: 0\.67\/min \(3 burners\)/);
+  assert.match(cakeFull.stdout, /8,200 ticks \/ 410 s/);
 
   const invalid = run(["rates", fixture, "--blaze-fuel", "not-a-fuel"]);
   assert.equal(invalid.status, 1);

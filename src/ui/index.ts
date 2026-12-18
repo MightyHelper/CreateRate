@@ -1248,7 +1248,7 @@ async function copyPlantYaml(mode: PlantTransferMode) {
       positions,
       portOrder,
       ...(Object.keys(rateDisplayOverrides).length ? { rateDisplayOverrides } : {}),
-      ...(blazeFuel.enabled ? { blazeFuel } : {}),
+      ...(blazeFuel.enabled || blazeFuel.heatedFuel !== defaultBlazeFuelSettings().heatedFuel ? { blazeFuel } : {}),
     }));
     setStatus(`${mode === "full" ? "Full plant" : "Graph-only plant"} YAML copied to clipboard`);
   } catch {

@@ -47,20 +47,22 @@ assert.deepEqual(armSummary.totals[0].burners, { value: 3, relation: "exact" });
 assert.equal(armSummary.totals[0].perMinute?.value, 1.125); // 3 * (1200 / 3200)
 assert.ok(armSummary.totals[0].notes.some((n) => n.includes("Mechanical arm refeeds")));
 
-// 4. Blaze cake (full burn) for regular heated burners: 3,200 + 1,000 = 4,200 ticks
+// 4. Blaze cake (full burn) for regular heated burners: 3,200 superheated + 5,000 heated tail = 8,200 ticks (Create Fabric 6.0.8.1)
 const fullBurnSummary = plantBlazeFuelSummary(plant, getRecipe, analysis, { enabled: true, heatedFuel: "blaze_cake_full" });
 assert.equal(fullBurnSummary.totals.length, 1);
 assert.equal(fullBurnSummary.totals[0].itemId, "create:blaze_cake");
 assert.deepEqual(fullBurnSummary.totals[0].burners, { value: 3, relation: "exact" });
-const expectedFullBurn = 2 * (1200 / 4200) + 1 * (1200 / 3200);
+const expectedFullBurn = 2 * (1200 / 8200) + 1 * (1200 / 3200);
 assert.ok(Math.abs(fullBurnSummary.totals[0].perMinute!.value - expectedFullBurn) < 1e-12);
+assert.ok(fullBurnSummary.totals[0].notes.some((n) => n.includes("8,200 ticks / 410 s")));
 
-// 5. Blaze Burner 10,000-tick MAX_HEAT_CAPACITY cap for coal block (16k -> 10k) and lava bucket (20k -> 10k)
-for (const id of ["coal_block", "lava_bucket"] as const) {
-  const fuel = fuelForHeatLevel("heated", { enabled: true, heatedFuel: id });
-  assert.equal(fuel.burnTicks, 10_000);
-  assert.equal(fuelPerMinutePerBurner(fuel), 0.12);
-}
+// 5. Coal block (16,000 ticks) and lava bucket (20,000 ticks) use full burn durations under normal mechanical-arm refueling
+const coalBlockFuel = fuelForHeatLevel("heated", { enabled: true, heatedFuel: "coal_block" });
+assert.equal(coalBlockFuel.burnTicks, 16_000);
+assert.equal(fuelPerMinutePerBurner(coalBlockFuel), 0.075);
+const lavaBucketFuel = fuelForHeatLevel("heated", { enabled: true, heatedFuel: "lava_bucket" });
+assert.equal(lavaBucketFuel.burnTicks, 20_000);
+assert.equal(fuelPerMinutePerBurner(lavaBucketFuel), 0.06);
 
 // 6. Friendly alias "blaze_cake" resolves to mechanical-arm mode
 assert.equal(parseHeatedBlazeFuelId("blaze_cake"), "blaze_cake_arm");
@@ -81,7 +83,25 @@ assert.equal(mixedSummary.totals[0].unresolved, true);
 assert.deepEqual(mixedSummary.totals[0].burners, { value: 2, relation: "minimum" });
 assert.deepEqual(mixedSummary.totals[0].perMinute, { value: 0.75, relation: "minimum" });
 
-// 8. YAML transfer round-trip preserves blazeFuel and rejects invalid settings
+// 8. Regression: a heated plant with a machine-count cap (at-most) reports an upper bound, not a minimum
+const cappedPlant = {
+  ...plant,
+  components: plant.components.filter((c) => !["cobble", "lava-out", "lava"].includes(c.id)),
+  connections: plant.connections.filter((c) => !["c-cobble", "c-lava"].includes(c.id)),
+  constraints: [
+    { id: "brass-rpm", target: { kind: "rpm" as const, componentId: "brass" }, kind: "bound" as const, relation: "equals" as const, value: 64 },
+    { id: "brass-cap", target: { kind: "machine-count" as const, componentId: "brass" }, kind: "bound" as const, relation: "at-most" as const, value: 4 },
+  ],
+};
+const cappedAnalysis = analyzePlantRates(cappedPlant);
+const cappedSummary = plantBlazeFuelSummary(cappedPlant, getRecipe, cappedAnalysis, { enabled: true, heatedFuel: "coal" });
+assert.equal(cappedSummary.byProcess.length, 1);
+assert.deepEqual(cappedSummary.byProcess[0].burners, { value: 4, relation: "maximum" });
+assert.deepEqual(cappedSummary.byProcess[0].perMinute, { value: 3, relation: "maximum" });
+assert.deepEqual(cappedSummary.totals[0].burners, { value: 4, relation: "maximum" });
+assert.deepEqual(cappedSummary.totals[0].perMinute, { value: 3, relation: "maximum" });
+
+// 9. YAML transfer round-trip preserves blazeFuel (both enabled and disabled non-default choices) and rejects invalid settings
 const yamlWithFuel = plantTransferYaml(plant, "full", {
   positions: {},
   portOrder: {},
@@ -89,6 +109,14 @@ const yamlWithFuel = plantTransferYaml(plant, "full", {
 });
 const parsed = parsePlantTransferYaml(yamlWithFuel);
 assert.deepEqual(parsed.layout?.blazeFuel, { enabled: true, heatedFuel: "blaze_cake_arm" });
+
+const yamlDisabledCustomFuel = plantTransferYaml(plant, "full", {
+  positions: {},
+  portOrder: {},
+  blazeFuel: { enabled: false, heatedFuel: "blaze_cake_arm" },
+});
+const parsedDisabledCustom = parsePlantTransferYaml(yamlDisabledCustomFuel);
+assert.deepEqual(parsedDisabledCustom.layout?.blazeFuel, { enabled: false, heatedFuel: "blaze_cake_arm" });
 
 assert.throws(
   () => parsePlantTransferYaml(yamlWithFuel.replace('"blaze_cake_arm"', '"invalid_fuel"')),

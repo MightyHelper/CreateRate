@@ -69,11 +69,11 @@ export type BlazeFuelSummary = {
   totals: BlazeFuelTotal[];
 };
 
-// Create mc1.20.1-6.0.8.1 BlazeBurnerBlockEntity constants (20 ticks/second).
+// Create Fabric mc1.20.1-6.0.8.1 BlazeBurnerBlockEntity constants (20 ticks/second).
 export const TICKS_PER_MINUTE = 20 * 60;
 export const MAX_BLAZE_BURNER_HEAT_TICKS = 10_000;
 export const BLAZE_CAKE_SUPERHEATED_TICKS = 3_200;
-export const BLAZE_CAKE_HEATED_TAIL_TICKS = 1_000;
+export const BLAZE_CAKE_HEATED_TAIL_TICKS = 5_000;
 
 export const HEATED_BLAZE_FUELS: readonly BlazeFuelOption[] = [
   {
@@ -113,18 +113,17 @@ export const HEATED_BLAZE_FUELS: readonly BlazeFuelOption[] = [
     itemId: "minecraft:coal_block",
     label: "Coal block",
     shortLabel: "Coal block",
-    burnTicks: Math.min(16_000, MAX_BLAZE_BURNER_HEAT_TICKS),
+    burnTicks: 16_000,
     superheats: false,
-    note: "Capped at 10,000 ticks (500 s) by Blaze Burner heat capacity.",
   },
   {
     id: "lava_bucket",
     itemId: "minecraft:lava_bucket",
     label: "Lava bucket",
     shortLabel: "Lava bucket",
-    burnTicks: Math.min(20_000, MAX_BLAZE_BURNER_HEAT_TICKS),
+    burnTicks: 20_000,
     superheats: false,
-    note: "Capped at 10,000 ticks (500 s) by Blaze Burner heat capacity; returns empty bucket.",
+    note: "Returns empty bucket.",
   },
   {
     id: "planks",
@@ -150,7 +149,7 @@ export const HEATED_BLAZE_FUELS: readonly BlazeFuelOption[] = [
     shortLabel: "Blaze cake",
     burnTicks: BLAZE_CAKE_SUPERHEATED_TICKS + BLAZE_CAKE_HEATED_TAIL_TICKS,
     superheats: false,
-    note: "Uses 3,200 superheated + 1,000 heated tail ticks (4,200 ticks / 210 s); requires not refeeding while heated.",
+    note: "Uses 3,200 superheated + 5,000 heated tail ticks (8,200 ticks / 410 s); requires not refeeding while heated.",
   },
 ];
 
@@ -275,16 +274,20 @@ export function processBurnerQuantity(
   recipe: Recipe | undefined,
   analysis?: PlantRateAnalysis,
 ): FuelQuantity | undefined {
-  const { machineCount } = plantProcessMetrics(plant, componentId, recipe, analysis);
+  const { machineCount, machineCountIsMaximum } = plantProcessMetrics(plant, componentId, recipe, analysis);
   const state = plantQuantityState(plant, componentId, "machine-count", machineCount);
   const bounds = state.constraints.filter((constraint) => constraint.kind === "bound");
   const powerOfTwo = state.constraints.some(({ kind }) => kind === "power-of-two");
   const exact = bounds.find(({ relation }) => relation === "equals")?.value;
   const minimums = bounds.filter(({ relation }) => relation === "at-least").map(({ value }) => value);
   const maximums = bounds.filter(({ relation }) => relation === "at-most").map(({ value }) => value);
+  if (machineCount !== undefined) {
+    if (exact !== undefined) return { value: machineCount, relation: "exact" };
+    if (machineCountIsMaximum) maximums.push(machineCount);
+    else minimums.push(machineCount);
+  }
+  const minimum = minimums.length ? Math.max(...minimums) : undefined;
   const maximum = maximums.length ? Math.min(...maximums) : undefined;
-  const minimum = machineCount !== undefined || minimums.length ? Math.max(machineCount ?? 0, ...minimums) : undefined;
-  if (exact !== undefined && machineCount !== undefined) return { value: machineCount, relation: "exact" };
   if (exact === undefined && minimum !== undefined) {
     let value = Math.ceil(minimum);
     if (powerOfTwo) value = 2 ** Math.ceil(Math.log2(Math.max(value, 1)));
