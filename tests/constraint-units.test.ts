@@ -12,6 +12,9 @@ assert.equal(evaluateNumericExpression("2 + 3 * 4"), 14);
 assert.equal(evaluateNumericExpression(" (2 + 3) * -(-.5 + 1.) "), -2.5);
 assert.equal(evaluateNumericExpression("20 / 2 / 5 - 1 - 0.5"), 0.5);
 assert.equal(evaluateNumericExpression("1.2345678901234567e-12"), 1.2345678901234567e-12);
+assert.equal(evaluateNumericExpression("9007199254740993"), 9007199254740992);
+assert.equal(evaluateNumericExpression("1e-324 * 5"), Number.MIN_VALUE);
+assert.equal(evaluateNumericExpression("1.7976931348623157e308"), Number.MAX_VALUE);
 for (const invalid of ["1e", "1 +", "1 2", "2**3", "(2+3", "2+3)", "2(3)", "2*x", "Math.PI", "1/0", "0/0", "1e308 * 2", "1e309", "(".repeat(129) + "1" + ")".repeat(129)]) {
   assert.throws(() => evaluateNumericExpression(invalid), Error, invalid);
 }
@@ -235,6 +238,8 @@ const rateCases: { unit: string; rate: string; bounds: number[]; integer: boolea
   { unit: "items/h", rate: "1 + 1", bounds: [2 / 60, 2 / 60], integer: false, units: { ...items, period: "hour" }, displayMinimum: "2" },
   { unit: "items/min", rate: "0.3 - 0.2", bounds: [0.1, 0.1], integer: false, units: items, displayMinimum: "0.1" },
   { unit: "items/min", rate: "0.07 * 100", bounds: [7], integer: true, units: items },
+  { unit: "items/min", rate: "1 / 3 * 3 - 1", bounds: [0], integer: false, units: items, blurred: "0" },
+  { unit: "items/min", rate: "1 - 1 / 3 * 3", bounds: [0, 0], integer: false, units: items, displayMaximum: "0", blurred: "0" },
 ];
 for (const { unit, rate, bounds, integer, units, displayMinimum, displayMaximum, blurred } of rateCases) {
   for (const blur of [false, true]) {

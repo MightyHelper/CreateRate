@@ -1,6 +1,5 @@
 {
   "dependencies": {
-    "decimal.js": "10.6.0",
     "esbuild": "0.28.2",
     "yaml": "2.9.0"
   }
