@@ -1,4 +1,4 @@
-import { plantQuantityState } from "../core/index.ts";
+import { machineCountQuantity, plantQuantityState } from "../core/index.ts";
 import type { plantProcessMetrics } from "../core/index.ts";
 import type { Plant } from "../plant.ts";
 import { formatNumber } from "./rate-display.ts";
@@ -17,22 +17,18 @@ export function addQuantities(a: DisplayQuantity, b: DisplayQuantity): DisplayQu
   return { value: a.value + b.value, relation };
 }
 
-export function machineCountDisplay(plant: Plant, componentId: string, measured?: number, multiplier = 1) {
+export function machineCountDisplay(plant: Plant, componentId: string, metrics: ReturnType<typeof plantProcessMetrics>, multiplier = 1) {
+  const measured = metrics.machineCount;
   const state = plantQuantityState(plant, componentId, "machine-count", measured);
   const bounds = state.constraints.filter((constraint) => constraint.kind === "bound");
   const powerOfTwo = state.constraints.some(({ kind }) => kind === "power-of-two");
-  const exact = bounds.find(({ relation }) => relation === "equals")?.value;
-  const minimums = bounds.filter(({ relation }) => relation === "at-least").map(({ value }) => value);
   const maximums = bounds.filter(({ relation }) => relation === "at-most").map(({ value }) => value);
   const maximum = maximums.length ? Math.min(...maximums) : undefined;
-  const minimum = measured !== undefined || minimums.length ? Math.max(measured ?? 0, ...minimums) : undefined;
-  let quantity: DisplayQuantity | undefined;
-  if (exact !== undefined && measured !== undefined) quantity = { value: measured, relation: "exact" };
-  else if (exact === undefined && minimum !== undefined) {
-    let value = Math.ceil(minimum);
-    if (powerOfTwo) value = 2 ** Math.ceil(Math.log2(Math.max(value, 1)));
-    quantity = { value, relation: "minimum" };
-  } else if (exact === undefined && maximum !== undefined) quantity = { value: maximum, relation: "maximum" };
+  // Without a machine cap, size the setup to handle peak throughput.
+  const quantity = machineCountQuantity(plant, componentId, {
+    machineCount: measured,
+    machineCountIsMaximum: maximum !== undefined && metrics.machineCountIsMaximum,
+  });
 
   if (!quantity) {
     const display = processQuantityDisplay(plant, componentId, "machine-count", measured, multiplier);

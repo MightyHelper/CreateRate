@@ -1,5 +1,5 @@
 export * from "../plant.ts";
-export { analyzePlantRates, plantProcessMetrics, plantQuantityState } from "./plant-analysis.ts";
+export { analyzePlantRates, machineCountQuantity, plantProcessMetrics, plantQuantityState } from "./plant-analysis.ts";
 export { createRecipeChainPlanner } from "./recipe-chain.ts";
 export { machineLayoutForRecipe } from "./machine-layout.ts";
 export type { MachineLayout } from "./machine-layout.ts";

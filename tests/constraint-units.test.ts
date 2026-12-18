@@ -244,11 +244,17 @@ const rateCases: { unit: string; rate: string; bounds: number[]; integer: boolea
 ];
 for (const { unit, rate, bounds, integer, units, displayMinimum, displayMaximum, blurred } of rateCases) {
   for (const blur of [false, true]) {
-    await test(`${rate} ${unit} saves ${blur ? "after blur" : "without blur"}`, () => {
+    await test(`${rate} ${unit} saves ${blur ? "after blur" : "without blur"}`, (context) => {
       ui.close();
       plant = { ...plant, constraints: [] };
       const quantity = units.fluidAmount ? flow : target;
-      overrides[rateDisplayKey(quantity)!] = units;
+      const key = rateDisplayKey(quantity)!;
+      const previousUnits = overrides[key];
+      context.after(() => {
+        if (previousUnits) overrides[key] = previousUnits;
+        else delete overrides[key];
+      });
+      overrides[key] = units;
       ui.open(quantity);
       element("#constraint-integer").checked = integer;
       equals.value = rate;

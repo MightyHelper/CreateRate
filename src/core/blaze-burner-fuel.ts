@@ -1,7 +1,7 @@
 import type { Plant } from "../plant.ts";
 import type { PlantRateAnalysis } from "../plant-analysis.ts";
 import type { Recipe } from "../recipes.ts";
-import { plantProcessMetrics, plantQuantityState } from "./plant-analysis.ts";
+import { machineCountQuantity, plantProcessMetrics } from "./plant-analysis.ts";
 
 export type BlazeHeatLevel = "heated" | "superheated";
 export type HeatedBlazeFuelId =
@@ -274,27 +274,7 @@ export function processBurnerQuantity(
   recipe: Recipe | undefined,
   analysis?: PlantRateAnalysis,
 ): FuelQuantity | undefined {
-  const { machineCount, machineCountIsMaximum } = plantProcessMetrics(plant, componentId, recipe, analysis);
-  const state = plantQuantityState(plant, componentId, "machine-count", machineCount);
-  const bounds = state.constraints.filter((constraint) => constraint.kind === "bound");
-  const powerOfTwo = state.constraints.some(({ kind }) => kind === "power-of-two");
-  const exact = bounds.find(({ relation }) => relation === "equals")?.value;
-  const minimums = bounds.filter(({ relation }) => relation === "at-least").map(({ value }) => value);
-  const maximums = bounds.filter(({ relation }) => relation === "at-most").map(({ value }) => value);
-  if (machineCount !== undefined) {
-    if (exact !== undefined) return { value: machineCount, relation: "exact" };
-    if (machineCountIsMaximum) maximums.push(machineCount);
-    else minimums.push(machineCount);
-  }
-  const minimum = minimums.length ? Math.max(...minimums) : undefined;
-  const maximum = maximums.length ? Math.min(...maximums) : undefined;
-  if (exact === undefined && minimum !== undefined) {
-    let value = Math.ceil(minimum);
-    if (powerOfTwo) value = 2 ** Math.ceil(Math.log2(Math.max(value, 1)));
-    return { value, relation: "minimum" };
-  }
-  if (exact === undefined && maximum !== undefined) return { value: maximum, relation: "maximum" };
-  return undefined;
+  return machineCountQuantity(plant, componentId, plantProcessMetrics(plant, componentId, recipe, analysis));
 }
 
 export function plantBlazeFuelSummary(

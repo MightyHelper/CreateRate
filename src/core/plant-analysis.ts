@@ -64,6 +64,32 @@ export function plantQuantityState(plant: Plant, componentId: string, kind: "rpm
   };
 }
 
+export function machineCountQuantity(
+  plant: Plant,
+  componentId: string,
+  { machineCount, machineCountIsMaximum }: Pick<ReturnType<typeof plantProcessMetrics>, "machineCount" | "machineCountIsMaximum">,
+) {
+  const state = plantQuantityState(plant, componentId, "machine-count", machineCount);
+  const bounds = state.constraints.filter((constraint) => constraint.kind === "bound");
+  const powerOfTwo = state.constraints.some(({ kind }) => kind === "power-of-two");
+  const exact = bounds.find(({ relation }) => relation === "equals")?.value;
+  const minimums = bounds.filter(({ relation }) => relation === "at-least").map(({ value }) => value);
+  const maximums = bounds.filter(({ relation }) => relation === "at-most").map(({ value }) => value);
+  if (machineCount !== undefined) {
+    if (exact !== undefined) return { value: machineCount, relation: "exact" as const };
+    if (machineCountIsMaximum) maximums.push(powerOfTwo ? 2 ** Math.ceil(Math.log2(machineCount)) : machineCount);
+    else minimums.push(machineCount);
+  }
+  if (exact !== undefined) return undefined;
+  if (minimums.length) {
+    let value = Math.ceil(Math.max(...minimums));
+    if (powerOfTwo) value = 2 ** Math.ceil(Math.log2(Math.max(value, 1)));
+    return { value, relation: "minimum" as const };
+  }
+  if (maximums.length) return { value: Math.min(...maximums), relation: "maximum" as const };
+  return undefined;
+}
+
 function exactValue(plant: Plant, kind: "rpm" | "stack-size" | "machine-count", componentId: string): number | undefined {
   const values = plant.constraints.filter((constraint) => constraint.kind === "bound" && constraint.relation === "equals" &&
     constraint.target.kind === kind && constraint.target.componentId === componentId).map(({ value }) => value);

@@ -13,6 +13,10 @@ import {
   plantTransferYaml,
   summarizePlantBlazeFuel,
 } from "../src/core.ts";
+import { plantProcessMetrics } from "../src/core/plant-analysis.ts";
+import { defaultRateDisplayUnits } from "../src/core/rate-units.ts";
+import { summarizeEquipment } from "../src/ui/plant-summaries.ts";
+import machineLayoutRules from "../data/machine-layout-rules.json";
 
 const fixtureYaml = readFileSync(new URL("../tests/resources/blaze-burner-fuel.yaml", import.meta.url), "utf8");
 const { plant } = parsePlantTransferYaml(fixtureYaml);
@@ -100,6 +104,58 @@ assert.deepEqual(cappedSummary.byProcess[0].burners, { value: 4, relation: "maxi
 assert.deepEqual(cappedSummary.byProcess[0].perMinute, { value: 3, relation: "maximum" });
 assert.deepEqual(cappedSummary.totals[0].burners, { value: 4, relation: "maximum" });
 assert.deepEqual(cappedSummary.totals[0].perMinute, { value: 3, relation: "maximum" });
+
+const brass = getRecipe("create:mixing/brass_ingot");
+const lava = getRecipe("create:mixing/lava_from_cobble");
+assert.ok(brass && lava);
+const recipesById = new Map([[brass.id, brass], [lava.id, lava]]);
+const cappedEquipmentPlant = {
+  ...plant,
+  constraints: plant.constraints.map((constraint) => constraint.id === "brass-count"
+    ? { ...cappedPlant.constraints[1], id: constraint.id } : constraint),
+};
+const equipmentAnalysis = analyzePlantRates(cappedEquipmentPlant);
+assert.equal(plantProcessMetrics(cappedEquipmentPlant, "brass", brass, equipmentAnalysis).machineCountIsMaximum, true);
+const equipment = summarizeEquipment({
+  plant: cappedEquipmentPlant, recipesById, rateAnalysis: equipmentAnalysis,
+  machineLayoutRules, rateDisplayUnits: defaultRateDisplayUnits(),
+}).equipment;
+const expectedEquipment = { quantity: { value: 5, relation: "maximum" }, unresolved: false };
+assert.deepEqual(Object.fromEntries(equipment), {
+  "create:blaze_burner": expectedEquipment, "create:basin": expectedEquipment, mechanical_mixer: expectedEquipment,
+});
+
+const powerOfTwoPlant = {
+  ...cappedEquipmentPlant,
+  constraints: [
+    ...cappedEquipmentPlant.constraints,
+    { id: "brass-power-of-two", target: { kind: "machine-count" as const, componentId: "brass" }, kind: "power-of-two" as const },
+    { id: "brass-output-cap", target: { kind: "port-rate" as const, port: { componentId: "brass-out", direction: "input" as const, resource: brass.output } },
+      kind: "bound" as const, relation: "at-most" as const, value: 130 },
+  ],
+};
+const powerOfTwoAnalysis = analyzePlantRates(powerOfTwoPlant);
+const powerOfTwoMetrics = plantProcessMetrics(powerOfTwoPlant, "brass", brass, powerOfTwoAnalysis);
+assert.equal(powerOfTwoMetrics.machineCountIsMaximum, true);
+assert.equal(powerOfTwoMetrics.machineCount, 3);
+const powerOfTwoEquipment = summarizeEquipment({
+  plant: powerOfTwoPlant, recipesById, rateAnalysis: powerOfTwoAnalysis,
+  machineLayoutRules, rateDisplayUnits: defaultRateDisplayUnits(),
+}).equipment;
+assert.deepEqual(Object.fromEntries(powerOfTwoEquipment), Object.fromEntries(equipment));
+const powerOfTwoFuel = plantBlazeFuelSummary(powerOfTwoPlant, getRecipe, powerOfTwoAnalysis, { enabled: true, heatedFuel: "coal" });
+assert.deepEqual(powerOfTwoFuel.byProcess[0].burners, { value: 4, relation: "maximum" });
+
+const mixedEquipmentPlant = {
+  ...cappedEquipmentPlant,
+  constraints: cappedEquipmentPlant.constraints.map((constraint) => constraint.id === "lava-count"
+    ? { ...constraint, relation: "at-least" as const } : constraint),
+};
+const mixedEquipment = summarizeEquipment({
+  plant: mixedEquipmentPlant, recipesById, rateAnalysis: analyzePlantRates(mixedEquipmentPlant),
+  machineLayoutRules, rateDisplayUnits: defaultRateDisplayUnits(),
+}).equipment;
+assert.deepEqual(mixedEquipment.get("create:blaze_burner"), { quantity: { value: 5, relation: "approximate" }, unresolved: false });
 
 // 9. YAML transfer round-trip preserves blazeFuel (both enabled and disabled non-default choices) and rejects invalid settings
 const yamlWithFuel = plantTransferYaml(plant, "full", {
