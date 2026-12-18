@@ -18,7 +18,7 @@ button:active { background: #344237; }
 main { position: absolute; inset: 0; }
 .canvas-toolbar {
   position: absolute;
-  z-index: 4;
+  z-index: 5;
   inset-block-start: max(12px, env(safe-area-inset-top));
   left: 50%;
   transform: translateX(-50%);

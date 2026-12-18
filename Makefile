@@ -48,6 +48,8 @@ test: node_modules/.bin/esbuild node_modules/yaml/package.json
 	node build/resource-picker.test.mjs
 	$(ESBUILD) tests/canvas-selection.test.ts --bundle --platform=node --format=esm --outfile=build/canvas-selection.test.mjs
 	node build/canvas-selection.test.mjs
+	$(ESBUILD) tests/selection-popover.test.ts --bundle --platform=node --format=esm --outfile=build/selection-popover.test.mjs
+	node build/selection-popover.test.mjs
 	$(ESBUILD) tests/constraint-units.test.ts --bundle --platform=node --format=esm --outfile=build/constraint-units.test.mjs
 	node build/constraint-units.test.mjs
 	$(ESBUILD) tests/nbt.test.ts --bundle --platform=node --format=esm --outfile=build/nbt.test.mjs
