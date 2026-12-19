@@ -121,7 +121,11 @@ for (const [componentId, value] of [["a", 64], ["b", 15]] as const) {
 const lineRpm = transportRpmByProcess(linePlant);
 const derived = (perMinute: number) => ({ state: "derived" as const, perMinute });
 const throughputWarnings = (flow: PlantConnection, rate: RateValue, rpm: ReadonlyMap<string, number>) =>
-  flowThroughput({ ...flow, channels: 1 }, rate, rpm)?.warnings?.map(({ requiredChannels, availableChannels, ...limit }) => limit) ?? [];
+  flowThroughput({ ...flow, channels: 1 }, rate, rpm)?.warnings?.flatMap((warning) => {
+    if (warning.component === "Channel cap") return [];
+    const { requiredChannels, availableChannels, ...limit } = warning;
+    return [limit];
+  }) ?? [];
 const andesite = { component: "Andesite funnel", capacityPerMinute: 1200 / 9 };
 assert.deepEqual(throughputWarnings(itemFlow, derived(1200 / 9), lineRpm), []);
 assert.deepEqual(throughputWarnings(itemFlow, derived(2400), lineRpm), [andesite]);
@@ -159,6 +163,17 @@ assert.ok(routed.connectionRates.every(({ warnings }) => !warnings));
 const insufficientParallel = analyzePlantRates(setPlantConnectionChannels(parallel, "bypass", 2));
 assert.equal(insufficientParallel.status, "underconstrained");
 assert.deepEqual(insufficientParallel.connectionRates[1].warnings, [{ ...andesite, requiredChannels: 3, availableChannels: 2 }]);
+const discreteParallel: Plant = {
+  ...parallel,
+  connections: [{ ...itemFlow, channels: 4 }, { ...itemFlow, id: "bypass", channels: 4 }, { ...itemFlow, id: "overflow", channels: 1 }],
+  constraints: [
+    { ...parallel.constraints[0], kind: "bound", relation: "equals", value: 1000 },
+    ...parallel.connections.map(({ id }) => ({ id, target: { kind: "connection-rate" as const, connectionId: id }, kind: "power-of-two" as const })),
+  ],
+};
+const discreteRouted = analyzePlantRates(discreteParallel);
+assert.equal(discreteRouted.status, "underconstrained");
+assert.deepEqual(discreteRouted.connectionRates[2].warnings, [{ component: "Channel cap", availableChannels: 1 }]);
 const single = { ...parallel, connections: parallel.connections.slice(0, 1) };
 const capped = analyzePlantRates(single);
 assert.equal(capped.status, "balanced");

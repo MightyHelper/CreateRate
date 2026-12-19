@@ -162,18 +162,25 @@ function applyChannelCaps(plant: Plant, dependencies: PlantAnalyzerDependencies,
   if (caps.size === 0) return baseline;
   const capped = analyzePlantRatesPass(plant, dependencies, surplusPorts, caps);
   if (capped.status !== "conflicting") return capped;
-  if (caps.size === 1) return baseline;
-
   // Keep feasible caps when not all channels can be honored at once.
   const accepted = new Map<string, number>();
   let result = baseline;
-  for (const [id, capacity] of caps) {
-    accepted.set(id, capacity);
-    const candidate = analyzePlantRatesPass(plant, dependencies, surplusPorts, accepted);
-    if (candidate.status === "conflicting") accepted.delete(id);
-    else result = candidate;
+  if (caps.size > 1) {
+    for (const [id, capacity] of caps) {
+      accepted.set(id, capacity);
+      const candidate = analyzePlantRatesPass(plant, dependencies, surplusPorts, accepted);
+      if (candidate.status === "conflicting") accepted.delete(id);
+      else result = candidate;
+    }
   }
-  return result;
+  return {
+    ...result,
+    connectionRates: result.connectionRates.map((entry) => {
+      const { connectionId, channels } = entry;
+      if (channels === undefined || !caps.has(connectionId) || accepted.has(connectionId) || entry.warnings?.length) return entry;
+      return { ...entry, warnings: [{ component: "Channel cap", availableChannels: channels }] };
+    }),
+  };
 }
 
 function analyzePlantRatesPass(plant: Plant, dependencies: PlantAnalyzerDependencies, surplusPorts: Set<string>, channelCaps?: ReadonlyMap<string, number>): PlantRateAnalysis {
