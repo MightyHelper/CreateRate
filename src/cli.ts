@@ -150,6 +150,11 @@ function showRates(file: string, options: Map<string, string[]>): void {
   for (const connection of plant.connections) {
     const entry = rates.get(connection.id);
     console.log(`  ${componentLabel(connection.from.componentId, components, processAliases, boundaryAliases)} -> ${componentLabel(connection.to.componentId, components, processAliases, boundaryAliases)} · ${formatRateResource(connection.from.resource)}: ${formatRate(entry?.rate)}`);
+    if (entry?.requiredChannels !== undefined && Number.isFinite(entry.requiredChannels) && (entry.requiredChannels > 1 || connection.channels !== undefined)) {
+      const required = `${entry.rate.state === "underconstrained" ? "at least " : ""}${formatNumber(entry.requiredChannels)} required`;
+      const mode = connection.channels === undefined ? "auto" : `${formatNumber(connection.channels)} available`;
+      console.log(`    Channels: ${required} (${mode})`);
+    }
     const unit = connection.from.resource.type === "fluid" ? "mB/min" : "items/min";
     for (const warning of entry?.warnings ?? []) {
       console.log(`    ${paint(`Warning: ${throughputWarningText(warning, (rate) => `${formatNumber(rate)} ${unit}`)}`, "33")}`);

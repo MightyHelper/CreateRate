@@ -81,7 +81,11 @@ function parseComponent(value: unknown): PlantComponent {
 function parseConnection(value: unknown): PlantConnection {
   if (!isRecord(value) || !isString(value.id)) throw new Error("Each plant connection needs an id");
   if (value.secondary !== undefined && typeof value.secondary !== "boolean") throw new Error(`Invalid secondary flag on connection ${value.id}`);
-  return { id: value.id, from: parsePort(value.from), to: parsePort(value.to), ...(value.secondary ? { secondary: true } : {}) };
+  return {
+    id: value.id, from: parsePort(value.from), to: parsePort(value.to),
+    ...(value.secondary ? { secondary: true } : {}),
+    ...(value.channels === undefined ? {} : { channels: value.channels }),
+  };
 }
 
 function parsePort(value: unknown): PortRef {

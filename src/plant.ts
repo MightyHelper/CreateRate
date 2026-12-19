@@ -10,7 +10,7 @@ export type PlantComponent =
   | { id: string; kind: "demand"; resource: Resource }
   | { id: string; kind: "pool"; resource: Resource };
 
-export type PlantConnection = { id: string; from: PortRef; to: PortRef; secondary?: boolean };
+export type PlantConnection = { id: string; from: PortRef; to: PortRef; secondary?: boolean; channels?: number };
 export type PlantQuantityRef =
   | { kind: "port-rate"; port: PortRef }
   | { kind: "connection-rate"; connectionId: string }
@@ -57,6 +57,7 @@ export function removePlantComponent(plant: Plant, componentId: string): Plant {
 }
 
 export function connectPlantPorts(plant: Plant, connection: PlantConnection): Plant {
+  validateChannels(connection.channels);
   if (plant.connections.some((existing) => existing.id === connection.id)) {
     throw new Error(`Plant connection already exists: ${connection.id}`);
   }
@@ -129,6 +130,25 @@ export function setPlantConnectionSecondary(plant: Plant, connectionId: string, 
       ? { ...connection, secondary }
       : connection),
   };
+}
+
+export function setPlantConnectionChannels(plant: Plant, connectionId: string, channels?: number): Plant {
+  validateChannels(channels);
+  if (!plant.connections.some(({ id }) => id === connectionId)) throw new Error(`Unknown plant connection: ${connectionId}`);
+  return {
+    ...plant,
+    connections: plant.connections.map((connection) => {
+      if (connection.id !== connectionId) return connection;
+      const { channels: _, ...rest } = connection;
+      return channels === undefined ? rest : { ...rest, channels };
+    }),
+  };
+}
+
+function validateChannels(channels: number | undefined) {
+  if (channels !== undefined && (!Number.isSafeInteger(channels) || channels < 1)) {
+    throw new Error("Channels must be a positive whole number");
+  }
 }
 
 export function addPlantConstraint(plant: Plant, constraint: PlantConstraint): Plant {

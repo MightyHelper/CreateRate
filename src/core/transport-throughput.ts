@@ -2,11 +2,14 @@ import type { Plant, PlantConnection } from "../plant.ts";
 import type { RateValue } from "../plant-analysis.ts";
 import { itemsPerStack } from "./rate-units.ts";
 
-export type ThroughputWarning = {
+type TransportLimit = {
   component: "Belt" | "Andesite funnel" | "Brass funnel" | "Mechanical pump";
   capacityPerMinute: number;
   rpm?: number;
 };
+
+export type ThroughputWarning = TransportLimit & { requiredChannels: number; availableChannels: number };
+export type FlowThroughput = { requiredChannels: number; channels: number; warnings?: ThroughputWarning[] };
 
 const ticksPerMinute = 20 * 60;
 // Create mc1.20.1-6.0.8: CKinetics default maximum when no endpoint sets an RPM.
@@ -24,14 +27,12 @@ export function transportRpmByProcess(plant: Plant): Map<string, number> {
   return rpmByProcess;
 }
 
-export function throughputWarnings(connection: PlantConnection, rate: RateValue, rpmByProcess: ReadonlyMap<string, number>): ThroughputWarning[] {
-  if (rate.state === "conflict") return [];
-  const required = rate.state === "underconstrained" ? rate.minimum : rate.perMinute;
+function transportLimits(connection: PlantConnection, rpmByProcess: ReadonlyMap<string, number>): TransportLimit[] {
   // Transport speeds aren't modeled separately. Use the slower known adjacent process RPM.
   const fromRpm = rpmByProcess.get(connection.from.componentId);
   const toRpm = rpmByProcess.get(connection.to.componentId);
   const rpm = fromRpm === undefined ? toRpm ?? maxRotationSpeed : Math.min(fromRpm, toRpm ?? fromRpm);
-  const limits: ThroughputWarning[] = connection.from.resource.type === "fluid"
+  return connection.from.resource.type === "fluid"
     // PumpBlockEntity applies RPM as pressure; FluidNetwork truncates pressure / 2 to whole mB/tick (minimum 1).
     ? [{ component: "Mechanical pump", capacityPerMinute: rpm === 0 ? 0 : Math.max(1, Math.floor(rpm / 2)) * ticksPerMinute, rpm }]
     : [
@@ -40,10 +41,30 @@ export function throughputWarnings(connection: PlantConnection, rate: RateValue,
         { component: "Andesite funnel", capacityPerMinute: funnelTransfersPerMinute },
         { component: "Brass funnel", capacityPerMinute: funnelTransfersPerMinute * itemsPerStack() },
       ];
-  return limits.filter(({ capacityPerMinute }) =>
-    required - capacityPerMinute > Number.EPSILON * 16 * Math.max(required, capacityPerMinute));
 }
 
-export function throughputWarningText({ component, capacityPerMinute, rpm }: ThroughputWarning, formatCapacity: (rate: number) => string): string {
-  return `${component} limit: ${formatCapacity(capacityPerMinute)}${rpm === undefined ? "" : ` at ${rpm} RPM`}`;
+export function cappedFlowCapacity(connection: PlantConnection, rpmByProcess: ReadonlyMap<string, number>): number | undefined {
+  if (connection.channels === undefined) return;
+  return connection.channels * Math.min(...transportLimits(connection, rpmByProcess).map(({ capacityPerMinute }) => capacityPerMinute));
+}
+
+export function flowThroughput(connection: PlantConnection, rate: RateValue, rpmByProcess: ReadonlyMap<string, number>): FlowThroughput | undefined {
+  if (rate.state === "conflict") return;
+  const minimum = rate.state === "underconstrained" ? rate.minimum : rate.perMinute;
+  const limits = transportLimits(connection, rpmByProcess).map((limit) => {
+    const ratio = minimum === 0 ? 0 : minimum / limit.capacityPerMinute;
+    const lower = Math.floor(ratio);
+    const requiredChannels = Math.max(1, ratio - lower <= Number.EPSILON * 16 * ratio ? lower : Math.ceil(ratio));
+    return { ...limit, requiredChannels };
+  });
+  const requiredChannels = Math.max(...limits.map((limit) => limit.requiredChannels));
+  const channels = connection.channels ?? (Number.isFinite(requiredChannels) ? requiredChannels : 1);
+  const warnings = limits.filter((limit) => limit.requiredChannels > channels)
+    .map((limit) => ({ ...limit, availableChannels: channels }));
+  return { requiredChannels, channels, ...(warnings.length ? { warnings } : {}) };
+}
+
+export function throughputWarningText({ component, capacityPerMinute, rpm, requiredChannels, availableChannels }: ThroughputWarning, formatCapacity: (rate: number) => string): string {
+  const problem = Number.isFinite(requiredChannels) ? `needs ${requiredChannels} channels, ${availableChannels} available` : "no throughput at this RPM";
+  return `${component} limit: ${formatCapacity(capacityPerMinute)}${rpm === undefined ? "" : ` at ${rpm} RPM`} per channel — ${problem}`;
 }

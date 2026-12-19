@@ -33,7 +33,7 @@ class TestElement extends EventTarget {
   removeAttribute(name: string) { this.attributes.delete(name); }
   querySelector(selector: string) {
     if (this.id !== "world") return element(selector);
-    return selector.endsWith(" .edge")
+    return selector.endsWith(" .edge-hit")
       ? Object.assign(new TestElement(), { getScreenCTM: () => null, getTotalLength: () => 100, getPointAtLength: () => ({ x: 300, y: 280 }) })
       : null;
   }
@@ -217,7 +217,7 @@ await edit("advanced flow rate", () => {
   element("#constraint-equals").value = "60";
   send(element("#constraint-form"), "submit");
 });
-const inlineForm = Object.assign(new TestElement(), { dataset: { inlineTargets: JSON.stringify([{ kind: "rpm", componentId: process }]) }, matches: () => true });
+const inlineForm = Object.assign(new TestElement(), { dataset: { inlineTargets: JSON.stringify([{ kind: "rpm", componentId: process }]) }, matches: (selector: string) => selector === "[data-inline-targets]" });
 await edit("inline RPM", () => { element("input").value = "64"; send(element("#selection-controls"), "submit", inlineForm); });
 await edit("rate unit override", () => {
   constraint(flowRef);
@@ -311,7 +311,7 @@ await test("clicking the highlighted default RPM preset after undoing a delete p
   const pressed = /data-rpm-preset="256" aria-pressed="(true|false)"/.exec(markup)?.[1];
   assert.equal(pressed, "true", "the generated default RPM should be highlighted");
   const ref = { kind: "rpm", componentId: from.componentId };
-  const form = Object.assign(new TestElement(), { dataset: { inlineTargets: JSON.stringify([ref]) }, matches: () => true });
+  const form = Object.assign(new TestElement(), { dataset: { inlineTargets: JSON.stringify([ref]) }, matches: (selector: string) => selector === "[data-inline-targets]" });
   element("input").value = "";
   send(controls, "submit", form);
   const error = element(".constraint-error");

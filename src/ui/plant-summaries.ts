@@ -117,13 +117,16 @@ function planMarkup(state: PlanState) {
   });
   const components = new Map(plant.components.map((component) => [component.id, component]));
   const rates = new Map(rateAnalysis?.connectionRates.map((entry) => [entry.connectionId, entry]));
-  const flows = plant.connections.map(({ id, from, to, secondary }) => {
+  const flows = plant.connections.map(({ id, from, to, secondary, channels }) => {
     const endpoint = (componentId: string) => escapeHtml(aliases.get(componentId) ?? boundaryName(components.get(componentId)));
     const resource = escapeHtml(resourceName(from.resource));
     const units = rateUnitsFor({ kind: "connection-rate", connectionId: id }, rateDisplayOverrides, rateDisplayUnits);
     const entry = rates.get(id);
     const warnings = entry?.warnings?.map((warning) => `<small class="flow-warning">⚠ ${escapeHtml(flowWarningText(warning, from.resource, units))}</small>`).join("") ?? "";
-    const route = `<small>${endpoint(from.componentId)} → ${endpoint(to.componentId)}${secondary ? " · Secondary" : ""}</small>`;
+    const count = channels ?? entry?.channels ?? 1;
+    const transport = channels !== undefined ? ` · Cap: ${formatNumber(count)}`
+      : count > 1 ? ` · ${entry?.rate.state === "underconstrained" ? "≥" : ""}${formatNumber(count)} channels` : "";
+    const route = `<small>${endpoint(from.componentId)} → ${endpoint(to.componentId)}${secondary ? " · Secondary" : ""}${transport}</small>`;
     const flow = planLabel(resource, route + warnings, state.renderResourceIcon(from.resource, planIconSize));
     return `<tr><th scope="row">${flow}</th><td class="numeric">${rateText(entry?.rate, from.resource, units)}</td></tr>`;
   });

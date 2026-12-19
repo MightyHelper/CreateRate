@@ -9,3 +9,6 @@ A world-driven process with no consumed recipe inputs whose output rate follows 
 
 **Storage pool**:
 A resource-specific junction that balances aggregate input and output rates. It does not model stored quantity or capacity.
+
+**Flow channel**:
+One parallel transport path on a flow. Each channel adds one funnel and belt's worth of item throughput, or one pump's worth of fluid throughput. CreateRate sizes flows automatically from known rates unless an explicit channel cap is set.

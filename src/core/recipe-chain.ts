@@ -298,8 +298,9 @@ export function createRecipeChainPlanner(recipes: Recipe[]) {
       plant.components.push(component);
       depths.set(component.id, depth);
     };
-    const connect = (id: string, resource: Resource, to: PortRef, connectionId = createId("flow"), secondary?: true) => {
-      plant.connections.push({ id: connectionId, from: { componentId: id, direction: "output", resource }, to, ...(secondary ? { secondary } : {}) });
+    const connect = (id: string, resource: Resource, to: PortRef, connectionId = createId("flow"), options?: Pick<PlantConnection, "secondary" | "channels">) => {
+      const { secondary, channels } = options ?? {};
+      plant.connections.push({ id: connectionId, from: { componentId: id, direction: "output", resource }, to, ...(secondary ? { secondary } : {}), ...(channels === undefined ? {} : { channels }) });
     };
 
     function expand(to: PortRef, depth: number, ancestors: Path, inputs?: Ingredient[], chosen?: string, edge?: PlantConnection, route?: Route): string {
@@ -321,7 +322,7 @@ export function createRecipeChainPlanner(recipes: Recipe[]) {
       const { recipe, resource } = producer;
       const id = createId("process");
       add({ id, kind: "process", recipeId: recipe.id }, depth);
-      connect(id, resource, to, edge?.id);
+      connect(id, resource, to, edge?.id, { channels: edge?.channels });
       const path = {
         resources: new Set([...ancestors.resources, key, resourceKey(resource)]),
         recipes: new Set([...ancestors.recipes, recipe.id]),
@@ -343,7 +344,7 @@ export function createRecipeChainPlanner(recipes: Recipe[]) {
         const connectionId = createId(byproductPrefix);
         const sink = generatedByproductSinkId(connectionId);
         add({ id: sink, kind: "demand", resource: output.resource }, depth - 1);
-        connect(id, output.resource, { componentId: sink, direction: "input", resource: output.resource }, connectionId, true);
+        connect(id, output.resource, { componentId: sink, direction: "input", resource: output.resource }, connectionId, { secondary: true });
       }
       return id;
     }

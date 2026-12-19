@@ -2,12 +2,14 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { addPlantRecipe, analyzePlantRates, capacityForRecipe, createPlant, feasibleTimingsForRecipe, getRecipe, parsePlantTransferYaml, plantTransferYaml, recipesProducing, timingForRecipe } from "../src/core.ts";
-import { resourceKey } from "../src/plant.ts";
+import { resourceKey, setPlantConnectionChannels } from "../src/plant.ts";
+import type { Plant, PlantConnection } from "../src/plant.ts";
+import type { RateValue } from "../src/plant-analysis.ts";
 import { plantProcessMetrics } from "../src/core/plant-analysis.ts";
 import { summarizeEquipment } from "../src/ui/plant-summaries.ts";
 import { defaultRateDisplayUnits } from "../src/core/rate-units.ts";
 import { machineCountDisplay, stressQuantity } from "../src/ui/quantity-display.ts";
-import { throughputWarnings, transportRpmByProcess } from "../src/core/transport-throughput.ts";
+import { flowThroughput, transportRpmByProcess } from "../src/core/transport-throughput.ts";
 import machineLayoutRules from "../data/machine-layout-rules.json";
 
 const plant = parsePlantTransferYaml(readFileSync(new URL("../tests/resources/machine-bound.yaml", import.meta.url), "utf8")).plant;
@@ -118,6 +120,8 @@ for (const [componentId, value] of [["a", 64], ["b", 15]] as const) {
 }
 const lineRpm = transportRpmByProcess(linePlant);
 const derived = (perMinute: number) => ({ state: "derived" as const, perMinute });
+const throughputWarnings = (flow: PlantConnection, rate: RateValue, rpm: ReadonlyMap<string, number>) =>
+  flowThroughput({ ...flow, channels: 1 }, rate, rpm)?.warnings?.map(({ requiredChannels, availableChannels, ...limit }) => limit) ?? [];
 const andesite = { component: "Andesite funnel", capacityPerMinute: 1200 / 9 };
 assert.deepEqual(throughputWarnings(itemFlow, derived(1200 / 9), lineRpm), []);
 assert.deepEqual(throughputWarnings(itemFlow, derived(2400), lineRpm), [andesite]);
@@ -131,6 +135,37 @@ assert.deepEqual(throughputWarnings(itemFlow, { state: "underconstrained", minim
 assert.deepEqual(throughputWarnings(itemFlow, { state: "conflict" }, lineRpm), []);
 assert.deepEqual(throughputWarnings(fluidFlow, derived(8400), lineRpm), []);
 assert.deepEqual(throughputWarnings(fluidFlow, derived(8401), lineRpm), [{ component: "Mechanical pump", capacityPerMinute: 8400, rpm: 15 }]);
+assert.deepEqual(flowThroughput(itemFlow, derived(2400), lineRpm), { requiredChannels: 18, channels: 18 });
+assert.deepEqual(flowThroughput(fluidFlow, derived(8401), lineRpm), { requiredChannels: 2, channels: 2 });
+assert.deepEqual(flowThroughput({ ...fluidFlow, channels: 1 }, derived(8401), lineRpm)?.warnings, [
+  { component: "Mechanical pump", capacityPerMinute: 8400, rpm: 15, requiredChannels: 2, availableChannels: 1 },
+]);
+assert.deepEqual(flowThroughput({ ...fluidFlow, channels: 2 }, derived(8401), lineRpm), { requiredChannels: 2, channels: 2 });
+assert.equal(flowThroughput(fluidFlow, derived(1), new Map([["a", 0]]))?.requiredChannels, Infinity);
+assert.deepEqual(flowThroughput(itemFlow, { state: "underconstrained", minimum: 270, maximum: 550 }, lineRpm), { requiredChannels: 3, channels: 3 });
+
+const parallel: Plant = {
+  id: "parallel",
+  components: [{ id: "a", kind: "supply", resource: item }, { id: "b", kind: "demand", resource: item }],
+  connections: [{ ...itemFlow, channels: 3 }, { ...itemFlow, id: "bypass" }],
+  constraints: [{ id: "target", kind: "bound", target: { kind: "port-rate", port: itemFlow.to }, relation: "equals", value: 700 }],
+};
+const routed = analyzePlantRates(parallel);
+assert.deepEqual(routed.connectionRates.map(({ rate }) => rate), [
+  { state: "underconstrained", minimum: 0, maximum: 400 },
+  { state: "underconstrained", minimum: 300, maximum: 700 },
+]);
+assert.ok(routed.connectionRates.every(({ warnings }) => !warnings));
+const insufficientParallel = analyzePlantRates(setPlantConnectionChannels(parallel, "bypass", 2));
+assert.equal(insufficientParallel.status, "underconstrained");
+assert.deepEqual(insufficientParallel.connectionRates[1].warnings, [{ ...andesite, requiredChannels: 3, availableChannels: 2 }]);
+const single = { ...parallel, connections: parallel.connections.slice(0, 1) };
+const capped = analyzePlantRates(single);
+assert.equal(capped.status, "balanced");
+assert.deepEqual(capped.connectionRates[0].warnings, [{ ...andesite, requiredChannels: 6, availableChannels: 3 }]);
+const enough = analyzePlantRates(setPlantConnectionChannels(single, "item", 6));
+assert.deepEqual(enough.connectionRates[0].rate, capped.connectionRates[0].rate);
+assert.equal(enough.connectionRates[0].warnings, undefined);
 
 const { calculateTiming } = await import("../src/timing.ts");
 const duplicateOutcomeRecipe = { ...recipe, outputs: [

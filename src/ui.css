@@ -248,6 +248,7 @@ main { position: absolute; inset: 0; }
 #chain-target-form :is(input, select) { width: 100%; min-width: 0; min-height: 42px; padding: 0 10px; border: 1px solid #4b584e; border-radius: 8px; color: inherit; background: #101411; }
 
 .edge { fill: none; stroke: #7f9082; stroke-width: 3; marker-end: url(#arrowhead); vector-effect: non-scaling-stroke; }
+.edge-group[data-parallel] .edge { marker-end: url(#channel-arrowhead); }
 .edge.secondary { opacity: .2; stroke-dasharray: 7 5; }
 .edge.legacy-unresolved { stroke: #ff8378; stroke-dasharray: 5 4; }
 .legacy-repair-open { position: absolute; top: 1rem; right: 1rem; z-index: 4; }
@@ -266,6 +267,8 @@ main { position: absolute; inset: 0; }
 .edge-group.selected .edge { stroke: var(--accent); stroke-width: 4; }
 .edge-group.throughput-warning .edge { stroke: #ffd481; opacity: 1; }
 .edge-warning { fill: #ffd481; font: 15px system-ui, sans-serif; pointer-events: none; paint-order: stroke; stroke: #101411; stroke-width: 4px; }
+.edge-channel-count { fill: #edf4ee; font: 600 13px system-ui, sans-serif; pointer-events: none; paint-order: stroke; stroke: #101411; stroke-width: 7px; stroke-linejoin: round; }
+.edge-group:hover .edge-channel-count, .edge-group:focus .edge-channel-count, .edge-group.selected .edge-channel-count { display: none; }
 .edge-hit { fill: none; stroke: transparent; stroke-width: 22; pointer-events: stroke; }
 .edge-label { fill: var(--balanced); font: 12px system-ui, sans-serif; paint-order: stroke; stroke: #101411; stroke-width: 4px; stroke-linejoin: round; opacity: 0; pointer-events: none; }
 .edge-icon { opacity: 0; image-rendering: pixelated; pointer-events: none; }
