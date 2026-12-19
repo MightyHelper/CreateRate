@@ -254,6 +254,9 @@ export function createRecipeChainPlanner(recipes: Recipe[]) {
     if (!visit(output.from.componentId, output) || componentIds.has(output.to.componentId)) {
       return { reason: "The upstream branch isn't exclusive to this output." };
     }
+    if (plant.connections.some(({ id, channels }) => channels !== undefined && connectionIds.has(id))) {
+      return { reason: "The branch has a channel cap." };
+    }
     for (const constraint of plant.constraints) {
       const { target } = constraint;
       if (target.kind === "connection-rate") {
