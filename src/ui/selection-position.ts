@@ -13,7 +13,7 @@ export function positionSelectionPopover(panel: HTMLElement, world: Element, can
     }
   } else {
     for (const id of candidates) {
-      const path = world.querySelector<SVGPathElement>(`[data-edge="${CSS.escape(id)}"] .edge`);
+      const path = world.querySelector<SVGPathElement>(`[data-edge="${CSS.escape(id)}"] .edge-hit`);
       const point = path && visibleFlowPoint(path, viewport);
       if (point) { anchor = new DOMRect(point.x, point.y); break; }
     }

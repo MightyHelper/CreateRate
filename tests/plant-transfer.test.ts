@@ -2,6 +2,7 @@ import { strict as assert } from "node:assert";
 import { setImmediate } from "node:timers/promises";
 import { parsePlantTransferYaml, plantTransferYaml } from "../src/core/plant-transfer.ts";
 import { resourcesMatch } from "../src/recipe-queries.ts";
+import { setPlantConnectionChannels } from "../src/plant.ts";
 import type { Plant } from "../src/plant.ts";
 const choice = { type: "item" as const, id: "iron or gold", alternatives: ["iron", "gold"] };
 const plant: Plant = { id: "plant", components: [{ id: "source", kind: "supply", resource: choice }, { id: "process", kind: "process", recipeId: "r" }], connections: [{ id: "flow", from: { componentId: "source", direction: "output", resource: choice }, to: { componentId: "process", direction: "input", resource: choice } }], constraints: [] };
@@ -19,6 +20,16 @@ for (const mode of ["graph", "full"] as const) {
   const formulaYaml = plantTransferYaml(constrainedPlant, mode, layout);
   assert.deepEqual(parsePlantTransferYaml(formulaYaml).plant.constraints, constrainedPlant.constraints);
   assert.throws(() => parsePlantTransferYaml(formulaYaml.replace('expression: "9 * 3.38"', "expression: 9")), /Invalid constraint expression/);
+  assert.doesNotMatch(plantTransferYaml(plant, mode, layout), /channels:/);
+  for (const channels of [1, 4]) {
+    const capped = setPlantConnectionChannels(plant, "flow", channels);
+    const yaml = plantTransferYaml(capped, mode, layout);
+    assert.deepEqual(parsePlantTransferYaml(yaml).plant.connections, capped.connections);
+    assert.deepEqual(setPlantConnectionChannels(capped, "flow").connections, plant.connections);
+    for (const invalidChannels of ["0", "2.5", "-1", "null", '"4"']) {
+      assert.throws(() => parsePlantTransferYaml(yaml.replace(`channels: ${channels}`, `channels: ${invalidChannels}`)), /positive whole number/);
+    }
+  }
 }
 const invalid = plantTransferYaml(plant, "graph", layout).replace('"iron"', '123');
 assert.throws(() => parsePlantTransferYaml(invalid), /Invalid resource alternatives/);

@@ -267,10 +267,10 @@ export function duplicatePlantSelection(plant: Plant, componentIds: string[], de
   for (const component of copies) next = addPlantComponent(next, component);
   for (const edge of internalConnections) {
     next = connectPlantPorts(next, {
+      ...edge,
       id: connectionIdMap.get(edge.id)!,
       from: { ...edge.from, componentId: componentIdMap.get(edge.from.componentId)! },
       to: { ...edge.to, componentId: componentIdMap.get(edge.to.componentId)! },
-      ...(edge.secondary ? { secondary: true } : {}),
     });
   }
   for (const constraint of plant.constraints) {
@@ -448,8 +448,8 @@ export function splitPlantConnection(plant: Plant, connectionId: string, createI
   next = addPlantComponent(next, { id: demandId, kind: "demand", resource: edge.from.resource });
   next = addPlantComponent(next, { id: supplyId, kind: "supply", resource: edge.from.resource });
   const firstConnectionId = createId("flow"), secondConnectionId = createId("flow");
-  next = connectPlantPorts(next, { id: firstConnectionId, from: edge.from, to: { componentId: demandId, direction: "input", resource: edge.from.resource }, ...(edge.secondary ? { secondary: true } : {}) });
-  next = connectPlantPorts(next, { id: secondConnectionId, from: { componentId: supplyId, direction: "output", resource: edge.from.resource }, to: edge.to, ...(edge.secondary ? { secondary: true } : {}) });
+  next = connectPlantPorts(next, { ...edge, id: firstConnectionId, to: { componentId: demandId, direction: "input", resource: edge.from.resource } });
+  next = connectPlantPorts(next, { ...edge, id: secondConnectionId, from: { componentId: supplyId, direction: "output", resource: edge.from.resource } });
   for (const constraint of rateConstraints) {
     next = addPlantConstraint(next, { ...constraint, target: { kind: "connection-rate", connectionId: firstConnectionId } });
     next = addPlantConstraint(next, { ...constraint, id: createId("constraint"), target: { kind: "connection-rate", connectionId: secondConnectionId } });
@@ -465,8 +465,8 @@ export function insertPoolInPlantConnection(plant: Plant, connectionId: string, 
   let next = disconnectPlantPorts(plant, connectionId);
   next = addPlantComponent(next, { id: poolId, kind: "pool", resource: edge.from.resource });
   const firstConnectionId = createId("flow"), secondConnectionId = createId("flow");
-  next = connectPlantPorts(next, { id: firstConnectionId, from: edge.from, to: { componentId: poolId, direction: "input", resource: edge.from.resource }, ...(edge.secondary ? { secondary: true } : {}) });
-  next = connectPlantPorts(next, { id: secondConnectionId, from: { componentId: poolId, direction: "output", resource: edge.from.resource }, to: edge.to, ...(edge.secondary ? { secondary: true } : {}) });
+  next = connectPlantPorts(next, { ...edge, id: firstConnectionId, to: { componentId: poolId, direction: "input", resource: edge.from.resource } });
+  next = connectPlantPorts(next, { ...edge, id: secondConnectionId, from: { componentId: poolId, direction: "output", resource: edge.from.resource } });
   for (const constraint of rateConstraints) next = addPlantConstraint(next, { ...constraint, target: { kind: "connection-rate", connectionId: firstConnectionId } });
   return { plant: next, poolId, firstConnectionId, secondConnectionId };
 }
@@ -479,6 +479,7 @@ export function bypassPlantPool(plant: Plant, poolId: string, createId: (prefix:
   if (incoming.length !== 1 || outgoing.length !== 1) return undefined;
 
   const [input] = incoming, [output] = outgoing;
+  const channels = Math.min(input.channels ?? Infinity, output.channels ?? Infinity);
   const connectionId = createId("flow");
   let next = disconnectPlantPorts(plant, input.id);
   next = disconnectPlantPorts(next, output.id);
@@ -487,6 +488,7 @@ export function bypassPlantPool(plant: Plant, poolId: string, createId: (prefix:
     from: input.from,
     to: output.to,
     ...(input.secondary || output.secondary ? { secondary: true } : {}),
+    ...(Number.isFinite(channels) ? { channels } : {}),
   });
   const movedConstraints = plant.constraints.filter((constraint) =>
     constraint.target.kind === "connection-rate" && (constraint.target.connectionId === input.id || constraint.target.connectionId === output.id) ||

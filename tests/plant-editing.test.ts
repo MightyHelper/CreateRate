@@ -4,6 +4,7 @@ import { analyzePlantRates, plantProcessMetrics } from "../src/core/plant-analys
 import { setPlantExactConstraints } from "../src/core/plant-constraints.ts";
 import { parsePlantTransferYaml, plantTransferYaml } from "../src/core/plant-transfer.ts";
 import { createRecipeChainPlanner } from "../src/core/recipe-chain.ts";
+import { setPlantConnectionChannels } from "../src/plant.ts";
 import type { Plant, Resource } from "../src/plant.ts";
 import type { Recipe } from "../src/recipes.ts";
 import type { ChainTargetResponse, ChainWorkerRequest } from "../src/ui/recipe-chain-worker.ts";
@@ -405,6 +406,12 @@ assert.deepEqual(swapped.plant.constraints.filter(({ target }) => target.kind ==
 assert.equal(rateOn(swapped.plant, resource), 120);
 assert.equal(rateOn(swapped.plant, sand), 480);
 assert.deepEqual(swapped.cycleInputs, []);
+const upstreamFlow = planned.plant.connections.find(({ to }) => to.componentId === smeltNode.id)!;
+const upstreamCapped = setPlantConnectionChannels(planned.plant, upstreamFlow.id, 3);
+assert.deepEqual(planner.swapOptions(upstreamCapped, smeltNode.id), { reason: "The branch has a channel cap." });
+assert.throws(() => planner.swap(upstreamCapped, smeltNode.id, wash.id, createId), /channel cap/);
+const downstreamCapped = setPlantConnectionChannels(planned.plant, downstreamFlow.id, 3);
+assert.equal(planner.swap(downstreamCapped, smeltNode.id, wash.id, createId).plant.connections.find(({ id }) => id === downstreamFlow.id)?.channels, 3);
 const manual = addPlantRecipe({ id: "manual", components: [], connections: [], constraints: [] }, wash, createId);
 assert.deepEqual(planner.swapOptions(manual.plant, manual.processId), { resource, recipes: [smelt] });
 const manuallySetRpm = setPlantExactConstraints(manual.plant, [{ kind: "rpm", componentId: manual.processId }], 256, createId);

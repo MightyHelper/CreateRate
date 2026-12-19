@@ -2,14 +2,15 @@ import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { readFileSync } from "node:fs";
 
 const cli = fileURLToPath(new URL("./cli-under-test.mjs", import.meta.url));
 const recipe = "create:mixing/andesite_alloy";
 const time = ["time", recipe, "--rpm", "64"];
 const capacity = ["capacity", recipe, "--rpm=64", "--input", "minecraft:andesite=0", "--input=minecraft:iron_nugget=20", "--target", "10"];
 
-function run(args: string[]) {
-  const result = spawnSync(process.execPath, [cli, ...args], { encoding: "utf8" });
+function run(args: string[], input?: string) {
+  const result = spawnSync(process.execPath, [cli, ...args], { encoding: "utf8", input });
   if (result.error) throw result.error;
   return result;
 }
@@ -149,13 +150,21 @@ test("reports optional Blaze Burner fuel rates with --blaze-fuel", () => {
 
 test("reports transport limits on over-capacity flows without changing plant balance", () => {
   const fixture = fileURLToPath(new URL("../tests/resources/throughput-warnings.yaml", import.meta.url));
-  const result = run(["rates", fixture]);
+  const document = readFileSync(fixture, "utf8");
+  const result = run(["rates", "-"], document.replace(/"from":/g, '"channels": 1, "from":'));
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /— balanced/);
   assert.match(result.stdout, /Belt limit: 5,120 items\/min at 32 RPM/);
   assert.match(result.stdout, /Andesite funnel limit: 133\.33 items\/min/);
   assert.match(result.stdout, /Brass funnel limit: 8,533\.33 items\/min/);
   assert.match(result.stdout, /Mechanical pump limit: 19,200 mB\/min at 32 RPM/);
+  assert.match(result.stdout, /needs \d+ channels, 1 available/);
+
+  const automatic = run(["rates", fixture]);
+  assert.equal(automatic.status, 0, automatic.stderr);
+  assert.match(automatic.stdout, /— balanced/);
+  assert.match(automatic.stdout, /Channels: \d+ required \(auto\)/);
+  assert.doesNotMatch(automatic.stdout, /Warning:/);
 });
 
 test("rejects unknown options for the selected command", () => {

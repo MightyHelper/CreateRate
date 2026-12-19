@@ -35,6 +35,7 @@ import {
   plantProcessMetrics,
   splitPlantConnection,
   splitAndRepairLegacyFluidPort,
+  setPlantConnectionChannels,
   setPlantConnectionSecondary,
   togglePlantConnection,
 } from "../core/index.ts";
@@ -47,7 +48,7 @@ import { createPickers } from "./pickers.ts";
 import { evaluateNumericExpression } from "./numeric-expression.ts";
 import { canonicalizePortOrder, clampCanvasZoom, fitCanvasView, marqueeSelection, orderedPorts, portPoint, processGeometry, renderCanvas, renderCanvasInteractionPreview, renderCanvasMovement, renderMachineIcon, renderRecipePreview, renderResourceIcon, resolveCanvasPort, updateCanvasView, updateEdgeTooltip } from "./canvas.ts";
 import type { CanvasState } from "./canvas.ts";
-import { flowWarningText, getRateDisplayUnits, pruneRateDisplayOverrides, rateUnitsFor, setRateDisplayUnits } from "./rate-display.ts";
+import { flowWarningText, formatNumber, getRateDisplayUnits, pruneRateDisplayOverrides, rateUnitsFor, setRateDisplayUnits } from "./rate-display.ts";
 import { createHistory } from "./history.ts";
 import { createPlantSummaries, formatFuelRate } from "./plant-summaries.ts";
 import { machineCountDisplay, quantityText, stressQuantity } from "./quantity-display.ts";
@@ -326,6 +327,25 @@ $("#export-graph").addEventListener("click", () => gestureFramework.dispatch("co
 $("#import-plant").addEventListener("click", () => gestureFramework.dispatch("controls.import"));
 $("#delete-selected").addEventListener("click", () => gestureFramework.dispatch("selection.delete"));
 $("#close-selection").addEventListener("click", closeSelectionPopover);
+$("#selection-controls").addEventListener("submit", (event) => {
+  const form = event.target as HTMLFormElement;
+  if (!form.matches("[data-flow-channels]")) return;
+  event.preventDefault();
+  const input = form.querySelector("input")!;
+  try {
+    updateSelectedFlowChannels(input.valueAsNumber);
+  } catch (error) {
+    input.setCustomValidity(error instanceof Error ? error.message : "Invalid channel cap");
+    input.reportValidity();
+  }
+});
+$("#selection-controls").addEventListener("input", (event) => {
+  const input = event.target as HTMLInputElement;
+  if (input.matches("[data-flow-channels] input")) input.setCustomValidity("");
+});
+$("#selection-controls").addEventListener("click", (event) => {
+  if ((event.target as Element).closest("[data-clear-flow-channels]")) updateSelectedFlowChannels();
+});
 $("#selection-actions").addEventListener("click", (event) => {
   const action = (event.target as Element).closest<HTMLButtonElement>("[data-selection-action]")?.dataset.selectionAction;
   if (!action) return;
@@ -343,7 +363,7 @@ $("#selection-actions").addEventListener("click", (event) => {
   if (!connection) return;
   if (action === "secondary") gestureFramework.dispatch("selection.secondary", connection);
   else {
-    const path = world.querySelector<SVGPathElement>(`[data-edge="${CSS.escape(connection.id)}"] .edge`);
+    const path = world.querySelector<SVGPathElement>(`[data-edge="${CSS.escape(connection.id)}"] .edge-hit`);
     if (path) gestureFramework.dispatch(action === "insert-pool" ? "arrow.insert-pool" : "arrow.split", { id: connection.id, at: path.getPointAtLength(path.getTotalLength() / 2) });
   }
 });
@@ -661,9 +681,16 @@ function renderSelectionUi() {
   $("#selection-controls").innerHTML = flows.length ? constraintUi.flowControls(flows)
     : constraintUi.controlsFor(plant.components.filter(({ id }) => selectedIds.has(id)), selectedStress);
   if (pickedConnection) {
-    const warnings = rateAnalysis?.connectionRates.find(({ connectionId }) => connectionId === pickedConnection.id)?.warnings;
+    const entry = rateAnalysis?.connectionRates.find(({ connectionId }) => connectionId === pickedConnection.id);
+    const required = entry?.requiredChannels;
+    const automatic = required === undefined ? "Auto (rate unresolved)" : !Number.isFinite(required) ? "Auto (no capacity)"
+      : `Auto (${entry?.rate.state === "underconstrained" ? "≥" : ""}${formatNumber(required)})`;
+    $("#selection-controls").innerHTML += `<form class="selection-field" data-flow-channels>
+      <label><span>Channel cap<small>${automatic}</small></span><input aria-label="Channel cap" type="number" min="1" step="1" required value="${pickedConnection.channels ?? ""}" placeholder="Auto"></label>
+      <button type="submit">Set</button>${pickedConnection.channels === undefined ? "" : '<button type="button" data-clear-flow-channels>Use auto</button>'}
+    </form>`;
     const units = rateUnitsFor({ kind: "connection-rate", connectionId: pickedConnection.id }, rateDisplayOverrides, getRateDisplayUnits());
-    for (const warning of warnings ?? []) {
+    for (const warning of entry?.warnings ?? []) {
       const note = document.createElement("p");
       note.className = "selection-note flow-warning";
       note.textContent = `⚠ ${flowWarningText(warning, pickedConnection.from.resource, units)}`;
@@ -694,6 +721,12 @@ function renderSelectionUi() {
         : swap ? '<button type="button" data-selection-action="swap-recipe" title="Replace this recipe and rebuild its upstream branch">Swap recipe</button>' : "";
   positionSelectionUi();
   updateGestureHelp();
+}
+
+function updateSelectedFlowChannels(channels?: number) {
+  plant = setPlantConnectionChannels(plant, selected, channels);
+  save(); render();
+  setStatus(channels === undefined ? "Flow channels set to auto" : `Flow capped at ${channels} channel${channels === 1 ? "" : "s"}`);
 }
 
 function positionSelectionUi() {

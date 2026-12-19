@@ -30,6 +30,15 @@ renderCanvas({ ...state, selectedIds: new Set(), selectedFlowIds: new Set(["same
   plant: { ...state.plant, connections: [sameFlow, { ...sameFlow, id: "other" }] } });
 assert.equal([...world.innerHTML.matchAll(/class="edge-group selected"/g)].length, 2);
 
+renderCanvas({ ...state, rateAnalysis: {
+  status: "balanced", issues: [], portRates: [],
+  connectionRates: [{ connectionId: sameFlow.id, rate: { state: "derived", perMinute: 400 }, channels: 3, requiredChannels: 3 }],
+} });
+const lanes = [...world.innerHTML.matchAll(/class="edge [^"]*" d="([^"]+)"/g)].map(([, path]) => path);
+assert.equal(lanes.length, 3);
+assert.equal(new Set(lanes).size, 3, "Channel paths must be visually distinct");
+assert.equal([...world.innerHTML.matchAll(/class="edge-hit"/g)].length, 1, "All channels share one flow target");
+
 const water = { type: "fluid" as const, id: "water" };
 const waterFlow = {
   id: "water-flow",

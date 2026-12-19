@@ -21,6 +21,8 @@ const OVERVIEW_THRESHOLD = .5;
 const RESOURCE_SIZE = 70;
 const POOL_RADIUS = 26;
 const PROCESS_WIDTH = 320;
+const MAX_VISIBLE_CHANNELS = 5;
+const CHANNEL_SPACING = 10;
 
 export function canvasDetailLevel(scale: number): "overview" | "full" {
   return scale < OVERVIEW_THRESHOLD ? "overview" : "full";
@@ -114,18 +116,29 @@ export function renderCanvas(state: CanvasState) {
     const units = rateUnitsFor(target, state.rateDisplayOverrides, state.rateDisplayUnits);
     const warnings = entry?.warnings;
     const warn = warnings !== undefined && warnings.length > 0;
+    const channels = entry?.channels ?? edge.channels ?? 1;
+    const visibleChannels = overview ? 1 : Math.min(channels, MAX_VISIBLE_CHANNELS);
     const labelX = (a.x + b.x) / 2, labelY = laneY === undefined ? (a.y + b.y) / 2 - 8 : laneY - 8;
-    markup.push(`<g class="edge-group ${isSelectedFlow(state, edge.id) ? "selected" : ""}${warn ? " throughput-warning" : ""}" tabindex="0" data-edge="${esc(edge.id)}">`);
+    markup.push(`<g class="edge-group ${isSelectedFlow(state, edge.id) ? "selected" : ""}${warn ? " throughput-warning" : ""}" tabindex="0" data-edge="${esc(edge.id)}"${visibleChannels > 1 ? " data-parallel" : ""}>`);
     if (warn) {
       const limits = warnings.map((warning) => flowWarningText(warning, edge.from.resource, units));
       markup.push(`<title>${esc(`${resourceLabel(edge.from.resource)} — Throughput warning: ${limits.join("; ")}`)}</title>`);
+    } else if (channels > 1) {
+      markup.push(`<title>${esc(`${resourceLabel(edge.from.resource)} — ${formatNumber(channels)} channels (${edge.channels !== undefined ? "cap" : entry?.rate.state === "underconstrained" ? "minimum" : "auto"})`)}</title>`);
     }
-    markup.push(`<path class="edge ${edge.secondary ? "secondary" : ""} ${legacyEdges.has(edge.id) ? "legacy-unresolved" : ""}" d="${path}"/><path class="edge-hit" d="${path}"/>`);
+    const edgeClass = `edge ${edge.secondary ? "secondary" : ""} ${legacyEdges.has(edge.id) ? "legacy-unresolved" : ""}`;
+    for (let index = 0; index < visibleChannels; index++) {
+      const offset = channelOffset(index, visibleChannels);
+      const lane = offset === 0 ? path : channelPath(a, b, laneY, fromTangent, toTangent, offset);
+      markup.push(`<path class="${edgeClass}" d="${lane}"/>`);
+    }
+    markup.push(`<path class="edge-hit" d="${path}" style="stroke-width:${22 + (visibleChannels - 1) * CHANNEL_SPACING}"/>`);
     if (!overview) {
       const edgeRate = entry?.rate;
       const iconMarkup = resourceIconMarkup(edge.from.resource, state, "edge-icon", labelX - 12, labelY - 22, 24);
       markup.push(`${iconMarkup ?? ""}<text class="edge-label ${rateClass(edgeRate)}" data-constraint-target="${esc(JSON.stringify(target))}" data-base-x="${labelX}" data-base-y="${labelY}" x="${labelX}" y="${labelY}" text-anchor="middle">${esc(resourceLabel(edge.from.resource))} · ${esc(rateText(edgeRate, edge.from.resource, units))}</text>`);
       if (warn) markup.push(`<text class="edge-warning" aria-hidden="true" x="${labelX}" y="${labelY + 26}" text-anchor="middle">⚠</text>`);
+      if (channels > visibleChannels) markup.push(`<text class="edge-channel-count" aria-hidden="true" x="${labelX}" y="${labelY + 10}" text-anchor="middle">×${formatNumber(channels)}</text>`);
     }
     markup.push("</g>");
   }
@@ -259,8 +272,11 @@ export function renderCanvasMovement(state: CanvasState, movedIds: string[]) {
     const a = portPoint(state, from, edge.from.direction, edge.from.resource, componentCenter(state, to));
     const b = portPoint(state, to, edge.to.direction, edge.to.resource, componentCenter(state, from));
     const laneY = lanes.get(edge.id);
-    const path = connectionPath(a, b, laneY, portTangent(state, from, edge.from.direction, a), portTangent(state, to, edge.to.direction, b));
-    element.querySelector<SVGPathElement>(".edge")?.setAttribute("d", path);
+    const fromTangent = portTangent(state, from, edge.from.direction, a);
+    const toTangent = portTangent(state, to, edge.to.direction, b);
+    const path = connectionPath(a, b, laneY, fromTangent, toTangent);
+    const visible = element.querySelectorAll<SVGPathElement>(".edge");
+    visible.forEach((lane, index) => lane.setAttribute("d", channelPath(a, b, laneY, fromTangent, toTangent, channelOffset(index, visible.length))));
     element.querySelector<SVGPathElement>(".edge-hit")?.setAttribute("d", path);
     const labelX = (a.x + b.x) / 2;
     const labelY = laneY === undefined ? (a.y + b.y) / 2 - 8 : laneY - 8;
@@ -269,6 +285,9 @@ export function renderCanvasMovement(state: CanvasState, movedIds: string[]) {
       warning.setAttribute("x", String(labelX));
       warning.setAttribute("y", String(labelY + 26));
     }
+    const count = element.querySelector<SVGTextElement>(".edge-channel-count");
+    count?.setAttribute("x", String(labelX));
+    count?.setAttribute("y", String(labelY + 10));
     const label = element.querySelector<SVGTextElement>(".edge-label");
     if (label) {
       label.setAttribute("x", String(labelX));
@@ -414,7 +433,7 @@ export function portPoint(state: CanvasState, component: PlantComponent, directi
 export function updateEdgeTooltip(event: PointerEvent, svg: SVGSVGElement, view: CanvasState["view"]) {
   const target = event.target instanceof Element ? event.target : undefined;
   if (target?.closest(".edge-label")) return;
-  const group = target?.closest<SVGGElement>(".edge-group"), path = group?.querySelector<SVGPathElement>(".edge"), label = group?.querySelector<SVGTextElement>(".edge-label");
+  const group = target?.closest<SVGGElement>(".edge-group"), path = group?.querySelector<SVGPathElement>(".edge-hit"), label = group?.querySelector<SVGTextElement>(".edge-label");
   if (!path || !label) {
     resetHoveredLabel();
     return;
@@ -858,6 +877,15 @@ function isPendingPortTarget(state: CanvasState, componentId: string, direction:
   if (!input) return false;
   return canAttachPlantResource(state.plant, item, { ...input, direction: "input" }, (id) => state.recipesById.get(id));
 }
+function channelOffset(index: number, channels: number): number {
+  return (index - (channels - 1) / 2) * CHANNEL_SPACING;
+}
+
+function channelPath(from: CanvasPoint, to: CanvasPoint, laneY: number | undefined, fromTangent: CanvasPoint, toTangent: CanvasPoint, offset: number): string {
+  const shift = (point: CanvasPoint, tangent: CanvasPoint) => ({ x: point.x - tangent.y * offset, y: point.y + tangent.x * offset });
+  return connectionPath(shift(from, fromTangent), shift(to, toTangent), laneY === undefined ? undefined : laneY + offset, fromTangent, toTangent);
+}
+
 function connectionPath(from: CanvasPoint, to: CanvasPoint, returnLaneY?: number, fromTangent = { x: 1, y: 0 }, toTangent = { x: 1, y: 0 }): string {
   if (returnLaneY !== undefined) {
     const radius = 28, laneY = returnLaneY;
