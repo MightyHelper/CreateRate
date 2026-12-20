@@ -1,5 +1,5 @@
 import { analyzePlantRates as analyze, strictlyLess } from "../plant-analysis.ts";
-import { calculateStressImpact, calculateTiming, minimumOperatingRpm, requiredOperatingConditions, stressImpactPerMachine, supportsKineticConstraints, validateOperatingConditions } from "../timing.ts";
+import { calculateStressImpact, calculateTiming, minimumOperatingRpm, requiredOperatingConditions, stressImpactPerMachine, supportsKineticConstraints, usesRotationalPower, validateOperatingConditions } from "../timing.ts";
 import { resourceKey } from "../plant.ts";
 import type { Plant } from "../plant.ts";
 import type { PlantRateAnalysis } from "../plant-analysis.ts";
@@ -12,6 +12,7 @@ export function analyzePlantRates(plant: Plant, recipes: Map<string, Recipe>): P
     requiredOperatingConditions,
     calculateTiming,
     stressImpactPerMachine,
+    usesRotationalPower,
     validateOperatingConditions,
     minimumOperatingRpm,
   });
@@ -46,8 +47,8 @@ export function plantProcessMetrics(plant: Plant, componentId: string, recipe: R
       } catch { /* An unavailable operating condition leaves machine count unknown. */ }
     }
   }
-  const stressPerMachine = recipe && stressImpactPerMachine(recipe) === 0 ? 0
-    : recipe && rpm !== undefined ? calculateStressImpact(recipe, rpm, 1) : undefined;
+  const stressPerMachine = !recipe ? undefined : !usesRotationalPower(recipe) ? 0
+    : rpm !== undefined ? calculateStressImpact(recipe, rpm, 1) : undefined;
   const kinetic = recipe !== undefined && supportsKineticConstraints(recipe);
   return {
     rpm,

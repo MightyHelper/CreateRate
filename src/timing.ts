@@ -128,6 +128,11 @@ const stackSizeMachines = new Set(["encased_fan", "crushing_wheels", "mechanical
 
 export type OperatingCondition = "rpm" | "stackSize";
 
+export function usesRotationalPower(recipe: Recipe): boolean {
+  const rotates = (machine = "") => rpmMachines.has(machine) || (stressRules[machine]?.suPerRpm ?? 0) > 0;
+  return rotates(recipe.machine) || (recipe.sequence?.some(({ machine }) => rotates(machine)) ?? false);
+}
+
 export function supportsKineticConstraints(recipe: Recipe): boolean {
   return recipe.processKind !== "natural" && recipe.machine !== "brewing_stand";
 }

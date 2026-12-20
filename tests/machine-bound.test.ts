@@ -278,6 +278,16 @@ assert.deepEqual(equipment.equipment.get("crushing_wheel"), { quantity: { value:
 assert.deepEqual(equipment.stress, { value: 3072, relation: "exact" });
 assert.equal(equipment.missingStress, 1);
 
+const precision = getRecipe("create:sequenced_assembly/precision_mechanism");
+assert.ok(precision?.sequence?.some(({ machine }) => machine === "deployer"));
+const precisionProcess = { id: "precision", kind: "process" as const, recipeId: precision.id };
+const precisionPlant = { ...createPlant("precision"), components: [precisionProcess] };
+assert.equal(plantProcessMetrics(precisionPlant, precisionProcess.id, precision).stressPerMachine, undefined);
+assert.equal(summarizeEquipment({
+  plant: precisionPlant, recipesById: new Map([[precision.id, precision]]),
+  machineLayoutRules, rateDisplayUnits: defaultRateDisplayUnits(),
+}).missingStress, 1);
+
 const wheelPlant = { ...operatingPlant, components: [{ id: "mixer", kind: "process" as const, recipeId: wheels.id }], constraints: [{ ...operatingPlant.constraints[0], value: 0 }] };
 assert.equal(analyzeWithRecipes(wheelPlant, new Map([[wheels.id, wheels]])).status, "conflicting");
 const invalidStack = { ...wheelPlant, constraints: [{ id: "stack", kind: "bound" as const, relation: "equals" as const, value: 0, target: { kind: "stack-size" as const, componentId: "mixer" } }] };
