@@ -82,7 +82,7 @@ let machineLayoutRules: CanvasState["machineLayoutRules"] = { blockStep: 16, bas
 let itemIcons: Record<string, string> = {};
 let knownItems: Resource[] = [];
 let chainPlanner: ReturnType<typeof createRecipeChainPlanner> | undefined;
-let chainTarget: { id: number; target: Resource; route?: RecipeChainRoute } | undefined;
+let chainTarget: ChainTargetRequest & { route?: RecipeChainRoute; options?: Recipe[]; recipe?: Recipe } | undefined;
 let chainRequestId = 0;
 let chainWorker: Worker | undefined;
 let chainRules = load<RecipeChainRules>("chain-rules", {});
@@ -300,8 +300,21 @@ $("#fit-view").addEventListener("click", () => gestureFramework.dispatch("contro
 $("#add-process").addEventListener("click", () => gestureFramework.dispatch("controls.add-process"));
 $("#add-item").addEventListener("click", () => gestureFramework.dispatch("controls.add-item"));
 $("#plan-chain").addEventListener("click", () => pickers.openTargetPicker(configureChain));
+$("#chain-target-recipe").addEventListener("click", () => {
+  const request = chainTarget;
+  if (!request?.options?.length) return;
+  pickers.openRecipePicker(`Produce ${short(request.target.id)} · Plan chain`, request.options, (recipe) => {
+    request.recipe = recipe;
+    renderChainRecipeChoice();
+  });
+});
+$("#chain-recipe-automatic").addEventListener("click", () => {
+  if (!chainTarget) return;
+  chainTarget.recipe = undefined;
+  renderChainRecipeChoice();
+  $("#chain-target-recipe").focus();
+});
 $("#chain-target-close").addEventListener("click", () => $("#chain-target").close());
-$("#chain-target-recipe").addEventListener("change", renderChainRuleActions);
 $("#chain-prefer-route").addEventListener("click", () => {
   if (!chainTarget) return;
   const recipeId = chainRecipeChoice();
@@ -330,8 +343,7 @@ $("#chain-target-form").addEventListener("submit", (event) => {
   if (!chainTarget?.route || !chainPlanner) return;
   try {
     const rate = evaluateNumericExpression($("#chain-target-rate").value);
-    const recipeId = $("#chain-target-recipe").value || undefined;
-    const chain = chainPlanner.build(chainTarget.target, rate, nextId, recipeId, chainTarget.route, chainRules);
+    const chain = chainPlanner.build(chainTarget.target, rate, nextId, chainTarget.recipe?.id, chainTarget.route, chainRules);
     const right = Math.max(0, ...plant.components.map(({ id }) => positions[id]?.x ?? 0));
     const depth = Math.max(...chain.depths.values());
     const origin = { x: plant.components.length ? right + (depth + 1) * 460 : 0, y: 0 };
@@ -571,7 +583,7 @@ function placeRecipeBoundaries(components: PlantComponent[], processId: string, 
 }
 
 function configureChain(target: Resource) {
-  $("#chain-target-item").innerHTML = `<div class="chain-target-item">${chainRuleIcon(target, 28)}<span>${escapeHtml(resourceDisplayName(target))}</span></div>`;
+  $("#chain-target-item").innerHTML = `${chainRuleIcon(target, 28)}<span>${escapeHtml(resourceDisplayName(target))}</span>`;
   $("#chain-target-rate-label").textContent = `Target rate (${target.type === "fluid" ? "mB" : "items"}/min)`;
   $("#chain-target").showModal();
   requestChainOptions(target);
@@ -579,15 +591,12 @@ function configureChain(target: Resource) {
   $("#chain-target-rate").select();
 }
 
-function requestChainOptions(target: Resource, keepRecipeChoice = false) {
+function requestChainOptions(target: Resource, recipe?: Recipe) {
   const request: ChainTargetRequest = { id: ++chainRequestId, target, rules: chainRules };
-  chainTarget = request;
-  const choice = $<HTMLSelectElement>("#chain-target-recipe");
-  if (!keepRecipeChoice) choice.replaceChildren(new Option("Finding recipes…", ""));
-  choice.disabled = true;
+  chainTarget = { ...request, recipe };
   $<HTMLButtonElement>("#chain-target-form button[type=submit]").disabled = true;
   $("#chain-target-error").hidden = true;
-  renderChainRuleActions();
+  renderChainRecipeChoice();
   try {
     if (!chainWorker) {
       chainWorker = new Worker(new URL("build/recipe-chain-worker.js", document.baseURI), { type: "module" });
@@ -598,17 +607,12 @@ function requestChainOptions(target: Resource, keepRecipeChoice = false) {
           return;
         }
         chainTarget.route = data.route;
-        const automatic = data.route.production?.producer.recipe.id;
-        const rule = chainRules[resourceKey(chainTarget.target)];
-        const selectedRecipe = choice.value;
-        choice.replaceChildren(
-          new Option(automatic ? `${rule === automatic ? "Preferred" : "Automatic"} · ${automatic}`
-            : rule === null ? "Stopped · use as a raw input" : "Automatic · use as a raw input", ""),
-          ...data.options.map(({ id, method }) => new Option(`${id} · ${method}`, id)),
-        );
-        if (data.options.some(({ id }) => id === selectedRecipe)) choice.value = selectedRecipe;
-        choice.disabled = !data.options.length;
-        renderChainRuleActions();
+        chainTarget.options = data.options.flatMap(({ id }) => {
+          const recipe = recipesById.get(id);
+          return recipe ? [recipe] : [];
+        });
+        if (chainTarget.recipe && !chainTarget.options.includes(chainTarget.recipe)) chainTarget.recipe = undefined;
+        renderChainRecipeChoice();
         $<HTMLButtonElement>("#chain-target-form button[type=submit]").disabled = false;
       };
       chainWorker.onerror = () => {
@@ -625,7 +629,7 @@ function requestChainOptions(target: Resource, keepRecipeChoice = false) {
 }
 
 function chainRecipeChoice() {
-  return $<HTMLSelectElement>("#chain-target-recipe").value || chainTarget?.route?.production?.producer.recipe.id;
+  return chainTarget?.recipe?.id ?? chainTarget?.route?.production?.producer.recipe.id;
 }
 
 function chainRuleIcon(resource: Resource, size: number) {
@@ -638,7 +642,7 @@ function renderChainRuleActions() {
   const rule = chainRules[resourceKey(chainTarget.target)];
   const recipe = chainRecipeChoice();
   const prefer = $<HTMLButtonElement>("#chain-prefer-route");
-  prefer.disabled = !recipe;
+  prefer.disabled = !chainTarget.route || !recipe;
   prefer.setAttribute("aria-pressed", String(recipe !== undefined && rule === recipe));
   $("#chain-stop-item").setAttribute("aria-pressed", String(rule === null));
   const entries = Object.entries(chainRules);
@@ -662,12 +666,28 @@ function updateChainRule(key: string, rule: string | null | undefined) {
 
 function refreshChainRules(keepRecipeChoice = false) {
   save();
-  if (chainTarget) requestChainOptions(chainTarget.target, keepRecipeChoice);
+  if (chainTarget) requestChainOptions(chainTarget.target, keepRecipeChoice ? chainTarget.recipe : undefined);
+}
+
+function renderChainRecipeChoice() {
+  if (!chainTarget) return;
+  const automatic = chainTarget.route?.production?.producer.recipe.id;
+  const chosen = chainTarget.recipe;
+  const rule = chainRules[resourceKey(chainTarget.target)];
+  const description = chosen?.id ?? (!chainTarget.route ? "Finding recipes…" :
+    automatic ? `${rule === automatic ? "Preferred" : "Automatic"} · ${automatic}`
+      : rule === null ? "Stopped · use as a raw input" : "Automatic · use as a raw input");
+  $("#chain-recipe-description").textContent = description;
+  const button = $<HTMLButtonElement>("#chain-target-recipe");
+  button.disabled = !chainTarget.options?.length;
+  button.textContent = chosen ? "Change recipe…" : "Choose recipe…";
+  $("#chain-recipe-automatic").hidden = !chosen;
+  renderChainRuleActions();
 }
 
 function showChainOptionsError(error: string) {
   if (!$<HTMLDialogElement>("#chain-target").open) return;
-  $("#chain-target-recipe").replaceChildren(new Option("Recipes unavailable", ""));
+  $("#chain-recipe-description").textContent = "Recipes unavailable";
   const message = $("#chain-target-error");
   message.textContent = error;
   message.hidden = false;

@@ -179,22 +179,13 @@ export function calculateTiming(recipe: Recipe, rpm: number, stackSize = 1): Ope
   if (recipe.machine === "millstone") return millstoneTiming(recipe, rpm);
   if (recipe.machine === "mechanical_saw") return sawTiming(recipe, rpm, stackSize);
   if (recipe.machine === "mechanical_drill") return mechanicalDrillTiming(recipe, rpm);
-  const machineSlots = rules.fixedDurationMachines[recipe.machine ?? ""];
+  const machineSlots = recipe.processKind === "natural" && recipe.durationTicks !== undefined
+    ? 1 : rules.fixedDurationMachines[recipe.machine ?? ""];
   if (machineSlots !== undefined) {
     if (!recipe.durationTicks || recipe.durationTicks <= 0) {
-      throw new Error(`No cooking duration for ${recipe.method} (${recipe.id})`);
+      throw new Error(`No fixed duration for ${recipe.method} (${recipe.id})`);
     }
-    const cycleTicks = recipe.durationTicks;
-    const batchesPerMinute = ticksPerMinute / cycleTicks;
-    return {
-      firstBatchTicks: cycleTicks,
-      cycleTicks,
-      firstBatchSeconds: cycleTicks / rules.ticksPerSecond,
-      cycleSeconds: cycleTicks / rules.ticksPerSecond,
-      batchesPerMinute,
-      runsPerCycle: machineSlots,
-      outputPerMinute: batchesPerMinute * primaryOutputAmount(recipe) * machineSlots,
-    };
+    return fixedCycleTiming(recipe.durationTicks, primaryOutputAmount(recipe), machineSlots);
   }
   if (recipe.machine !== "mechanical_mixer" && recipe.machine !== "mechanical_press") {
     throw new Error(`No timing rule for ${recipe.method} (${recipe.id})`);

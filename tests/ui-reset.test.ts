@@ -256,17 +256,14 @@ shiftPointer("pointercancel", 160, 180);
 console.log("Shift-drag marquee: outline shown during drag and hidden on release, cancel, pinch, or import");
 
 const sandRecipes = ["create:crushing/gravel", "create:milling/sandstone"];
-const selectRecipe = element("#chain-target-recipe");
 const removeGravel = { closest: () => ({ dataset: { removeChainRule: "item:minecraft:gravel" } }) };
 function clickWithTarget(selector: string, target: object) {
   const event = new Event("click");
   Object.defineProperty(event, "target", { value: target });
   element(selector).dispatchEvent(event);
 }
-Object.assign(selectRecipe, { replaceChildren: () => { selectRecipe.value = ""; } });
 Object.assign(element("#chain-target-rate"), { select() {} });
 Object.assign(globalThis, {
-  Option: class {},
   Worker: class {
     onmessage?: (event: unknown) => void;
     postMessage({ id }: { id?: number }) {
@@ -283,11 +280,21 @@ function configureTarget(itemId: string) {
 }
 configureTarget("minecraft:gravel");
 element("#chain-stop-item").dispatchEvent(new Event("click"));
+assert.equal(element("#chain-recipe-description").textContent, "Stopped · use as a raw input");
 element("#chain-target").close();
 configureTarget("minecraft:sand");
-selectRecipe.value = sandRecipes[1];
+const explicitSandRecipe = Object.assign(new TestElement(), { dataset: { recipe: sandRecipes[1] } });
+Object.assign(element("#recipe-options"), { querySelectorAll: () => [explicitSandRecipe] });
+element("#chain-target-recipe").dispatchEvent(new Event("click"));
+assert.ok(element("#recipe-picker").open);
+explicitSandRecipe.dispatchEvent(new Event("click"));
+assert.equal(element("#chain-recipe-description").textContent, sandRecipes[1]);
+assert.equal(element("#chain-prefer-route").disabled, false, "a recipe chosen in the picker can be preferred");
 clickWithTarget("#chain-rule-list", removeGravel);
-assert.equal(selectRecipe.value, sandRecipes[1], "removing an unrelated rule must preserve the explicitly selected recipe");
+assert.equal(element("#chain-recipe-description").textContent, sandRecipes[1], "removing an unrelated rule must preserve the explicitly selected recipe");
+assert.equal(element("#chain-recipe-automatic").hidden, false);
+element("#chain-recipe-automatic").dispatchEvent(new Event("click"));
+assert.equal(element("#chain-recipe-description").textContent, "Automatic · use as a raw input");
 console.log("Plan chain: removing an unrelated rule keeps the chosen recipe");
 
 element("#chain-target").close();
