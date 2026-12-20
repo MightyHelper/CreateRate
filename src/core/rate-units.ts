@@ -8,6 +8,13 @@ export type RatePeriod = typeof unitsData.periods[number];
 
 const periods = new Map(unitsData.periods.map((period) => [period.id, period]));
 
+// Create's PotionFluidHandler fills a bottle with 250 mB.
+export const millibucketsPerPotionBottle = 250;
+
+export function isPotionFluid(resource: Resource): boolean {
+  return resource.type === "fluid" && resource.id === "create:potion";
+}
+
 export function ratePeriods(): RatePeriod[] { return unitsData.periods; }
 export function defaultRateDisplayUnits(): RateDisplayUnits { return { amount: "items", period: "minute" }; }
 

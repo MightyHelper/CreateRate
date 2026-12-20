@@ -1,6 +1,7 @@
 import { constraintTargetsFor, defaultRateDisplayUnits, normalizeRateDisplayUnits, perMinuteToDisplayRate, rateDisplayUnit, resourceKey } from "../core/index.ts";
 import type { Plant, PlantQuantityRef, RateDisplayUnits, Resource } from "../core/index.ts";
 import type { RateDisplayOverrides } from "../core/rate-units.ts";
+import { isPotionFluid, millibucketsPerPotionBottle } from "../core/rate-units.ts";
 import type { RateValue } from "../plant-analysis.ts";
 import { throughputWarningText } from "../core/transport-throughput.ts";
 import type { ThroughputWarning } from "../core/transport-throughput.ts";
@@ -46,21 +47,32 @@ export function formatNumber(value: number): string {
 }
 
 export function flowWarningText(warning: ThroughputWarning, resource: Resource, units: RateDisplayUnits): string {
-  return throughputWarningText(warning, (capacity) =>
-    `${formatNumber(perMinuteToDisplayRate(capacity, resource, units))} ${rateDisplayUnit(resource, units)}`);
+  return throughputWarningText(warning, (capacity) => rateText({ state: "derived", perMinute: capacity }, resource, units));
 }
 
 export function rateText(rate: RateValue | undefined, resource: Resource, units: RateDisplayUnits): string {
+  if (rate?.state === "conflict") return "!";
   const unit = rateDisplayUnit(resource, units);
-  if (!rate || rate.state === "underconstrained") {
-    if (!rate) return `? ${unit}`;
-    const minimum = perMinuteToDisplayRate(rate.minimum, resource, units);
-    const maximum = rate.maximum === undefined ? undefined : perMinuteToDisplayRate(rate.maximum, resource, units);
-    const range = maximum === undefined ? minimum > 0 ? `≥ ${formatNumber(minimum)}` : "?"
-      : minimum === maximum ? formatNumber(minimum) : minimum === 0 ? `≤ ${formatNumber(maximum)}` : `${formatNumber(minimum)}–${formatNumber(maximum)}`;
-    return `${range} ${unit}${rate.powerOfTwo ? " · 2ⁿ" : rate.integer ? " · int" : ""}`;
+  const value = rateValueText(rate, (amount) => perMinuteToDisplayRate(amount, resource, units));
+  let equivalent = "";
+  if (value !== "?" && isPotionFluid(resource)) {
+    const volumeUnits = { ...units, fluidAmount: undefined };
+    const volumeUnit = rateDisplayUnit(resource, volumeUnits);
+    const scale = units.fluidAmount === "buckets" ? 1 : millibucketsPerPotionBottle;
+    const equivalentUnit = units.fluidAmount === "buckets" ? volumeUnit : volumeUnit.replace(/^mB/, "bottles");
+    equivalent = ` (${rateValueText(rate, (amount) => perMinuteToDisplayRate(amount, resource, volumeUnits) / scale)} ${equivalentUnit})`;
   }
-  return rate.state === "conflict" ? "!" : `${formatNumber(perMinuteToDisplayRate(rate.perMinute, resource, units))} ${unit}`;
+  const domain = rate?.state === "underconstrained" ? rate.powerOfTwo ? " · 2ⁿ" : rate.integer ? " · int" : "" : "";
+  return `${value} ${unit}${equivalent}${domain}`;
+}
+
+function rateValueText(rate: Exclude<RateValue, { state: "conflict" }> | undefined, display: (amount: number) => number): string {
+  if (!rate) return "?";
+  if (rate.state !== "underconstrained") return formatNumber(display(rate.perMinute));
+  const minimum = display(rate.minimum);
+  const maximum = rate.maximum === undefined ? undefined : display(rate.maximum);
+  return maximum === undefined ? minimum > 0 ? `≥ ${formatNumber(minimum)}` : "?"
+    : minimum === maximum ? formatNumber(minimum) : minimum === 0 ? `≤ ${formatNumber(maximum)}` : `${formatNumber(minimum)}–${formatNumber(maximum)}`;
 }
 
 export function setRateDisplayUnits(units: RateDisplayUnits): void {

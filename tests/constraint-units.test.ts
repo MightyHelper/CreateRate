@@ -302,6 +302,17 @@ const paintUi = createConstraintUi({
   setPlant() {}, save() {}, render() {}, setStatus() {}, nextId: (prefix) => prefix,
   dispatchGesture() {}, closeDialog() {},
 });
+const potion = { type: "fluid" as const, id: "create:potion", nbt: { Potion: "minecraft:night_vision" } };
+const minute = { amount: "items", period: "minute" } as const;
+const potionRate = { state: "derived", perMinute: 1500 } as const;
+assert.equal(rateText(potionRate, potion, minute), "1,500 mB/min (6 bottles/min)");
+assert.equal(rateText(potionRate, potion, { ...minute, fluidAmount: "buckets" }), "1.5 B/min (1,500 mB/min)");
+assert.equal(rateText(potionRate, potion, { ...minute, period: "second" }), "25 mB/s (0.1 bottles/s)");
+assert.equal(rateText({ state: "underconstrained", minimum: 500, maximum: 1000 }, potion, minute), "500–1,000 mB/min (2–4 bottles/min)");
+assert.equal(rateText(undefined, potion, minute), "? mB/min");
+assert.equal(rateText(potionRate, water, minute), "1,500 mB/min");
+console.log("Potion rate display: bottle equivalents, bucket overrides, and bounds verified");
+
 console.log("Constraint units: expressions, mixed overrides, default fallback, and canonical bucket bounds verified");
 const paintButtons = [...paintUi.controlsFor([mixer]).matchAll(/aria-label="Advanced constraints: Input paint([^"]*)" title="([^"]*)"/g)].map((match) => `${match[1]} · ${match[2]}`);
 const paintTitles = paintRecipe.inputs.map((resource) => {
