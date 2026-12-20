@@ -13,6 +13,7 @@ import type { RasterModel, RasterTriangle } from "./model-raster.ts";
 import { flowWarningText, formatNumber, rateText, rateUnitsFor } from "./rate-display.ts";
 import { machineCountDisplay, processQuantityDisplay, stressQuantity, unknownMachineCount } from "./quantity-display.ts";
 import { potionColor } from "./potion-color.ts";
+import { resourceDisplayName } from "./resource-name.ts";
 
 const $ = <T extends Element>(selector: string) => document.querySelector<T>(selector)!;
 
@@ -963,10 +964,10 @@ function wrapProcessTitle(title: string, maxLength = 30): string[] {
   return lines.length ? lines : [title];
 }
 function fitLabel(id: string, maxLength = 19): string { const label = short(id); return label.length > maxLength ? `${label.slice(0, maxLength - 1)}…` : label; }
-function resourceLabel(resource: Pick<Ingredient, "id" | "alternatives" | "nbt">): string {
+function resourceLabel(resource: IconResource): string {
   const { tagId } = resourceChoice(resource);
   if (tagId && (resource.id.startsWith("#") || tagId.endsWith(":nuggets"))) return fitLabel(tagId);
-  return resource.nbt ? `${fitLabel(resource.id)} ${JSON.stringify(resource.nbt)}` : fitLabel(resource.id);
+  return resourceDisplayName(resource, fitLabel(resource.id));
 }
 function icon(id: string): string { return short(id).split(/[- _]/).map((part) => part[0]).join("").slice(0, 2).toUpperCase(); }
 function esc(value: string): string { return value.replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!); }
