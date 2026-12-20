@@ -1,9 +1,10 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { canvasDetailLevel, clampCanvasZoom, fitCanvasView, marqueeSelection, renderCanvas, updateCanvasView } from "../src/ui/canvas.ts";
+import { canvasDetailLevel, clampCanvasZoom, fitCanvasView, marqueeSelection, renderCanvas, renderResourceIcon, updateCanvasView } from "../src/ui/canvas.ts";
 import type { CanvasState } from "../src/ui/canvas.ts";
 import { positionSelectionPopover } from "../src/ui/selection-position.ts";
 import { rateDisplayKey } from "../src/ui/rate-display.ts";
+import { listItemAnimations, listItemIcons } from "../src/recipes.ts";
 const resource = { type: "item" as const, id: "iron" };
 function node() {
   const attributes = new Map<string, string>();
@@ -16,6 +17,67 @@ function node() {
 const world = node(), preview = node(), grid = node(), hint = node();
 (globalThis as any).document = { querySelector: (selector: string) => selector === "#grid" ? grid : hint };
 const state = { plant: { id: "plant", components: [{ id: "same", kind: "supply", resource }, { id: "sink", kind: "demand", resource }], connections: [{ id: "same", from: { componentId: "same", direction: "output", resource }, to: { componentId: "sink", direction: "input", resource } }], constraints: [] }, world, interactionPreview: preview, positions: {}, view: { x: 0, y: 0, scale: 1 }, selectedFlowIds: new Set(["same"]), selectedIds: new Set<string>(), recipesById: new Map(), itemIcons: {}, itemModelIds: {}, itemModels: {}, itemAnimations: {}, portOrder: {}, rateDisplayUnits: { amount: "items", period: "minute" } } as unknown as CanvasState;
+
+test("potion resources use the Create fluid sprite or vanilla bottle layers with variant tints", () => {
+  const icons = { ...state, itemIcons: listItemIcons(), itemAnimations: listItemAnimations() };
+  const strength = { Potion: "minecraft:strength" };
+  const fluid = { type: "fluid" as const, id: "create:potion", nbt: strength };
+  const bottle = { type: "item" as const, id: "minecraft:potion", nbt: strength };
+  const fluidIcon = renderResourceIcon(fluid, icons, 28) ?? "";
+  assert.match(fluidIcon, /potion_still\.png/);
+  const strengthIcon = renderResourceIcon(bottle, icons, 28) ?? "";
+  assert.match(strengthIcon, /potion_overlay\.png.*\/potion\.png/);
+  assert.match(strengthIcon, /feFuncR[^>]*slope="1"/);
+  assert.match(strengthIcon, /feFuncB[^>]*slope="0"/);
+  for (const [potion, red] of [["harming", 169], ["night_vision", 194], ["example:unknown", 128]] as const) {
+    const icon = renderResourceIcon({ ...bottle, nbt: { Potion: potion } }, icons, 28) ?? "";
+    assert.ok(icon.includes(`slope="${red / 255}"`), potion);
+  }
+  const mixed = {
+    Potion: "strength",
+    CustomPotionEffects: [
+      { Id: 16, Amplifier: 1 },
+      { Id: 7, ShowParticles: false },
+    ],
+  };
+  for (const resource of [fluid, bottle]) {
+    const icon = renderResourceIcon({ ...resource, nbt: mixed }, icons, 28) ?? "";
+    for (const [channel, value] of [["R", 214], ["G", 236], ["B", 68]] as const) {
+      assert.ok(icon.includes(`<feFunc${channel} type="linear" slope="${value / 255}"`), channel);
+    }
+  }
+  const overridden = { ...bottle, nbt: { ...mixed, CustomPotionColor: 0x123456 } };
+  assert.ok(renderResourceIcon(overridden, icons, 28)?.includes(`<feFuncR type="linear" slope="${0x12 / 255}"`));
+});
+
+test("potion, water, and lava use the same inset first-frame viewport", () => {
+  const ids = ["create:potion", "minecraft:water", "minecraft:lava"];
+  const resources = ids.map((id) => ({ type: "fluid" as const, id }));
+  const icons = { ...state, itemIcons: listItemIcons(), itemAnimations: listItemAnimations() };
+  renderCanvas({
+    ...icons,
+    plant: {
+      ...state.plant,
+      connections: [],
+      components: resources.map((resource, index) => ({ kind: "supply", id: String(index), resource })),
+    },
+  });
+  const openings = (markup: string, className: string) =>
+    markup.match(new RegExp(`<svg class="${className}"[^>]*>`, "g")) ?? [];
+  const nodes = openings(world.innerHTML, "resource-image");
+  assert.equal(nodes.length, 3);
+  assert.equal(new Set(nodes).size, 1);
+  assert.match(nodes[0], /x="11" y="7" width="48" height="48" viewBox="0 0 16 16".*overflow="hidden"/);
+  for (const size of [18, 24, 28]) {
+    for (const resource of resources) {
+      const markup = renderResourceIcon(resource, icons, size) ?? "";
+      assert.match(markup, new RegExp(`width="${size}" height="${size}" viewBox="0 0 16 16".*overflow="hidden"`));
+      assert.match(markup, /<image[^>]+transform="translate\(0 0\)"/);
+      assert.doesNotMatch(markup, /animateTransform/);
+    }
+  }
+});
+
 renderCanvas(state);
 assert.match(world.innerHTML, /class="edge-group selected"/);
 assert.doesNotMatch(world.innerHTML, /class="resource selected"/);
