@@ -221,25 +221,39 @@ test("reports transport limits on over-capacity flows without changing plant bal
   assert.doesNotMatch(automatic.stdout, /Warning:/);
 });
 
-test("prints potion volume and bottle rates and warns when a spout flow exceeds its channel cap", () => {
+test("prints potion rates and sizes spouts independently of pipe channels", () => {
   const fixture = fileURLToPath(new URL("../tests/resources/potion-spout.yaml", import.meta.url));
   const document = readFileSync(fixture, "utf8");
   const capped = run(["rates", fixture]);
   assert.equal(capped.status, 0, capped.stderr);
   assert.match(capped.stdout, /— balanced/);
   assert.match(capped.stdout, /1,500 mB\/min \(6 bottles\/min\)/);
-  assert.match(capped.stdout, /Spout limit: 1,428\.57 mB\/min \(5\.71 bottles\/min\) per channel — needs 2 channels, 1 available/);
+  assert.match(capped.stdout, /Spout limit: 1,428\.57 mB\/min \(5\.71 bottles\/min\) per spout — plan for at least 2 spouts/);
+  assert.match(capped.stdout, /Channels: 1 required \(1 available\)/);
   assert.doesNotMatch(capped.stdout, /Mechanical pump limit/);
 
   for (const [input, channels] of [
     [document.replace('"value": 60', `"value": ${1200 / 21}`), /1 required \(1 available\)/],
-    [document.replace('"channels": 1, ', ""), /2 required \(auto\)/],
   ] as const) {
     const result = run(["rates", "-"], input);
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, channels);
     assert.doesNotMatch(result.stdout, /Warning:/);
   }
+
+  const withTwoSpouts = document.replace("layout:", `    - {"id":"spout-count","kind":"bound","target":{"kind":"machine-count","componentId":"spout"},"relation":"equals","value":2}\nlayout:`);
+  for (const input of [withTwoSpouts, withTwoSpouts.replace('"relation": "equals", "value": 60', '"relation": "at-most", "value": 60')]) {
+    const result = run(["rates", "-"], input);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /1,500 mB\/min/);
+    assert.match(result.stdout, /Channels: (?:at least )?1 required \(1 available\)/);
+    assert.doesNotMatch(result.stdout, /Warning:/);
+  }
+
+  const automatic = run(["rates", "-"], document.replace('"channels": 1, ', ""));
+  assert.equal(automatic.status, 0, automatic.stderr);
+  assert.match(automatic.stdout, /plan for at least 2 spouts/);
+  assert.doesNotMatch(automatic.stdout, /Channels:/);
 });
 
 test("rejects unknown options for the selected command", () => {

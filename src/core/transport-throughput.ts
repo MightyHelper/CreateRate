@@ -3,13 +3,14 @@ import type { RateValue } from "../plant-analysis.ts";
 import { itemsPerStack } from "./rate-units.ts";
 
 type TransportLimit = {
-  component: "Belt" | "Andesite funnel" | "Brass funnel" | "Mechanical pump" | "Spout";
+  component: "Belt" | "Andesite funnel" | "Brass funnel" | "Mechanical pump";
   capacityPerMinute: number;
   rpm?: number;
 };
 
 export type ThroughputWarning =
   | (TransportLimit & { requiredChannels: number; availableChannels: number })
+  | { component: "Spout"; capacityPerMinute: number; requiredSpouts: number }
   | { component: "Channel cap"; availableChannels: number };
 export type FlowThroughput = { requiredChannels: number; channels: number; warnings?: ThroughputWarning[] };
 
@@ -29,17 +30,14 @@ export function transportRpmByProcess(plant: Plant): Map<string, number> {
   return rpmByProcess;
 }
 
-function transportLimits(connection: PlantConnection, rpmByProcess: ReadonlyMap<string, number>, spoutCapacity?: number): TransportLimit[] {
+function transportLimits(connection: PlantConnection, rpmByProcess: ReadonlyMap<string, number>): TransportLimit[] {
   // Transport speeds aren't modeled separately. Use the slower known adjacent process RPM.
   const fromRpm = rpmByProcess.get(connection.from.componentId);
   const toRpm = rpmByProcess.get(connection.to.componentId);
   const rpm = fromRpm === undefined ? toRpm ?? maxRotationSpeed : Math.min(fromRpm, toRpm ?? fromRpm);
   return connection.from.resource.type === "fluid"
     // PumpBlockEntity applies RPM as pressure; FluidNetwork truncates pressure / 2 to whole mB/tick (minimum 1).
-    ? [
-        { component: "Mechanical pump", capacityPerMinute: rpm === 0 ? 0 : Math.max(1, Math.floor(rpm / 2)) * ticksPerMinute, rpm },
-        ...(spoutCapacity === undefined ? [] : [{ component: "Spout" as const, capacityPerMinute: spoutCapacity }]),
-      ]
+    ? [{ component: "Mechanical pump", capacityPerMinute: rpm === 0 ? 0 : Math.max(1, Math.floor(rpm / 2)) * ticksPerMinute, rpm }]
     : [
         // BeltBlockEntity moves RPM / 480 blocks/tick; BeltInventory spaces stacks one block apart.
         { component: "Belt", capacityPerMinute: (rpm * ticksPerMinute / 480) * itemsPerStack(), rpm },
@@ -48,15 +46,15 @@ function transportLimits(connection: PlantConnection, rpmByProcess: ReadonlyMap<
       ];
 }
 
-export function cappedFlowCapacity(connection: PlantConnection, rpmByProcess: ReadonlyMap<string, number>, spoutCapacity?: number): number | undefined {
+export function cappedFlowCapacity(connection: PlantConnection, rpmByProcess: ReadonlyMap<string, number>): number | undefined {
   if (connection.channels === undefined) return;
-  return connection.channels * Math.min(...transportLimits(connection, rpmByProcess, spoutCapacity).map(({ capacityPerMinute }) => capacityPerMinute));
+  return connection.channels * Math.min(...transportLimits(connection, rpmByProcess).map(({ capacityPerMinute }) => capacityPerMinute));
 }
 
-export function flowThroughput(connection: PlantConnection, rate: RateValue, rpmByProcess: ReadonlyMap<string, number>, spoutCapacity?: number): FlowThroughput | undefined {
+export function flowThroughput(connection: PlantConnection, rate: RateValue, rpmByProcess: ReadonlyMap<string, number>): FlowThroughput | undefined {
   if (rate.state === "conflict") return;
   const minimum = rate.state === "underconstrained" ? rate.minimum : rate.perMinute;
-  const limits = transportLimits(connection, rpmByProcess, spoutCapacity).map((limit) => {
+  const limits = transportLimits(connection, rpmByProcess).map((limit) => {
     const ratio = minimum === 0 ? 0 : minimum / limit.capacityPerMinute;
     const lower = Math.floor(ratio);
     const requiredChannels = Math.max(1, ratio - lower <= Number.EPSILON * 16 * ratio ? lower : Math.ceil(ratio));
@@ -73,6 +71,9 @@ export function throughputWarningText(warning: ThroughputWarning, formatCapacity
   if (warning.component === "Channel cap") {
     const { availableChannels } = warning;
     return `Cannot honor the cap of ${availableChannels} channel${availableChannels === 1 ? "" : "s"} with the plant's rate constraints`;
+  }
+  if (warning.component === "Spout") {
+    return `Spout limit: ${formatCapacity(warning.capacityPerMinute)} per spout — plan for at least ${warning.requiredSpouts} spouts`;
   }
   const { component, capacityPerMinute, rpm, requiredChannels, availableChannels } = warning;
   const problem = Number.isFinite(requiredChannels) ? `needs ${requiredChannels} channels, ${availableChannels} available` : "no throughput at this RPM";

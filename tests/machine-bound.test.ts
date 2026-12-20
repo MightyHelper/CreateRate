@@ -124,7 +124,7 @@ const lineRpm = transportRpmByProcess(linePlant);
 const derived = (perMinute: number) => ({ state: "derived" as const, perMinute });
 const throughputWarnings = (flow: PlantConnection, rate: RateValue, rpm: ReadonlyMap<string, number>) =>
   flowThroughput({ ...flow, channels: 1 }, rate, rpm)?.warnings?.flatMap((warning) => {
-    if (warning.component === "Channel cap") return [];
+    if (warning.component === "Channel cap" || warning.component === "Spout") return [];
     const { requiredChannels, availableChannels, ...limit } = warning;
     return [limit];
   }) ?? [];
