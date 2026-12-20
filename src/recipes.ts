@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { resourceKey } from "./plant.ts";
 import { choiceDisplayId, choiceTagId, listChoiceTags } from "./recipe-choices.ts";
 import { tagMembers } from "./resource-tags.ts";
-import { normalizeNbt, UnsupportedNbtError } from "./resource-nbt.ts";
+import { normalizeNbt, parseResourceKeySpecifier, UnsupportedNbtError } from "./resource-nbt.ts";
 import type { NbtCompound } from "./resource-nbt.ts";
 
 export { resourceKey } from "./plant.ts";
@@ -146,11 +146,11 @@ for (const recipe of customRecipes) recipesById.set(recipe.id, recipe);
 const recipes = [...recipesById.values()];
 
 export function findRecipesProducing(resource: string): Recipe[] {
-  const type = resource.startsWith("fluid:") ? "fluid" : "item";
-  const id = /^(?:item|fluid):/.test(resource) ? resource.slice(resource.indexOf(":") + 1) : resource;
-  const key = `${type}:${id}`;
+  const parsed = parseResourceKeySpecifier(resource);
+  const type = parsed.type ?? "item";
+  const key = resourceKey({ type, id: parsed.id, ...(parsed.nbt ? { nbt: parsed.nbt } : {}) });
   return recipes.filter((recipe) => recipe.outputs.some((output) =>
-    output.resource.type === type && (output.resource.id === id || resourceKey(output.resource) === key)));
+    output.resource.type === type && (parsed.nbt ? resourceKey(output.resource) === key : output.resource.id === parsed.id)));
 }
 
 export function findRecipe(id: string): Recipe | undefined {
@@ -302,7 +302,10 @@ function parseResource(value: unknown, output = false): Omit<Ingredient, "amount
   if (!value || typeof value !== "object") return undefined;
 
   const raw = value as RawRecipe;
-  if (typeof raw.item === "string") return { type: "item", id: raw.item };
+  if (typeof raw.item === "string") {
+    const nbt = normalizeNbt(raw.nbt, output);
+    return { type: "item", id: raw.item, ...(nbt ? { nbt } : {}) };
+  }
   if (typeof raw.tag === "string") return resourceFromTag("item", raw.tag, exported.itemTags);
   if (typeof raw.fluid === "string") {
     const nbt = normalizeNbt(raw.nbt, output);

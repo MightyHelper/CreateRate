@@ -42,6 +42,7 @@ import {
 import type { Plant, PlantComponent, PlantConstraint, PlantQuantityRef, PlantTransferMode, PortRef, Resource } from "../core/index.ts";
 import type { RecipeChainRoute } from "../core/recipe-chain.ts";
 import { loadBrowserItemModels } from "../recipe-queries.ts";
+import { nbtContains } from "../resource-nbt.ts";
 import type { Recipe } from "../recipes.ts";
 import type { PlantRateAnalysis } from "../plant-analysis.ts";
 import { createConstraintUi } from "./constraints.ts";
@@ -515,7 +516,7 @@ function expandBoundary(component: Extract<PlantComponent, { kind: "supply" | "d
     : (ctrlKey ? "produce" : "use");
   const outputMatches = (resource: Resource) => component.kind === "demand"
     ? resourceKey(resource) === resourceKey(component.resource)
-    : matchResource(resource, component.resource) && plant.connections.filter((edge) => edge.from.componentId === component.id)
+    : matchResource(resource, component.resource) && nbtContains(resource.nbt, component.resource.nbt) && plant.connections.filter((edge) => edge.from.componentId === component.id)
       .every((edge) => canAttachPlantResource(plant, resource, edge.to, (id) => recipesById.get(id)));
   const matchingRecipes = recipesForPlantBoundary(recipes, component, matchResource, action, outputMatches);
   const title = `${action[0].toUpperCase()}${action.slice(1)} ${short(component.resource.id)}`;

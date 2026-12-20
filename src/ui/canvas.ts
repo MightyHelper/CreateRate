@@ -12,6 +12,7 @@ import { rasterizeModel } from "./model-raster.ts";
 import type { RasterModel, RasterTriangle } from "./model-raster.ts";
 import { flowWarningText, formatNumber, rateText, rateUnitsFor } from "./rate-display.ts";
 import { machineCountDisplay, processQuantityDisplay, stressQuantity, unknownMachineCount } from "./quantity-display.ts";
+import { renderNbtVariantIcon } from "./nbt-icons.ts";
 
 const $ = <T extends Element>(selector: string) => document.querySelector<T>(selector)!;
 
@@ -575,7 +576,9 @@ function rateClass(rate: RateValue | undefined): string {
   const state = !rate || rate.state === "underconstrained" ? "underconstrained" : rate.state;
   return rate?.surplus !== undefined && rate.surplus > 1e-7 ? `${state} surplus` : state;
 }
-function resourceIconMarkup(resource: Pick<Ingredient, "type" | "id" | "alternatives">, state: IconState, className: string, x: number, y: number, size: number): string | undefined {
+function resourceIconMarkup(resource: Pick<Ingredient, "type" | "id" | "alternatives" | "nbt">, state: IconState, className: string, x: number, y: number, size: number): string | undefined {
+  const nbtIcon = renderNbtVariantIcon(resource, state, className, x, y, size);
+  if (nbtIcon) return nbtIcon;
   const { tagId, members: alternatives } = resourceChoice(resource);
   const tagName = tagId?.split(":").at(-1);
   const preferred = tagName && alternatives.find((id) => id.split(":").at(-1) === tagName);
@@ -634,7 +637,7 @@ export function tagAttributes(resource: Pick<Ingredient, "type" | "id" | "altern
     : "";
 }
 
-export function renderResourceIcon(resource: Pick<Ingredient, "type" | "id" | "alternatives">, state: IconState, size: number): string | undefined {
+export function renderResourceIcon(resource: Pick<Ingredient, "type" | "id" | "alternatives" | "nbt">, state: IconState, size: number): string | undefined {
   return resourceIconMarkup(resource, state, "recipe-option-icon-image", 0, 0, size);
 }
 
