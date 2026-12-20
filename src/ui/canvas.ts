@@ -20,7 +20,7 @@ const $ = <T extends Element>(selector: string) => document.querySelector<T>(sel
 
 const MIN_ZOOM = .15;
 const MAX_ZOOM = 4;
-const OVERVIEW_THRESHOLD = .5;
+const PHYSICAL_OVERVIEW_THRESHOLD = .5;
 const RESOURCE_SIZE = 70;
 const POOL_RADIUS = 26;
 const PROCESS_WIDTH = 320;
@@ -28,7 +28,8 @@ const MAX_VISIBLE_CHANNELS = 5;
 const CHANNEL_SPACING = 10;
 
 export function canvasDetailLevel(scale: number): "overview" | "full" {
-  return scale < OVERVIEW_THRESHOLD ? "overview" : "full";
+  const pixelRatio = typeof window === "undefined" ? 1 : window.devicePixelRatio || 1;
+  return scale * pixelRatio < PHYSICAL_OVERVIEW_THRESHOLD ? "overview" : "full";
 }
 
 export type CanvasPoint = { x: number; y: number };

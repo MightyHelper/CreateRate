@@ -425,8 +425,8 @@ function poolSharedFlows(plant: Plant, depths: Map<string, number>, targetId: st
     const recycled = byproducts.map((edge) => ({ ...edge, to: poolInput }));
     const reusedIds = new Set(recycled.map(({ id }) => id));
     let originalRates: Map<string, number> | undefined;
-    const tryPool = (main?: PlantConnection, excess = false) => {
-      const connections = [...existing, ...outlets, ...recycled];
+    const tryPool = (main?: PlantConnection, excess = false, reuseByproducts = true) => {
+      const connections = [...existing, ...outlets, ...(reuseByproducts ? recycled : byproducts)];
       const components: Plant["components"] = [...plant.components, { id: poolId, kind: "pool", resource }];
       if (main) connections.push({ ...main, id: createId("flow"), to: poolInput });
       if (excess) {
@@ -461,6 +461,7 @@ function poolSharedFlows(plant: Plant, depths: Map<string, number>, targetId: st
     };
     if (primary.length && byproducts.length && tryPool()) continue;
     if (primary.some((edge) => tryPool(edge))) continue;
+    if (byproducts.length && primary.length > 1 && primary.some((edge) => tryPool(edge, false, false))) continue;
     if (byproducts.length) tryPool(undefined, true);
   }
   return { plant, depths };

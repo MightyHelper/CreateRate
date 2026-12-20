@@ -2,9 +2,10 @@ import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import { canvasDetailLevel, clampCanvasZoom, fitCanvasView, marqueeSelection, renderCanvas, renderResourceIcon, updateCanvasView } from "../src/ui/canvas.ts";
 import type { CanvasState } from "../src/ui/canvas.ts";
+import { canAttachPlantResource } from "../src/core/plant-editing.ts";
 import { positionSelectionPopover } from "../src/ui/selection-position.ts";
 import { rateDisplayKey } from "../src/ui/rate-display.ts";
-import { listItemAnimations, listItemIcons } from "../src/recipes.ts";
+import { findRecipe, listItemAnimations, listItemIcons } from "../src/recipes.ts";
 const resource = { type: "item" as const, id: "iron" };
 function node() {
   const attributes = new Map<string, string>();
@@ -149,6 +150,25 @@ assert.equal(clampCanvasZoom(8, normalFit.scale), 4);
 assert.equal(clampCanvasZoom(.04, .08), .08, "Fit may still frame plants below the usual zoom floor");
 assert.equal(canvasDetailLevel(.49), "overview");
 assert.equal(canvasDetailLevel(.5), "full");
+test("canvas detail and marquee geometry follow physical pixel density", () => {
+  const browser = { devicePixelRatio: 1 };
+  Object.defineProperty(globalThis, "window", { value: browser, configurable: true });
+  try {
+    const zoomedOut = { ...state, view: { ...state.view, scale: .3 } };
+    renderCanvas(zoomedOut);
+    assert.equal(world.getAttribute("data-detail"), "overview");
+    const start = { x: 25, y: 82 }, end = { x: 30, y: 86 };
+    assert.equal(marqueeSelection(zoomedOut, start, end).size, 0);
+    browser.devicePixelRatio = 3;
+    updateCanvasView(zoomedOut);
+    assert.equal(world.getAttribute("data-detail"), "full");
+    assert.ok(marqueeSelection(zoomedOut, start, end).has("same"));
+    updateCanvasView({ ...zoomedOut, view: { ...zoomedOut.view, scale: .16 } });
+    assert.equal(world.getAttribute("data-detail"), "overview");
+  } finally {
+    Reflect.deleteProperty(globalThis, "window");
+  }
+});
 assert.deepEqual(fitCanvasView({ ...widePlant, plant: { ...widePlant.plant, components: [] } }, viewport), { x: 0, y: 0, scale: 1 });
 assert.equal(fitCanvasView(widePlant, { width: 0, height: 500 }), undefined);
 const narrowFit = fitCanvasView(widePlant, { width: 60, height: 500 });
@@ -169,6 +189,17 @@ assert.equal(ingredientConnectionAccepts(recipe.inputs, inputPort.resource, { ty
 assert.equal(ingredientConnectionAccepts(recipe.inputs, inputPort.resource, { type: "item", id: "copper" }), false);
 assert.deepEqual(resolveCanvasPort(graph, catalog, { component: "pool", port: "output", resource: "item:#ingots" }).resource.alternatives, ["iron", "gold"]);
 assert.throws(() => resolveCanvasPort(graph, catalog, { component: "process", port: "input", resource: "item:missing" }), /Unknown canvas port/);
+
+test("the suspicious stew flower port accepts poppies but not non-flowers", () => {
+  const stew = findRecipe("createrate:natural/mooshroom_suspicious_stew");
+  assert.ok(stew);
+  const plant = { ...graph, components: [{ id: "mooshroom", kind: "process" as const, recipeId: stew.id }] };
+  const port = resolveCanvasPort(plant, new Map([[stew.id, stew]]), {
+    component: "mooshroom", port: "input", resource: "item:#minecraft:small_flowers",
+  });
+  assert.ok(canAttachPlantResource(plant, { type: "item", id: "minecraft:poppy" }, port, findRecipe));
+  assert.equal(canAttachPlantResource(plant, { type: "item", id: "minecraft:kelp" }, port, findRecipe), false);
+});
 
 const { canonicalizePortOrder, orderedPorts } = await import("../src/ui/canvas.ts");
 const savedOrder = { p: { input: ["item:#one", "item:gold", "item:iron", "item:#many", "fluid:#water", "item:#unknown"] } };
