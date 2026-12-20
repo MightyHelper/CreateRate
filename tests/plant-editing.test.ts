@@ -519,6 +519,16 @@ assert.ok(!planned.plant.components.some(({ kind }) => kind === "pool"));
 const realRecipes = listRecipes();
 const realPlanner = createRecipeChainPlanner(realRecipes);
 const realLookup = new Map(realRecipes.map((recipe) => [recipe.id, recipe]));
+const arm = realPlanner.build(item("create:mechanical_arm"), 1, createId);
+const lava = arm.plant.components.find((node) => node.kind === "process" && node.recipeId === "createrate:natural/dripstone_lava");
+assert.ok(lava);
+const lavaSwap = realPlanner.swap(arm.plant, lava.id, "create:mixing/lava_from_cobble", createId);
+const lavaMixerInput = lavaSwap.plant.connections.find(({ to }) => to.componentId === lavaSwap.rootId);
+assert.ok(lavaMixerInput);
+assert.ok(lavaSwap.plant.components.some((node) => node.id === lavaMixerInput.from.componentId &&
+  node.kind === "process" && node.recipeId === "createrate:drilling/cobblestone_generator"));
+assert.deepEqual(lavaSwap.searchLimitedInputs, []);
+
 for (const [target, pooledItem] of [
   ["minecraft:powered_rail", "create:experience_nugget"],
   ["create:fluid_pipe", "minecraft:copper_ingot"],

@@ -88,7 +88,7 @@ export function createRecipeChainPlanner(recipes: Recipe[]) {
       const choices = candidates.filter(({ recipe, resource, amount, outputCount, timed }) => {
         if (explicit?.recipes.has(recipe.id)) return false;
         const outputKey = resourceKey(resource);
-        if (ancestors.some((ancestor) => resourceKey(ancestor) === outputKey)) {
+        if (explicit?.resources.has(outputKey) || ancestors.some((ancestor) => resourceKey(ancestor) === outputKey)) {
           blocked.add(outputKey);
           return false;
         }
@@ -373,8 +373,7 @@ export function createRecipeChainPlanner(recipes: Recipe[]) {
         recipes: new Set([...path.recipes, recipe.id]),
       };
       const search = explicit && createRouteSearch(explicit);
-      const ancestors = explicit ? [...explicit.resources.values()] : [];
-      const inputRoutes = search ? searchInputs(search, recipe.inputs, ancestors, { remaining: searchLimit }) : route?.production?.inputs;
+      const inputRoutes = search ? searchInputs(search, recipe.inputs, [resource], { remaining: searchLimit }) : route?.production?.inputs;
       for (const [index, input] of recipe.inputs.entries()) {
         const { type, id: inputId, alternatives, nbt } = input;
         const inputResource = { type, id: inputId, ...(alternatives ? { alternatives } : {}), ...(nbt ? { nbt } : {}) };
