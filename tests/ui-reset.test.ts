@@ -256,6 +256,7 @@ shiftPointer("pointercancel", 160, 180);
 console.log("Shift-drag marquee: outline shown during drag and hidden on release, cancel, pinch, or import");
 
 const sandRecipes = ["create:crushing/gravel", "create:milling/sandstone"];
+const testChainPlanner = createRecipeChainPlanner(recipes);
 const removeGravel = { closest: () => ({ dataset: { removeChainRule: "item:minecraft:gravel" } }) };
 function clickWithTarget(selector: string, target: object) {
   const event = new Event("click");
@@ -266,10 +267,10 @@ Object.assign(element("#chain-target-rate"), { select() {} });
 Object.assign(globalThis, {
   Worker: class {
     onmessage?: (event: unknown) => void;
-    postMessage({ id }: { id?: number }) {
-      if (id !== undefined) this.onmessage?.({
-        data: { id, route: { cost: 1, nodes: 1 }, options: recipes.filter((recipe) => sandRecipes.includes(recipe.id)) },
-      });
+    postMessage({ id, target, rules }: import("../src/ui/recipe-chain-worker.ts").ChainTargetRequest) {
+      if (id === undefined) return;
+      const route = testChainPlanner.defaultRoute(target, rules);
+      this.onmessage?.({ data: { id, route, options: testChainPlanner.alternatives(target, route) } });
     }
   },
 });
@@ -294,8 +295,32 @@ clickWithTarget("#chain-rule-list", removeGravel);
 assert.equal(element("#chain-recipe-description").textContent, sandRecipes[1], "removing an unrelated rule must preserve the explicitly selected recipe");
 assert.equal(element("#chain-recipe-automatic").hidden, false);
 element("#chain-recipe-automatic").dispatchEvent(new Event("click"));
-assert.equal(element("#chain-recipe-description").textContent, "Automatic · use as a raw input");
+assert.equal(element("#chain-recipe-description").textContent, `Automatic · ${sandRecipes[0]}`);
 console.log("Plan chain: removing an unrelated rule keeps the chosen recipe");
+
+element("#chain-stop-item").dispatchEvent(new Event("click"));
+assert.equal(element("#chain-recipe-description").textContent, "Stopped · use as a raw input");
+element("#chain-target-recipe").dispatchEvent(new Event("click"));
+explicitSandRecipe.focus();
+const querySelector = document.querySelector;
+document.querySelector = ((selector: string) => selector === "dialog[open]"
+  ? ["#recipe-picker", "#chain-target"].map(element).find((dialog) => dialog.open) ?? null
+  : querySelector(selector)) as typeof document.querySelector;
+const undoStop = new Event("keydown", { cancelable: true });
+Object.defineProperties(undoStop, {
+  key: { value: "z" }, ctrlKey: { value: true }, target: { value: document.activeElement },
+});
+window.dispatchEvent(undoStop);
+document.querySelector = querySelector;
+assert.equal(undoStop.defaultPrevented, true);
+assert.equal(element("#recipe-picker").open, false);
+assert.equal(element("#chain-target").open, true);
+assert.deepEqual(JSON.parse(storage.get("createrate:chain-rules")!), {});
+assert.equal(element("#chain-recipe-description").textContent, `Automatic · ${sandRecipes[0]}`);
+element("#chain-target-rate").value = "60";
+element("#chain-target-form").dispatchEvent(new Event("submit", { cancelable: true }));
+assert.ok(JSON.parse(storage.get("createrate:plant")!).components.some(({ recipeId }: { recipeId?: string }) => recipeId === sandRecipes[0]));
+console.log("Plan chain: undoing a stop from the recipe picker restores automatic expansion");
 
 element("#chain-target").close();
 const carrot = { type: "item" as const, id: "minecraft:carrot" };

@@ -1882,6 +1882,9 @@ function restoreEdit(direction: "undo" | "redo") {
   previewPoint = undefined;
   lastTap = undefined;
   ({ plant, positions, portOrder, rateDisplayOverrides, blazeFuel, chainRules } = state);
+  if (chainTarget && $<HTMLDialogElement>("#chain-target").open && JSON.stringify(chainTarget.rules) !== JSON.stringify(chainRules)) {
+    requestChainOptions(chainTarget.target, chainTarget.recipe);
+  }
   if (JSON.stringify(getRateDisplayUnits()) !== JSON.stringify(state.rateDisplayUnits)) setRateDisplayUnits(state.rateDisplayUnits);
   persist();
   render();
