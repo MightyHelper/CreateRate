@@ -9,6 +9,7 @@ import { evaluateNumericExpression } from "./numeric-expression.ts";
 import { formatNumber, getRateDisplayUnits, rateDisplayKey, rateUnitsFor, setRateDisplayUnits } from "./rate-display.ts";
 import { quantityText } from "./quantity-display.ts";
 import type { DisplayQuantity } from "./quantity-display.ts";
+import { resourceDisplayName } from "./resource-name.ts";
 
 type Dependencies = {
   getPlant: () => Plant;
@@ -415,8 +416,7 @@ function readDisplayValue(input: HTMLInputElement): number | undefined {
   return value;
 }
 function resourceLabel(resource: Resource): string {
-  const name = resource.id.split(":").at(-1)!.replaceAll("_", " ");
-  return resource.nbt ? `${name} ${JSON.stringify(resource.nbt)}` : name;
+  return resourceDisplayName(resource, resource.id.split(":").at(-1)!.replaceAll("_", " "));
 }
 
 function controlLabel(component: PlantComponent, target: PlantQuantityRef): string {
