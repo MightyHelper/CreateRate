@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
+import { listRecipes } from "../src/recipes.ts";
 
 const cli = fileURLToPath(new URL("./cli-under-test.mjs", import.meta.url));
 const recipe = "create:mixing/andesite_alloy";
@@ -14,6 +15,31 @@ function run(args: string[], input?: string) {
   if (result.error) throw result.error;
   return result;
 }
+
+test("the 1.20.1 regular potion table contains all 55 heated bucket mixes", () => {
+  const mixes = listRecipes().filter(({ id }) => id.startsWith("create:potion_mixing/"));
+  assert.equal(mixes.length, 55);
+  for (const mix of mixes) {
+    assert.equal(mix.method, "mixing");
+    assert.equal(mix.heatRequirement, "heated");
+    const fluid = mix.inputs.find(({ type }) => type === "fluid")!;
+    assert.equal(fluid.amount, 1000);
+    if (fluid.id !== "minecraft:water") assert.equal(fluid.nbt?.Bottle, "REGULAR");
+    assert.equal(mix.outputAmount, 1000);
+    assert.equal(mix.output.id, "create:potion");
+    assert.equal(mix.output.nbt?.Bottle, "REGULAR");
+  }
+  const result = run(["chain", "minecraft:redstone", "--target", "60", "--recipe", "create:filling/redstone"]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /create:potion_mixing\/strength_from_awkward/);
+  assert.match(result.stdout, /create:potion_mixing\/awkward_from_water/);
+  assert.ok(mixes.some(({ id }) => id === "create:potion_mixing/mundane_from_water_with_redstone"));
+  assert.ok(mixes.some(({ id }) => id === "create:potion_mixing/strong_strength_from_strength"));
+  assert.match(result.stdout, /-> process-\d+ · minecraft:blaze_powder:/);
+  assert.match(result.stdout, /-> process-\d+ · minecraft:nether_wart:/);
+  assert.match(result.stdout, /raw input minecraft:water/);
+  assert.doesNotMatch(result.stdout, /raw input create:potion/);
+});
 
 test("capacity and chain agree at the spout capacity threshold", () => {
   const filling = "create:filling/blaze_cake";

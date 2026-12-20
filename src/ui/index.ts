@@ -59,6 +59,7 @@ import { normalizeRateDisplayOverrides } from "../core/rate-units.ts";
 import { cancelDrag, createGestureFramework, exceedsDragThreshold, HOLD_MS, isDoubleTap, isDraggingComponent, movedPositions, portGesture, gestureContextPath as resolveGestureContext } from "./gestures.ts";
 import type { GestureContext, GestureModality, GestureState, Tap } from "./gestures.ts";
 import type { ChainTargetRequest, ChainTargetResponse, ChainWorkerRequest } from "./recipe-chain-worker.ts";
+import { potionMixName } from "./recipe-name.ts";
 
 type Point = { x: number; y: number };
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
@@ -603,8 +604,8 @@ function configureChain(target: Resource) {
 function renderChainRecipeChoice() {
   const automatic = chainTarget?.route?.production?.producer.recipe.id;
   const chosen = chainTarget?.recipe;
-  const description = chosen?.id ?? (!chainTarget?.route ? "Finding recipes…" :
-    automatic ? `Automatic · ${automatic}` : "Automatic · use as a raw input");
+  const description = chosen ? potionMixName(chosen.id) ?? chosen.id : !chainTarget?.route ? "Finding recipes…" :
+    automatic ? `Automatic · ${potionMixName(automatic) ?? automatic}` : "Automatic · use as a raw input";
   $("#chain-recipe-description").textContent = description;
   const button = $<HTMLButtonElement>("#chain-target-recipe");
   button.disabled = !chainTarget?.options?.length;
@@ -1715,7 +1716,7 @@ function toWorld(p: Point): Point { return { x: (p.x - view.x) / view.scale, y: 
 function center(): Point { return { x: svg.clientWidth / 2, y: svg.clientHeight / 2 }; }
 function midpoint(a: Point, b: Point): Point { return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; }
 function distance(a: Point, b: Point): number { return Math.hypot(a.x - b.x, a.y - b.y); }
-function short(id: string): string { return id.split(":").at(-1)!.replaceAll("_", " "); }
+function short(id: string): string { return potionMixName(id) ?? id.split(":").at(-1)!.replaceAll("_", " "); }
 function nextId(prefix: string): string {
   const id = typeof crypto.randomUUID === "function"
     ? crypto.randomUUID()
