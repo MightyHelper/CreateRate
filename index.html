@@ -111,7 +111,14 @@
         <div id="chain-target-item"></div>
         <label id="chain-target-rate-label" for="chain-target-rate">Target rate</label>
         <input id="chain-target-rate" type="text" value="60" required>
-        <label>Producing recipe <select id="chain-target-recipe"></select></label>
+        <div class="chain-recipe-choice">
+          <span>Producing recipe</span>
+          <div id="chain-recipe-description" aria-live="polite"></div>
+          <div class="chain-recipe-actions">
+            <button id="chain-target-recipe" type="button">Choose recipe…</button>
+            <button id="chain-recipe-automatic" type="button" hidden>Use automatic</button>
+          </div>
+        </div>
         <p id="chain-target-error" class="constraint-error" role="alert" hidden></p>
         <footer><span></span><button type="submit">Expand chain</button></footer>
       </form>
