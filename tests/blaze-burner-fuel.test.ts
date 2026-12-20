@@ -13,9 +13,12 @@ import {
   plantTransferYaml,
   summarizePlantBlazeFuel,
 } from "../src/core.ts";
+import type { HeatedBlazeFuelId } from "../src/core.ts";
 import { plantProcessMetrics } from "../src/core/plant-analysis.ts";
 import { defaultRateDisplayUnits } from "../src/core/rate-units.ts";
-import { summarizeEquipment } from "../src/ui/plant-summaries.ts";
+import { createRecipeChainPlanner } from "../src/core/recipe-chain.ts";
+import { listRecipes } from "../src/recipes.ts";
+import { createPlantSummaries, summarizeEquipment } from "../src/ui/plant-summaries.ts";
 import machineLayoutRules from "../data/machine-layout-rules.json";
 
 const fixtureYaml = readFileSync(new URL("../tests/resources/blaze-burner-fuel.yaml", import.meta.url), "utf8");
@@ -178,5 +181,70 @@ assert.throws(
   () => parsePlantTransferYaml(yamlWithFuel.replace('"blaze_cake_arm"', '"invalid_fuel"')),
   /Invalid blazeFuel\.heatedFuel/,
 );
+
+const recipes = listRecipes();
+let chainId = 0;
+const brewingPlant = createRecipeChainPlanner(recipes).build(
+  { type: "item", id: "minecraft:redstone" }, 60, (prefix) => `${prefix}-${++chainId}`, "create:filling/redstone",
+).plant;
+const brewingAnalysis = analyzePlantRates(brewingPlant);
+assert.deepEqual(brewingAnalysis.issues, []);
+
+const bomButton = Object.assign(new EventTarget(), { getAttribute: () => "bom-panel", setAttribute() {} });
+const bomPanel = { id: "bom-panel", hidden: true, querySelector: () => new EventTarget() };
+const bomContent = Object.assign(new EventTarget(), { innerHTML: "" });
+const bomElements = { "#bom-panel": bomPanel, "#bom-content": bomContent };
+const root = {
+  querySelectorAll: () => [bomButton],
+  querySelector: (selector: keyof typeof bomElements) => bomElements[selector],
+} as unknown as Document;
+const bomState = {
+  plant: brewingPlant,
+  recipesById: new Map(recipes.map((recipe) => [recipe.id, recipe])),
+  rateAnalysis: brewingAnalysis,
+  machineLayoutRules,
+  rateDisplayUnits: defaultRateDisplayUnits(),
+  renderResourceIcon: () => undefined,
+  renderMachineIcon: () => "",
+  blazeFuel: defaultBlazeFuelSettings(),
+};
+const bom = createPlantSummaries(root, () => bomState, () => {});
+bomButton.dispatchEvent(new Event("click"));
+assert.match(bomContent.innerHTML, /Ignored \(assuming infinite fuel\)/);
+assert.doesNotMatch(bomContent.innerHTML, /<table aria-labelledby="bom-fuel">/);
+
+const brewingFuelModes = [
+  ["coal", "minecraft:coal", 1_600, "Coal", "1.5", ""],
+  ["blaze_cake_arm", "create:blaze_cake", 3_200, "Blaze cake", "0.75", "superheated decays to heated (3,200 ticks / 160 s)"],
+  ["blaze_cake_full", "create:blaze_cake", 8_200, "Blaze cake", "0.29", "8,200 ticks / 410 s"],
+] as const satisfies ReadonlyArray<readonly [HeatedBlazeFuelId, string, number, string, string, string]>;
+for (const [heatedFuel, itemId, burnTicks, label, displayedRate, note] of brewingFuelModes) {
+  const settings = { enabled: true, heatedFuel };
+  const summary = plantBlazeFuelSummary(brewingPlant, getRecipe, brewingAnalysis, settings);
+  assert.equal(summary.heatedProcesses, 2);
+  assert.equal(summary.superheatedProcesses, 0);
+  assert.equal(summary.missingBurners, 0);
+  assert.deepEqual(summary.byProcess.map(({ recipeId }) => recipeId).sort(), [
+    "create:potion_mixing/awkward_from_water",
+    "create:potion_mixing/strength_from_awkward",
+  ]);
+  for (const entry of summary.byProcess) {
+    assert.equal(entry.heatLevel, "heated");
+    assert.equal(entry.fuel.itemId, itemId);
+    assert.deepEqual(entry.burners, { value: 1, relation: "minimum" });
+    assert.deepEqual(entry.perMinute, { value: 1200 / burnTicks, relation: "minimum" });
+  }
+  assert.deepEqual(summary.totals.map(({ itemId, burners, perMinute, unresolved }) => ({ itemId, burners, perMinute, unresolved })), [
+    { itemId, burners: { value: 2, relation: "minimum" }, perMinute: { value: 2400 / burnTicks, relation: "minimum" }, unresolved: false },
+  ]);
+
+  bomState.blazeFuel = settings;
+  bom.render();
+  assert.ok(bomContent.innerHTML.includes(`<option value="${heatedFuel}" selected>`));
+  assert.ok(bomContent.innerHTML.includes(
+    `<th scope="row">${label}</th><td class="numeric">≥ 2</td><td class="numeric">≥ ${displayedRate} items/min</td>`,
+  ), heatedFuel);
+  if (note) assert.ok(bomContent.innerHTML.includes(note), heatedFuel);
+}
 
 console.log("Blaze Burner fuel accounting tests passed");

@@ -37,7 +37,10 @@ test("the 1.20.1 regular potion table contains all 55 heated bucket mixes", () =
   assert.ok(mixes.some(({ id }) => id === "create:potion_mixing/strong_strength_from_strength"));
   assert.match(result.stdout, /-> process-\d+ · minecraft:blaze_powder:/);
   assert.match(result.stdout, /-> process-\d+ · minecraft:nether_wart:/);
-  assert.match(result.stdout, /raw input minecraft:water/);
+  const waterProducer = result.stdout.match(/(process-\d+): createrate:natural\/dripstone_water/);
+  assert.ok(waterProducer);
+  assert.match(result.stdout, new RegExp(`${waterProducer[1]} -> process-\\d+ · minecraft:water:`));
+  assert.doesNotMatch(result.stdout, /raw input minecraft:water/);
   assert.doesNotMatch(result.stdout, /raw input create:potion/);
 });
 
@@ -198,6 +201,40 @@ test("reports optional Blaze Burner fuel rates with --blaze-fuel", () => {
   assert.match(cakeFull.stdout, /8,200 ticks \/ 410 s/);
 
   const invalid = run(["rates", fixture, "--blaze-fuel", "not-a-fuel"]);
+  assert.equal(invalid.status, 1);
+  assert.match(invalid.stderr, /Invalid --blaze-fuel value/);
+});
+
+test("reports Blaze Burner fuel for heated brewing mixers in a generated chain", () => {
+  const chain = ["chain", "minecraft:redstone", "--target", "60", "--recipe", "create:filling/redstone"];
+  for (const flags of [[], ["--blaze-fuel", "off"]]) {
+    const result = run([...chain, ...flags]);
+    assert.equal(result.status, 0, result.stderr);
+    assert.doesNotMatch(result.stdout, /Blaze Burner fuel:/);
+  }
+
+  for (const [mode, fuel, perMixer, total, note] of [
+    ["coal", "minecraft:coal", "0.75", "1.5", ""],
+    ["blaze_cake_arm", "create:blaze_cake", "0.38", "0.75", "superheated decays to heated (3,200 ticks / 160 s)"],
+    ["blaze_cake_full", "create:blaze_cake", "0.15", "0.29", "8,200 ticks / 410 s"],
+  ]) {
+    const result = run([...chain, "--blaze-fuel", mode]);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /Blaze Burner fuel:/);
+    for (const mix of ["awkward_from_water", "strength_from_awkward"]) {
+      const process = result.stdout.match(new RegExp(`(process-\\d+): create:potion_mixing/${mix} · 1 machine`));
+      assert.ok(process, mix);
+      assert.ok(result.stdout.includes(`${process[1]} (heated, ≥ 1 burners): ≥ ${perMixer}/min ${fuel}`), result.stdout);
+    }
+    assert.ok(result.stdout.includes(`Total ${fuel}: ≥ ${total}/min (≥ 2 burners)`), result.stdout);
+    if (note) assert.ok(result.stdout.includes(note), result.stdout);
+  }
+
+  const cold = run(["chain", "fluid:minecraft:water", "--target", "60", "--blaze-fuel", "coal"]);
+  assert.equal(cold.status, 0, cold.stderr);
+  assert.doesNotMatch(cold.stdout, /Blaze Burner fuel:/);
+
+  const invalid = run([...chain, "--blaze-fuel", "not-a-fuel"]);
   assert.equal(invalid.status, 1);
   assert.match(invalid.stderr, /Invalid --blaze-fuel value/);
 });
