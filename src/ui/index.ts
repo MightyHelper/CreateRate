@@ -49,6 +49,7 @@ import { createPickers } from "./pickers.ts";
 import { evaluateNumericExpression } from "./numeric-expression.ts";
 import { canonicalizePortOrder, clampCanvasZoom, fitCanvasView, marqueeSelection, orderedPorts, portPoint, processGeometry, renderCanvas, renderCanvasInteractionPreview, renderCanvasMovement, renderMachineIcon, renderRecipePreview, renderResourceIcon, resolveCanvasPort, updateCanvasView, updateEdgeTooltip } from "./canvas.ts";
 import type { CanvasState } from "./canvas.ts";
+import { resourceDisplayName } from "./resource-name.ts";
 import { flowWarningText, formatNumber, getRateDisplayUnits, pruneRateDisplayOverrides, rateUnitsFor, setRateDisplayUnits } from "./rate-display.ts";
 import { createHistory } from "./history.ts";
 import { createPlantSummaries, formatFuelRate } from "./plant-summaries.ts";
@@ -562,7 +563,7 @@ function configureChain(target: Resource) {
   renderChainRecipeChoice();
   $<HTMLButtonElement>("#chain-target-form button[type=submit]").disabled = true;
   const icon = renderResourceIcon(target, iconState(), 28);
-  const label = target.id + (target.nbt ? ` ${JSON.stringify(target.nbt)}` : "");
+  const label = resourceDisplayName(target);
   $("#chain-target-item").innerHTML = `${icon ? `<svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">${icon}</svg>` : ""}<span>${escapeHtml(label)}</span>`;
   $("#chain-target-rate-label").textContent = `Target rate (${target.type === "fluid" ? "mB" : "items"}/min)`;
   $("#chain-target-error").hidden = true;
