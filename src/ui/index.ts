@@ -40,7 +40,7 @@ import {
   togglePlantConnection,
 } from "../core/index.ts";
 import type { Plant, PlantComponent, PlantConstraint, PlantQuantityRef, PlantTransferMode, PortRef, Resource } from "../core/index.ts";
-import type { RecipeChainRoute } from "../core/recipe-chain.ts";
+import type { RecipeChainRoute, RecipeChainRules } from "../core/recipe-chain.ts";
 import { loadBrowserItemModels } from "../recipe-queries.ts";
 import type { Recipe } from "../recipes.ts";
 import type { PlantRateAnalysis } from "../plant-analysis.ts";
@@ -84,6 +84,7 @@ let chainPlanner: ReturnType<typeof createRecipeChainPlanner> | undefined;
 let chainTarget: { id: number; target: Resource; route?: RecipeChainRoute } | undefined;
 let chainRequestId = 0;
 let chainWorker: Worker | undefined;
+let chainRules = load<RecipeChainRules>("chain-rules", {});
 let plant: Plant = loadPlant();
 let rateAnalysis: PlantRateAnalysis | undefined;
 let positions: Record<string, Point> = load("positions", {});
@@ -299,6 +300,27 @@ $("#add-process").addEventListener("click", () => gestureFramework.dispatch("con
 $("#add-item").addEventListener("click", () => gestureFramework.dispatch("controls.add-item"));
 $("#plan-chain").addEventListener("click", () => pickers.openTargetPicker(configureChain));
 $("#chain-target-close").addEventListener("click", () => $("#chain-target").close());
+$("#chain-target-recipe").addEventListener("change", renderChainRuleActions);
+$("#chain-prefer-route").addEventListener("click", () => {
+  if (!chainTarget) return;
+  const recipeId = chainRecipeChoice();
+  if (!recipeId) return;
+  const key = resourceKey(chainTarget.target);
+  updateChainRule(key, chainRules[key] === recipeId ? undefined : recipeId);
+  refreshChainRules();
+});
+$("#chain-stop-item").addEventListener("click", () => {
+  if (!chainTarget) return;
+  const key = resourceKey(chainTarget.target);
+  updateChainRule(key, chainRules[key] === null ? undefined : null);
+  refreshChainRules();
+});
+$("#chain-rule-list").addEventListener("click", (event) => {
+  const key = (event.target as Element).closest<HTMLButtonElement>("[data-remove-chain-rule]")?.dataset.removeChainRule;
+  if (!key) return;
+  updateChainRule(key, undefined);
+  refreshChainRules();
+});
 $<HTMLDialogElement>("#chain-target").addEventListener("close", (event) => {
   if (!(event.currentTarget as HTMLDialogElement).open) chainTarget = undefined;
 });
@@ -308,7 +330,7 @@ $("#chain-target-form").addEventListener("submit", (event) => {
   try {
     const rate = evaluateNumericExpression($("#chain-target-rate").value);
     const recipeId = $("#chain-target-recipe").value || undefined;
-    const chain = chainPlanner.build(chainTarget.target, rate, nextId, recipeId, chainTarget.route);
+    const chain = chainPlanner.build(chainTarget.target, rate, nextId, recipeId, chainTarget.route, chainRules);
     const right = Math.max(0, ...plant.components.map(({ id }) => positions[id]?.x ?? 0));
     const depth = Math.max(...chain.depths.values());
     const origin = { x: plant.components.length ? right + (depth + 1) * 460 : 0, y: 0 };
@@ -360,6 +382,10 @@ $("#selection-actions").addEventListener("click", (event) => {
   if (!action) return;
   if (action === "swap-recipe") {
     openRecipeSwap(selected);
+    return;
+  }
+  if (action === "prefer-route" || action === "stop-expanding") {
+    editSelectedChainRule(action);
     return;
   }
   if (action === "produce" || action === "use") {
@@ -544,18 +570,23 @@ function placeRecipeBoundaries(components: PlantComponent[], processId: string, 
 }
 
 function configureChain(target: Resource) {
-  const request: ChainTargetRequest = { id: ++chainRequestId, target };
+  $("#chain-target-item").innerHTML = `<div class="chain-target-item">${chainRuleIcon(target, 28)}<span>${escapeHtml(target.id + (target.nbt ? ` ${JSON.stringify(target.nbt)}` : ""))}</span></div>`;
+  $("#chain-target-rate-label").textContent = `Target rate (${target.type === "fluid" ? "mB" : "items"}/min)`;
+  $("#chain-target").showModal();
+  requestChainOptions(target);
+  $("#chain-target-rate").focus();
+  $("#chain-target-rate").select();
+}
+
+function requestChainOptions(target: Resource) {
+  const request: ChainTargetRequest = { id: ++chainRequestId, target, rules: chainRules };
   chainTarget = request;
   const choice = $<HTMLSelectElement>("#chain-target-recipe");
   choice.replaceChildren(new Option("Finding recipes…", ""));
   choice.disabled = true;
   $<HTMLButtonElement>("#chain-target-form button[type=submit]").disabled = true;
-  $("#chain-target-item").textContent = target.id + (target.nbt ? ` ${JSON.stringify(target.nbt)}` : "");
-  $("#chain-target-rate-label").textContent = `Target rate (${target.type === "fluid" ? "mB" : "items"}/min)`;
   $("#chain-target-error").hidden = true;
-  $("#chain-target").showModal();
-  $("#chain-target-rate").focus();
-  $("#chain-target-rate").select();
+  renderChainRuleActions();
   try {
     if (!chainWorker) {
       chainWorker = new Worker(new URL("build/recipe-chain-worker.js", document.baseURI), { type: "module" });
@@ -567,11 +598,14 @@ function configureChain(target: Resource) {
         }
         chainTarget.route = data.route;
         const automatic = data.route.production?.producer.recipe.id;
+        const rule = chainRules[resourceKey(chainTarget.target)];
         choice.replaceChildren(
-          new Option(automatic ? `Automatic · ${automatic}` : "Automatic · use as a raw input", ""),
+          new Option(automatic ? `${rule === automatic ? "Preferred" : "Automatic"} · ${automatic}`
+            : rule === null ? "Stopped · use as a raw input" : "Automatic · use as a raw input", ""),
           ...data.options.map(({ id, method }) => new Option(`${id} · ${method}`, id)),
         );
         choice.disabled = !data.options.length;
+        renderChainRuleActions();
         $<HTMLButtonElement>("#chain-target-form button[type=submit]").disabled = false;
       };
       chainWorker.onerror = () => {
@@ -587,6 +621,47 @@ function configureChain(target: Resource) {
   }
 }
 
+function chainRecipeChoice() {
+  return $<HTMLSelectElement>("#chain-target-recipe").value || chainTarget?.route?.production?.producer.recipe.id;
+}
+
+function chainRuleIcon(resource: Resource, size: number) {
+  const icon = renderResourceIcon(resource, iconState(), size);
+  return icon ? `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-hidden="true">${icon}</svg>` : "";
+}
+
+function renderChainRuleActions() {
+  if (!chainTarget) return;
+  const rule = chainRules[resourceKey(chainTarget.target)];
+  const recipe = chainRecipeChoice();
+  const prefer = $<HTMLButtonElement>("#chain-prefer-route");
+  prefer.disabled = !recipe;
+  prefer.setAttribute("aria-pressed", String(recipe !== undefined && rule === recipe));
+  $("#chain-stop-item").setAttribute("aria-pressed", String(rule === null));
+  const entries = Object.entries(chainRules);
+  $("#chain-saved-rules").hidden = !entries.length;
+  $("#chain-rule-count").textContent = `Route rules (${entries.length})`;
+  const items = new Map(knownItems.map((item) => [resourceKey(item), item]));
+  $("#chain-rule-list").innerHTML = entries.map(([key, recipeId]) => {
+    const item = items.get(key);
+    const icon = item && chainRuleIcon(item, 24);
+    const name = key.slice(key.indexOf(":") + 1);
+    return `<li><div class="chain-rule-item">${icon ?? ""}<span>${escapeHtml(name)}<small>${recipeId === null ? "Raw input" : escapeHtml(recipeId)}</small></span></div><button type="button" data-remove-chain-rule="${escapeHtml(key)}" aria-label="Remove rule for ${escapeHtml(name)}">Remove</button></li>`;
+  }).join("");
+}
+
+function updateChainRule(key: string, rule: string | null | undefined) {
+  const next = { ...chainRules };
+  if (rule === undefined) delete next[key];
+  else next[key] = rule;
+  chainRules = next;
+}
+
+function refreshChainRules() {
+  save();
+  if (chainTarget) requestChainOptions(chainTarget.target);
+}
+
 function showChainOptionsError(error: string) {
   if (!$<HTMLDialogElement>("#chain-target").open) return;
   $("#chain-target-recipe").replaceChildren(new Option("Recipes unavailable", ""));
@@ -600,16 +675,49 @@ function openRecipeSwap(processId: string) {
   const options = planner?.swapOptions(plant, processId);
   if (!planner || !options || "reason" in options) return;
   pickers.openRecipePicker(`Swap recipe for ${short(options.resource.id)}`, options.recipes, (recipe) => {
-    const origin = positions[processId] ?? { x: 0, y: 0 };
-    const chain = planner.swap(plant, processId, recipe.id, nextId);
-    for (const id of chain.removedComponentIds) {
-      delete positions[id];
-      delete portOrder[id];
-    }
-    placeChain(chain.plant.components, chain.depths, origin);
-    plant = chain.plant;
-    finishChainEdit(chain.cycleInputs, "Recipe swapped and upstream branch rebuilt", chain.rootId);
+    const chain = planner.swap(plant, processId, recipe.id, nextId, chainRules);
+    applyChainReplacement(processId, chain, "Recipe swapped and upstream branch rebuilt");
   });
+}
+
+function editSelectedChainRule(action: "prefer-route" | "stop-expanding") {
+  const planner = chainPlanner;
+  const component = plant.components.find(({ id }) => id === selected);
+  if (!planner || component?.kind !== "process") return;
+  const output = singlePrimaryOutput(component.id);
+  if (!output) return;
+  const key = resourceKey(output.from.resource);
+  if (action === "prefer-route") {
+    const clear = chainRules[key] === component.recipeId;
+    updateChainRule(key, clear ? undefined : component.recipeId);
+    save();
+    render(false);
+    setStatus(clear ? "Preferred recipe cleared" : `Preferred recipe saved for ${short(output.from.resource.id)}`);
+    return;
+  }
+  try {
+    const chain = planner.stop(plant, component.id, nextId);
+    updateChainRule(key, null);
+    applyChainReplacement(component.id, chain, `Stopped at ${short(output.from.resource.id)} · Raw input`);
+  } catch (error) {
+    setStatus(error instanceof Error ? error.message : "Could not stop this branch");
+  }
+}
+
+function singlePrimaryOutput(processId: string) {
+  const outlets = plant.connections.filter(({ from, secondary }) => from.componentId === processId && !secondary);
+  return outlets.length === 1 ? outlets[0] : undefined;
+}
+
+function applyChainReplacement(processId: string, chain: ReturnType<NonNullable<typeof chainPlanner>["swap"]>, message: string) {
+  const origin = positions[processId] ?? { x: 0, y: 0 };
+  for (const id of chain.removedComponentIds) {
+    delete positions[id];
+    delete portOrder[id];
+  }
+  placeChain(chain.plant.components, chain.depths, origin);
+  plant = chain.plant;
+  finishChainEdit(chain.cycleInputs, message, chain.rootId);
 }
 
 function placeChain(components: PlantComponent[], depths: Map<string, number>, origin: Point, targetId?: string) {
@@ -723,12 +831,20 @@ function renderSelectionUi() {
     }
   }
   const swap = selectedIds.size === 1 && picked?.kind === "process" ? chainPlanner?.swapOptions(plant, picked.id) : undefined;
+  const output = selectionPopoverOpen && selectedIds.size === 1 && picked?.kind === "process" ? singlePrimaryOutput(picked.id) : undefined;
+  const stop = output ? chainPlanner?.stopOptions(plant, output.from.componentId) : undefined;
+  const prefer = output && picked?.kind === "process" && (swap || chainRules[resourceKey(output.from.resource)] === picked.recipeId)
+    ? `<button type="button" data-selection-action="prefer-route" title="Use this recipe in future plans" aria-pressed="${chainRules[resourceKey(output.from.resource)] === picked.recipeId}"><span aria-hidden="true">★</span> Prefer route</button>` : "";
+  const stopAction = stop && "reason" in stop
+    ? `<button type="button" disabled title="${escapeHtml(stop.reason)}">Stop expanding</button>`
+    : stop ? '<button type="button" data-selection-action="stop-expanding" title="Use a raw input here and in future plans"><span aria-hidden="true">■</span> Stop expanding</button>' : "";
+  const swapAction = swap && "reason" in swap
+    ? `<button type="button" disabled aria-describedby="swap-recipe-reason">Swap recipe</button><p id="swap-recipe-reason" class="selection-note">Can't swap: ${escapeHtml(swap.reason)}</p>`
+    : swap ? '<button type="button" data-selection-action="swap-recipe" title="Replace this recipe and rebuild its upstream branch"><span aria-hidden="true">⇄</span> Swap recipe</button>' : "";
   $("#selection-actions").innerHTML = selectedIds.size > 1 ? "" : picked?.kind === "supply" || picked?.kind === "demand"
     ? '<button type="button" data-selection-action="produce">Produce</button><button type="button" data-selection-action="use">Use</button>'
     : pickedConnection ? `<button type="button" data-selection-action="secondary">${pickedConnection.secondary ? "Mark primary" : "Mark secondary"}</button><button type="button" data-selection-action="insert-pool">Insert pool</button><button type="button" data-selection-action="split">Split flow</button>`
-      : swap && "reason" in swap
-        ? `<button type="button" disabled aria-describedby="swap-recipe-reason">Swap recipe</button><p id="swap-recipe-reason" class="selection-note">Can't swap: ${escapeHtml(swap.reason)}</p>`
-        : swap ? '<button type="button" data-selection-action="swap-recipe" title="Replace this recipe and rebuild its upstream branch">Swap recipe</button>' : "";
+      : swapAction + prefer + stopAction;
   positionSelectionUi();
   updateGestureHelp();
 }
@@ -1723,7 +1839,7 @@ function save() {
 }
 
 function editState() {
-  return { plant, positions, portOrder, rateDisplayOverrides, blazeFuel, rateDisplayUnits: getRateDisplayUnits() };
+  return { plant, positions, portOrder, rateDisplayOverrides, blazeFuel, chainRules, rateDisplayUnits: getRateDisplayUnits() };
 }
 
 function restoreEdit(direction: "undo" | "redo") {
@@ -1742,7 +1858,7 @@ function restoreEdit(direction: "undo" | "redo") {
   pendingPort = undefined;
   previewPoint = undefined;
   lastTap = undefined;
-  ({ plant, positions, portOrder, rateDisplayOverrides, blazeFuel } = state);
+  ({ plant, positions, portOrder, rateDisplayOverrides, blazeFuel, chainRules } = state);
   if (JSON.stringify(getRateDisplayUnits()) !== JSON.stringify(state.rateDisplayUnits)) setRateDisplayUnits(state.rateDisplayUnits);
   persist();
   render();
@@ -1756,6 +1872,9 @@ function persist() {
   localStorage.setItem("createrate:plant", JSON.stringify(plant));
   localStorage.setItem("createrate:positions", JSON.stringify(positions));
   localStorage.setItem("createrate:port-order", JSON.stringify(portOrder));
+  const storedRules = localStorage.getItem("createrate:chain-rules");
+  const nextRules = JSON.stringify(chainRules);
+  if (nextRules !== (storedRules ?? "{}")) localStorage.setItem("createrate:chain-rules", nextRules);
   saveRateDisplayOverrides();
   saveBlazeFuel();
 }

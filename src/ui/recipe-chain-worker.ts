@@ -1,9 +1,9 @@
 import { createRecipeChainPlanner } from "../core/recipe-chain.ts";
-import type { RecipeChainRoute } from "../core/recipe-chain.ts";
+import type { RecipeChainRoute, RecipeChainRules } from "../core/recipe-chain.ts";
 import type { Resource } from "../plant.ts";
 import type { Recipe } from "../recipes.ts";
 
-export type ChainTargetRequest = { id: number; target: Resource };
+export type ChainTargetRequest = { id: number; target: Resource; rules?: RecipeChainRules };
 export type ChainWorkerRequest = ChainTargetRequest | { recipes: Recipe[] };
 export type ChainTargetOptions = {
   route: RecipeChainRoute;
@@ -18,14 +18,15 @@ self.onmessage = ({ data }: MessageEvent<ChainWorkerRequest>) => {
     planner = createRecipeChainPlanner(data.recipes);
     return;
   }
-  const { id, target } = data;
+  const { id, target, rules } = data;
   let result: ChainTargetResponse;
   try {
     if (!planner) throw new Error("Automatic planning needs the loaded recipe catalog");
+    const route = planner.defaultRoute(target, rules);
     result = {
       id,
-      route: planner.defaultRoute(target),
-      options: planner.alternatives(target).map(({ id, method }) => ({ id, method })),
+      route,
+      options: planner.alternatives(target, route).map(({ id, method }) => ({ id, method })),
     };
   } catch (error) {
     result = { id, error: error instanceof Error ? error.message : "Could not find recipes for this target" };
