@@ -13,6 +13,7 @@ import {
 import type { BlazeFuelSettings, BlazeFuelSummary, FuelQuantity, Plant, PlantComponent, RateDisplayUnits, Resource } from "../core/index.ts";
 import type { RateDisplayOverrides } from "../core/rate-units.ts";
 import type { PlantRateAnalysis } from "../plant-analysis.ts";
+import { resourceDisplayName } from "./resource-name.ts";
 import type { MachineLayoutRules, Recipe } from "../recipes.ts";
 import { flowWarningText, formatNumber, rateText, rateUnitsFor } from "./rate-display.ts";
 import { addQuantities, machineCountDisplay, quantityText, stressQuantity, unknownMachineCount } from "./quantity-display.ts";
@@ -254,8 +255,7 @@ function boundaryName(component?: PlantComponent): string {
 }
 
 function resourceName(resource: Resource) {
-  const name = `${resource.id.startsWith("#") ? "#" : ""}${label(resource.id)}`;
-  return resource.nbt ? `${name} ${JSON.stringify(resource.nbt)}` : name;
+  return resourceDisplayName(resource, `${resource.id.startsWith("#") ? "#" : ""}${label(resource.id)}`);
 }
 
 function label(id: string) {
