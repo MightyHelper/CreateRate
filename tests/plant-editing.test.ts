@@ -6,6 +6,7 @@ import { parsePlantTransferYaml, plantTransferYaml } from "../src/core/plant-tra
 import { createRecipeChainPlanner } from "../src/core/recipe-chain.ts";
 import { setPlantConnectionChannels } from "../src/plant.ts";
 import type { Plant, Resource } from "../src/plant.ts";
+import { listRecipes } from "../src/recipes.ts";
 import type { Recipe } from "../src/recipes.ts";
 import type { ChainTargetResponse, ChainWorkerRequest } from "../src/ui/recipe-chain-worker.ts";
 
@@ -514,3 +515,20 @@ const rightWithByproduct = make("right-with-byproduct", right, [{ ...sand, amoun
 checkSharedPlan([assemble, deficit, rightWithByproduct], [[deficit.id, 60], [rightWithByproduct.id, 240]], [["demand", 300]]);
 
 assert.ok(!planned.plant.components.some(({ kind }) => kind === "pool"));
+
+const realRecipes = listRecipes();
+const realPlanner = createRecipeChainPlanner(realRecipes);
+const realLookup = new Map(realRecipes.map((recipe) => [recipe.id, recipe]));
+for (const [target, pooledItem] of [
+  ["minecraft:powered_rail", "create:experience_nugget"],
+  ["create:fluid_pipe", "minecraft:copper_ingot"],
+]) {
+  const plan = realPlanner.build(item(target), 60, createId);
+  const pool = plan.plant.components.find((node) => node.kind === "pool" && node.resource.id === pooledItem);
+  assert.ok(pool, pooledItem);
+  const options = realPlanner.swapOptions(plan.plant, plan.rootId);
+  assert.ok(options && !("reason" in options), JSON.stringify(options));
+  const replaced = realPlanner.swap(plan.plant, plan.rootId, options.recipes[0].id, createId);
+  assert.ok(replaced.removedComponentIds.has(pool.id));
+  assert.equal(analyzePlantRates(replaced.plant, realLookup).status, "balanced");
+}
