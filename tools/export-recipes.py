@@ -365,6 +365,13 @@ def default_cube_elements(textures, namespace):
     return [{"from": [0, 0, 0], "to": [16, 16, 16], "faces": faces}] if faces else []
 
 
+def icon_texture_match(name):
+    match = re.fullmatch(r"assets/([^/]+)/textures/(items?|blocks?|fluid)/([A-Za-z0-9_./-]+)\.png(?:\.mcmeta)?", name)
+    if match and (match[2] != "fluid" or match.groups() == ("create", "fluid", "potion_still")):
+        return match
+    return None
+
+
 def extract_icons(entries, icon_dir: Path):
     icons = {}
     item_icons = set()
@@ -372,14 +379,10 @@ def extract_icons(entries, icon_dir: Path):
     metadata = {}
     for name, contents in entries:
         is_metadata = name.endswith(".png.mcmeta")
-        image_name = name[:-7] if is_metadata else name
-        if image_name == "assets/create/textures/fluid/potion_still.png":
-            namespace, layer, texture = "create", "fluid", "potion_still"
-        else:
-            match = re.fullmatch(r"assets/([^/]+)/textures/(items?|blocks?)/([A-Za-z0-9_./-]+)\.png", image_name)
-            if not match:
-                continue
-            namespace, layer, texture = match.groups()
+        match = icon_texture_match(name)
+        if not match:
+            continue
+        namespace, layer, texture = match.groups()
         if ".." in texture.split("/"):
             continue
         item_id = f"{namespace}:{texture}"
@@ -445,7 +448,7 @@ def json_entries(archive: ZipFile):
 
 def image_entries(archive: ZipFile):
     for name in archive.namelist():
-        if re.fullmatch(r"assets/([^/]+)/textures/(items?|blocks?)/([A-Za-z0-9_./-]+)\.png(?:\.mcmeta)?", name):
+        if icon_texture_match(name):
             yield name, archive.read(name)
         elif name.endswith(".jar"):
             try:

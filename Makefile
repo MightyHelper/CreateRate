@@ -31,6 +31,7 @@ build: node_modules/.bin/esbuild node_modules/yaml/package.json
 	$(ESBUILD) src/ui/recipe-chain-worker.ts --bundle --platform=browser --format=esm --outfile=build/recipe-chain-worker.js
 
 test: node_modules/.bin/esbuild node_modules/yaml/package.json
+	python3 tests/export-recipes.test.py
 	mkdir -p build
 	$(ESBUILD) tests/machine-bound.test.ts --bundle --platform=node --format=esm --outfile=build/machine-bound.test.mjs
 	node build/machine-bound.test.mjs
