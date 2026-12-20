@@ -4,6 +4,7 @@ import type { Ingredient } from "../recipes.ts";
 import type { Recipe } from "../recipes.ts";
 import { recipeOutputPorts } from "../recipe-queries.ts";
 import { tagAttributes } from "./canvas.ts";
+import { potionMixName } from "./recipe-name.ts";
 
 type Dependencies = {
   getRecipes: () => Recipe[];
@@ -146,7 +147,7 @@ export function createPickers(dependencies: Dependencies) {
           : `<span class="recipe-option-icon-fallback" ${tagData} title="${esc(resource.id)}">${esc(icon(resource.id))}</span>`;
       };
       const minHeight = Math.max(64, Math.max(Math.ceil(inputIcons.length / 2), Math.ceil(outputIcons.length / 2)) * 30 + 20);
-      return `<button class="recipe-option" style="min-height:${minHeight}px" type="button" data-recipe="${esc(recipe.id)}"><span class="recipe-option-input-icons">${recipe.inputs.map((resource, index) => iconMarkup(resource, inputIcons[index])).join("")}</span><span class="recipe-option-copy"><span>${esc(recipe.id)}</span><small>${esc(recipe.method)}${recipe.machine ? ` · ${esc(recipe.machine)}` : ""} · ${recipe.inputs.length} inputs</small></span><span class="recipe-option-output-icons">${outputs.map(({ resource }, index) => iconMarkup(resource, outputIcons[index])).join("")}</span></button>`;
+      return `<button class="recipe-option" style="min-height:${minHeight}px" type="button" data-recipe="${esc(recipe.id)}"><span class="recipe-option-input-icons">${recipe.inputs.map((resource, index) => iconMarkup(resource, inputIcons[index])).join("")}</span><span class="recipe-option-copy"><span>${esc(potionMixName(recipe.id) ?? recipe.id)}</span><small>${esc(recipe.method)}${recipe.machine ? ` · ${esc(recipe.machine)}` : ""} · ${recipe.inputs.length} inputs</small></span><span class="recipe-option-output-icons">${outputs.map(({ resource }, index) => iconMarkup(resource, outputIcons[index])).join("")}</span></button>`;
     }).join("") || `<p>No matching recipes</p>`;
     $("#recipe-options").querySelectorAll<HTMLButtonElement>("[data-recipe]").forEach((button) => button.addEventListener("click", () => {
       const recipe = recipeOptions.find(({ id }) => id === button.dataset.recipe);

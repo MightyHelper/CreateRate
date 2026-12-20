@@ -12,6 +12,7 @@ import { rasterizeModel } from "./model-raster.ts";
 import type { RasterModel, RasterTriangle } from "./model-raster.ts";
 import { flowWarningText, formatNumber, rateText, rateUnitsFor } from "./rate-display.ts";
 import { machineCountDisplay, processQuantityDisplay, stressQuantity, unknownMachineCount } from "./quantity-display.ts";
+import { potionMixName } from "./recipe-name.ts";
 
 const $ = <T extends Element>(selector: string) => document.querySelector<T>(selector)!;
 
@@ -908,7 +909,7 @@ function connectionPath(from: CanvasPoint, to: CanvasPoint, returnLaneY?: number
   return `M ${from.x} ${from.y} C ${control1.x} ${control1.y}, ${control2.x} ${control2.y}, ${to.x} ${to.y}`;
 }
 function probabilityText(chance: number): string { return `${formatNumber(chance <= 1 ? chance * 100 : chance)}%`; }
-function short(id: string): string { return id.split(":").at(-1)!.replaceAll("_", " "); }
+function short(id: string): string { return potionMixName(id) ?? id.split(":").at(-1)!.replaceAll("_", " "); }
 function wrapProcessTitle(title: string, maxLength = 30): string[] {
   const lines: string[] = [];
   let line = "";

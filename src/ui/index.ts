@@ -58,6 +58,7 @@ import { normalizeRateDisplayOverrides } from "../core/rate-units.ts";
 import { cancelDrag, createGestureFramework, exceedsDragThreshold, HOLD_MS, isDoubleTap, isDraggingComponent, movedPositions, portGesture, gestureContextPath as resolveGestureContext } from "./gestures.ts";
 import type { GestureContext, GestureModality, GestureState, Tap } from "./gestures.ts";
 import type { ChainTargetRequest, ChainTargetResponse, ChainWorkerRequest } from "./recipe-chain-worker.ts";
+import { potionMixName } from "./recipe-name.ts";
 
 type Point = { x: number; y: number };
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
@@ -568,8 +569,8 @@ function configureChain(target: Resource) {
         chainTarget.route = data.route;
         const automatic = data.route.production?.producer.recipe.id;
         choice.replaceChildren(
-          new Option(automatic ? `Automatic · ${automatic}` : "Automatic · use as a raw input", ""),
-          ...data.options.map(({ id, method }) => new Option(`${id} · ${method}`, id)),
+          new Option(automatic ? `Automatic · ${potionMixName(automatic) ?? automatic}` : "Automatic · use as a raw input", ""),
+          ...data.options.map(({ id, method }) => new Option(`${potionMixName(id) ?? id} · ${method}`, id)),
         );
         choice.disabled = !data.options.length;
         $<HTMLButtonElement>("#chain-target-form button[type=submit]").disabled = false;
@@ -1690,7 +1691,7 @@ function toWorld(p: Point): Point { return { x: (p.x - view.x) / view.scale, y: 
 function center(): Point { return { x: svg.clientWidth / 2, y: svg.clientHeight / 2 }; }
 function midpoint(a: Point, b: Point): Point { return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; }
 function distance(a: Point, b: Point): number { return Math.hypot(a.x - b.x, a.y - b.y); }
-function short(id: string): string { return id.split(":").at(-1)!.replaceAll("_", " "); }
+function short(id: string): string { return potionMixName(id) ?? id.split(":").at(-1)!.replaceAll("_", " "); }
 function nextId(prefix: string): string {
   const id = typeof crypto.randomUUID === "function"
     ? crypto.randomUUID()

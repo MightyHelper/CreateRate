@@ -2,6 +2,7 @@
 """Export recipe and item/fluid tag JSON from Minecraft JARs and datapacks."""
 
 import argparse
+from collections import Counter
 import gzip
 from io import BytesIO
 import json
@@ -103,9 +104,14 @@ def vanilla_potion_mixes(minecraft_version, fluid_units_per_millibucket):
             "nbt": {"Bottle": "REGULAR", "Potion": f"minecraft:{potion}"},
         }
 
-    for index, (before, reagent, after) in enumerate(json.loads(table.read_text())["mixes"]):
+    mixes = json.loads(table.read_text())["mixes"]
+    routes = Counter((before, after) for before, _, after in mixes)
+    for before, reagent, after in mixes:
+        name = f"{after}_from_{before}"
+        if routes[before, after] > 1:
+            name += f"_with_{reagent}"
         yield {
-            "id": f"create:potion_mixing_vanilla_{index}",
+            "id": f"create:potion_mixing/{name}",
             "source": table.name,
             "recipe": {
                 "type": "create:mixing",

@@ -102,6 +102,9 @@ pickers.openRecipePicker("Add a process", [redstoneFilling], () => {});
 element("#recipe-search").value = "strength";
 element("#recipe-search").handlers.input({});
 assert.match(element("#recipe-options").innerHTML, /data-recipe="create:filling\/redstone"/, "Recipe search must match the input potion variant");
+const strengthMix = findRecipe("create:potion_mixing/strength_from_awkward")!;
+pickers.openRecipePicker("Produce potion", [strengthMix], () => {});
+assert.match(element("#recipe-options").innerHTML, /<span>Strength from Awkward<\/span>/);
 
 const pickerStyles = readFileSync(new URL("../src/ui.css", import.meta.url), "utf8");
 const stackedRecipePicker = /@media\s*\(max-width:\s*(\d+)px\)\s*\{\s*\.recipe-picker-body\s*\{\s*grid-template-columns:\s*1fr\s*;/;

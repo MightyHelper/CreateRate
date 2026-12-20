@@ -17,7 +17,7 @@ function run(args: string[], input?: string) {
 }
 
 test("the 1.20.1 regular potion table contains all 55 heated bucket mixes", () => {
-  const mixes = listRecipes().filter(({ id }) => /^create:potion_mixing_vanilla_\d+$/.test(id));
+  const mixes = listRecipes().filter(({ id }) => id.startsWith("create:potion_mixing/"));
   assert.equal(mixes.length, 55);
   for (const mix of mixes) {
     assert.equal(mix.method, "mixing");
@@ -31,8 +31,10 @@ test("the 1.20.1 regular potion table contains all 55 heated bucket mixes", () =
   }
   const result = run(["chain", "minecraft:redstone", "--target", "60", "--recipe", "create:filling/redstone"]);
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /create:potion_mixing_vanilla_48/);
-  assert.match(result.stdout, /create:potion_mixing_vanilla_9/);
+  assert.match(result.stdout, /create:potion_mixing\/strength_from_awkward/);
+  assert.match(result.stdout, /create:potion_mixing\/awkward_from_water/);
+  assert.ok(mixes.some(({ id }) => id === "create:potion_mixing/mundane_from_water_with_redstone"));
+  assert.ok(mixes.some(({ id }) => id === "create:potion_mixing/strong_strength_from_strength"));
   assert.match(result.stdout, /-> process-\d+ · minecraft:blaze_powder:/);
   assert.match(result.stdout, /-> process-\d+ · minecraft:nether_wart:/);
   assert.match(result.stdout, /raw input minecraft:water/);

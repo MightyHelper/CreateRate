@@ -239786,7 +239786,7 @@
       "active": true
     },
     {
-      "id": "create:potion_mixing_vanilla_0",
+      "id": "create:potion_mixing/mundane_from_water_with_glistering_melon_slice",
       "source": "vanilla-brewing-1.20.1.json",
       "recipe": {
         "type": "create:mixing",
@@ -239814,7 +239814,7 @@
       "active": true
     },
     {
-      "id": "create:potion_mixing_vanilla_1",
+      "id": "create:potion_mixing/mundane_from_water_with_ghast_tear",
       "source": "vanilla-brewing-1.20.1.json",
       "recipe": {
         "type": "create:mixing",
@@ -239842,7 +239842,7 @@
       "active": true
     },
     {
-      "id": "create:potion_mixing_vanilla_2",
+      "id": "create:potion_mixing/mundane_from_water_with_rabbit_foot",
       "source": "vanilla-brewing-1.20.1.json",
       "recipe": {
         "type": "create:mixing",
@@ -239870,7 +239870,7 @@
       "active": true
     },
     {
-      "id": "create:potion_mixing_vanilla_3",
+      "id": "create:potion_mixing/mundane_from_water_with_blaze_powder",
       "source": "vanilla-brewing-1.20.1.json",
       "recipe": {
         "type": "create:mixing",
@@ -239898,7 +239898,7 @@
       "active": true
     },
     {
-      "id": "create:potion_mixing_vanilla_4",
+      "id": "create:potion_mixing/mundane_from_water_with_spider_eye",
       "source": "vanilla-brewing-1.20.1.json",
       "recipe": {
         "type": "create:mixing",
@@ -239926,7 +239926,7 @@
       "active": true
     },
     {
-      "id": "create:potion_mixing_vanilla_5",
+      "id": "create:potion_mixing/mundane_from_water_with_sugar",
       "source": "vanilla-brewing-1.20.1.json",
       "recipe": {
         "type": "create:mixing",
@@ -239954,7 +239954,7 @@
       "active": true
     },
     {
-      "id": "create:potion_mixing_vanilla_6",
+      "id": "create:potion_mixing/mundane_from_water_with_magma_cream",
       "source": "vanilla-brewing-1.20.1.json",
       "recipe": {
         "type": "create:mixing",
@@ -239982,7 +239982,7 @@
       "active": true
     },
     {
-      "id": "create:potion_mixing_vanilla_7",
+      "id": "create:potion_mixing/thick_from_water",
       "source": "vanilla-brewing-1.20.1.json",
       "recipe": {
         "type": "create:mixing",
@@ -240010,7 +240010,7 @@
       "active": true
     },
     {
-      "id": "create:potion_mixing_vanilla_8",
+      "id": "create:potion_mixing/mundane_from_water_with_redstone",
       "source": "vanilla-brewing-1.20.1.json",
       "recipe": {
         "type": "create:mixing",
@@ -240038,7 +240038,7 @@
       "active": true
     },
     {
-      "id": "create:potion_mixing_vanilla_9",
+      "id": "create:potion_mixing/awkward_from_water",
       "source": "vanilla-brewing-1.20.1.json",
       "recipe": {
         "type": "create:mixing",
@@ -240066,7 +240066,7 @@
       "active": true
     },
     {
-      "id": "create:potion_mixing_vanilla_10",
+      "id": "create:potion_mixing/night_vision_from_awkward",
       "source": "vanilla-brewing-1.20.1.json",
       "recipe": {
         "type": "create:mixing",
@@ -240098,7 +240098,7 @@
       "active": true
     },
     {
-      "id": "create:potion_mixing_vanilla_11",
+      "id": "create:potion_mixing/long_night_vision_from_night_vision",
       "source": "vanilla-brewing-1.20.1.json",
       "recipe": {
         "type": "create:mixing",
@@ -240130,7 +240130,7 @@
       "active": true
     },
     {
-      "id": "create:potion_mixing_vanilla_12",
+      "id": "create:potion_mixing/invisibility_from_night_vision",
       "source": "vanilla-brewing-1.20.1.json",
       "recipe": {
         "type": "create:mixing",
@@ -240162,7 +240162,7 @@
       "active": true
     },
     {
-      "id": "create:potion_mixing_vanilla_13",
+      "id": "create:potion_mixing/long_invisibility_from_long_night_vision",
       "source": "vanilla-brewing-1.20.1.json",
       "recipe": {
         "type": "create:mixing",
@@ -240194,7 +240194,7 @@
       "active": true
     },
     {
-      "id": "create:potion_mixing_vanilla_14",
+      "id": "create:potion_mixing/long_invisibility_from_invisibility",
       "source": "vanilla-brewing-1.20.1.json",
       "recipe": {
         "type": "create:mixing",
@@ -240226,7 +240226,7 @@
       "active": true
     },
     {
-      "id": "create:potion_mixing_vanilla_15",
+      "id": "create:potion_mixing/fire_resistance_from_awkward",
       "source": "vanilla-brewing-1.20.1.json",
       "recipe": {
         "type": "create:mixing",
@@ -240258,7 +240258,7 @@
       "active": true
     },
     {
-      "id": "create:potion_mixing_vanilla_16",
+      "id": "create:potion_mixing/long_fire_resistance_from_fire_resistance",
       "source": "vanilla-brewing-1.20.1.json",
       "recipe": {
         "type": "create:mixing",
@@ -240290,7 +240290,7 @@
       "active": true
     },
     {
-      "id": "create:potion_mixing_vanilla_17",
+      "id": "create:potion_mixing/leaping_from_awkward",
       "source": "vanilla-brewing-1.20.1.json",
       "recipe": {
         "type": "create:mixing",
@@ -240322,7 +240322,7 @@
       "active": true
     },
     {
-      "id": "create:potion_mixing_vanilla_18",
+      "id": "create:potion_mixing/long_leaping_from_leaping",
       "source": "vanilla-brewing-1.20.1.json",
       "recipe": {
         "type": "create:mixing",
@@ -240354,7 +240354,7 @@
       "active": true
     },
     {
-      "id": "create:potion_mixing_vanilla_19",
+      "id": "create:potion_mixing/strong_leaping_from_leaping",
       "source": "vanilla-brewing-1.20.1.json",
       "recipe": {
         "type": "create:mixing",
@@ -240386,7 +240386,7 @@
       "active": true
     },
     {
-      "id": "create:potion_mixing_vanilla_20",
+      "id": "create:potion_mixing/slowness_from_leaping",
       "source": "vanilla-brewing-1.20.1.json",
       "recipe": {
         "type": "create:mixing",
@@ -240418,7 +240418,7 @@
       "active": true
     },
     {
-      "id": "create:potion_mixing_vanilla_21",
+      "id": "create:potion_mixing/long_slowness_from_long_leaping",
       "source": "vanilla-brewing-1.20.1.json",
       "recipe": {
         "type": "create:mixing",
@@ -240450,7 +240450,7 @@
       "active": true
     },
     {
-      "id": "create:potion_mixing_vanilla_22",
+      "id": "create:potion_mixing/long_slowness_from_slowness",
       "source": "vanilla-brewing-1.20.1.json",
       "recipe": {
         "type": "create:mixing",
@@ -240482,7 +240482,7 @@
       "active": true
     },
     {
-      "id": "create:potion_mixing_vanilla_23",
+      "id": "create:potion_mixing/strong_slowness_from_slowness",
       "source": "vanilla-brewing-1.20.1.json",
       "recipe": {
         "type": "create:mixing",
@@ -240514,7 +240514,7 @@
       "active": true
     },
     {
-      "id": "create:potion_mixing_vanilla_24",
+      "id": "create:potion_mixing/turtle_master_from_awkward",
       "source": "vanilla-brewing-1.20.1.json",
       "recipe": {
         "type": "create:mixing",
@@ -240546,7 +240546,7 @@
       "active": true
     },
     {
-      "id": "create:potion_mixing_vanilla_25",
+      "id": "create:potion_mixing/long_turtle_master_from_turtle_master",
       "source": "vanilla-brewing-1.20.1.json",
       "recipe": {
         "type": "create:mixing",
@@ -240578,7 +240578,7 @@
       "active": true
     },
     {
-      "id": "create:potion_mixing_vanilla_26",
+      "id": "create:potion_mixing/strong_turtle_master_from_turtle_master",
       "source": "vanilla-brewing-1.20.1.json",
       "recipe": {
         "type": "create:mixing",
@@ -240610,7 +240610,7 @@
       "active": true
     },
     {
-      "id": "create:potion_mixing_vanilla_27",
+      "id": "create:potion_mixing/slowness_from_swiftness",
       "source": "vanilla-brewing-1.20.1.json",
       "recipe": {
         "type": "create:mixing",
@@ -240642,7 +240642,7 @@
       "active": true
     },
     {
-      "id": "create:potion_mixing_vanilla_28",
+      "id": "create:potion_mixing/long_slowness_from_long_swiftness",
       "source": "vanilla-brewing-1.20.1.json",
       "recipe": {
         "type": "create:mixing",
@@ -240674,7 +240674,7 @@
       "active": true
     },
     {
-      "id": "create:potion_mixing_vanilla_29",
+      "id": "create:potion_mixing/swiftness_from_awkward",
       "source": "vanilla-brewing-1.20.1.json",
       "recipe": {
         "type": "create:mixing",
@@ -240706,7 +240706,7 @@
       "active": true
     },
     {
-      "id": "create:potion_mixing_vanilla_30",
+      "id": "create:potion_mixing/long_swiftness_from_swiftness",
       "source": "vanilla-brewing-1.20.1.json",
       "recipe": {
         "type": "create:mixing",
@@ -240738,7 +240738,7 @@
       "active": true
     },
     {
-      "id": "create:potion_mixing_vanilla_31",
+      "id": "create:potion_mixing/strong_swiftness_from_swiftness",
       "source": "vanilla-brewing-1.20.1.json",
       "recipe": {
         "type": "create:mixing",
@@ -240770,7 +240770,7 @@
       "active": true
     },
     {
-      "id": "create:potion_mixing_vanilla_32",
+      "id": "create:potion_mixing/water_breathing_from_awkward",
       "source": "vanilla-brewing-1.20.1.json",
       "recipe": {
         "type": "create:mixing",
@@ -240802,7 +240802,7 @@
       "active": true
     },
     {
-      "id": "create:potion_mixing_vanilla_33",
+      "id": "create:potion_mixing/long_water_breathing_from_water_breathing",
       "source": "vanilla-brewing-1.20.1.json",
       "recipe": {
         "type": "create:mixing",
@@ -240834,7 +240834,7 @@
       "active": true
     },
     {
-      "id": "create:potion_mixing_vanilla_34",
+      "id": "create:potion_mixing/healing_from_awkward",
       "source": "vanilla-brewing-1.20.1.json",
       "recipe": {
         "type": "create:mixing",
@@ -240866,7 +240866,7 @@
       "active": true
     },
     {
-      "id": "create:potion_mixing_vanilla_35",
+      "id": "create:potion_mixing/strong_healing_from_healing",
       "source": "vanilla-brewing-1.20.1.json",
       "recipe": {
         "type": "create:mixing",
@@ -240898,7 +240898,7 @@
       "active": true
     },
     {
-      "id": "create:potion_mixing_vanilla_36",
+      "id": "create:potion_mixing/harming_from_healing",
       "source": "vanilla-brewing-1.20.1.json",
       "recipe": {
         "type": "create:mixing",
@@ -240930,7 +240930,7 @@
       "active": true
     },
     {
-      "id": "create:potion_mixing_vanilla_37",
+      "id": "create:potion_mixing/strong_harming_from_strong_healing",
       "source": "vanilla-brewing-1.20.1.json",
       "recipe": {
         "type": "create:mixing",
@@ -240962,7 +240962,7 @@
       "active": true
     },
     {
-      "id": "create:potion_mixing_vanilla_38",
+      "id": "create:potion_mixing/strong_harming_from_harming",
       "source": "vanilla-brewing-1.20.1.json",
       "recipe": {
         "type": "create:mixing",
@@ -240994,7 +240994,7 @@
       "active": true
     },
     {
-      "id": "create:potion_mixing_vanilla_39",
+      "id": "create:potion_mixing/harming_from_poison",
       "source": "vanilla-brewing-1.20.1.json",
       "recipe": {
         "type": "create:mixing",
@@ -241026,7 +241026,7 @@
       "active": true
     },
     {
-      "id": "create:potion_mixing_vanilla_40",
+      "id": "create:potion_mixing/harming_from_long_poison",
       "source": "vanilla-brewing-1.20.1.json",
       "recipe": {
         "type": "create:mixing",
@@ -241058,7 +241058,7 @@
       "active": true
     },
     {
-      "id": "create:potion_mixing_vanilla_41",
+      "id": "create:potion_mixing/strong_harming_from_strong_poison",
       "source": "vanilla-brewing-1.20.1.json",
       "recipe": {
         "type": "create:mixing",
@@ -241090,7 +241090,7 @@
       "active": true
     },
     {
-      "id": "create:potion_mixing_vanilla_42",
+      "id": "create:potion_mixing/poison_from_awkward",
       "source": "vanilla-brewing-1.20.1.json",
       "recipe": {
         "type": "create:mixing",
@@ -241122,7 +241122,7 @@
       "active": true
     },
     {
-      "id": "create:potion_mixing_vanilla_43",
+      "id": "create:potion_mixing/long_poison_from_poison",
       "source": "vanilla-brewing-1.20.1.json",
       "recipe": {
         "type": "create:mixing",
@@ -241154,7 +241154,7 @@
       "active": true
     },
     {
-      "id": "create:potion_mixing_vanilla_44",
+      "id": "create:potion_mixing/strong_poison_from_poison",
       "source": "vanilla-brewing-1.20.1.json",
       "recipe": {
         "type": "create:mixing",
@@ -241186,7 +241186,7 @@
       "active": true
     },
     {
-      "id": "create:potion_mixing_vanilla_45",
+      "id": "create:potion_mixing/regeneration_from_awkward",
       "source": "vanilla-brewing-1.20.1.json",
       "recipe": {
         "type": "create:mixing",
@@ -241218,7 +241218,7 @@
       "active": true
     },
     {
-      "id": "create:potion_mixing_vanilla_46",
+      "id": "create:potion_mixing/long_regeneration_from_regeneration",
       "source": "vanilla-brewing-1.20.1.json",
       "recipe": {
         "type": "create:mixing",
@@ -241250,7 +241250,7 @@
       "active": true
     },
     {
-      "id": "create:potion_mixing_vanilla_47",
+      "id": "create:potion_mixing/strong_regeneration_from_regeneration",
       "source": "vanilla-brewing-1.20.1.json",
       "recipe": {
         "type": "create:mixing",
@@ -241282,7 +241282,7 @@
       "active": true
     },
     {
-      "id": "create:potion_mixing_vanilla_48",
+      "id": "create:potion_mixing/strength_from_awkward",
       "source": "vanilla-brewing-1.20.1.json",
       "recipe": {
         "type": "create:mixing",
@@ -241314,7 +241314,7 @@
       "active": true
     },
     {
-      "id": "create:potion_mixing_vanilla_49",
+      "id": "create:potion_mixing/long_strength_from_strength",
       "source": "vanilla-brewing-1.20.1.json",
       "recipe": {
         "type": "create:mixing",
@@ -241346,7 +241346,7 @@
       "active": true
     },
     {
-      "id": "create:potion_mixing_vanilla_50",
+      "id": "create:potion_mixing/strong_strength_from_strength",
       "source": "vanilla-brewing-1.20.1.json",
       "recipe": {
         "type": "create:mixing",
@@ -241378,7 +241378,7 @@
       "active": true
     },
     {
-      "id": "create:potion_mixing_vanilla_51",
+      "id": "create:potion_mixing/weakness_from_water",
       "source": "vanilla-brewing-1.20.1.json",
       "recipe": {
         "type": "create:mixing",
@@ -241406,7 +241406,7 @@
       "active": true
     },
     {
-      "id": "create:potion_mixing_vanilla_52",
+      "id": "create:potion_mixing/long_weakness_from_weakness",
       "source": "vanilla-brewing-1.20.1.json",
       "recipe": {
         "type": "create:mixing",
@@ -241438,7 +241438,7 @@
       "active": true
     },
     {
-      "id": "create:potion_mixing_vanilla_53",
+      "id": "create:potion_mixing/slow_falling_from_awkward",
       "source": "vanilla-brewing-1.20.1.json",
       "recipe": {
         "type": "create:mixing",
@@ -241470,7 +241470,7 @@
       "active": true
     },
     {
-      "id": "create:potion_mixing_vanilla_54",
+      "id": "create:potion_mixing/long_slow_falling_from_slow_falling",
       "source": "vanilla-brewing-1.20.1.json",
       "recipe": {
         "type": "create:mixing",
