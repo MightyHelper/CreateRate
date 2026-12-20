@@ -52,6 +52,13 @@ def main() -> None:
 
     item_tags = resolve_tags(tag_values["items"])
     fluid_tags = resolve_tags(tag_values["fluids"])
+    fluid_units_per_millibucket = args.fluid_units_per_millibucket
+    if fluid_units_per_millibucket is None:
+        fluid_units_per_millibucket = 81 if "fabric-api" in mods else 1
+    if "create" in mods:
+        for entry in vanilla_potion_mixes(args.minecraft_version, fluid_units_per_millibucket):
+            recipes.setdefault(entry["id"], entry)
+
     machine_models = resolve_models(raw_models, raw_model_assets)
     item_ids = collect_recipe_item_ids(recipes.values()) | {item for members in item_tags.values() for item in members}
     item_model_ids = {item_id: item_model_id(item_id) for item_id in item_ids if item_model_path(item_id) in raw_models}
@@ -60,10 +67,6 @@ def main() -> None:
     for entry in recipes.values():
         active = recipe_conditions(entry["recipe"], mods, item_tags, fluid_tags)
         entry["active"] = active
-    fluid_units_per_millibucket = args.fluid_units_per_millibucket
-    if fluid_units_per_millibucket is None:
-        fluid_units_per_millibucket = 81 if "fabric-api" in mods else 1
-
     args.item_model_ids_output.parent.mkdir(parents=True, exist_ok=True)
     args.item_model_ids_output.write_text(json.dumps(item_model_ids, separators=(",", ":")))
     args.item_models_output.parent.mkdir(parents=True, exist_ok=True)
@@ -83,6 +86,34 @@ def main() -> None:
         "modIds": sorted(mods),
     }, sys.stdout, indent=2)
     print()
+
+
+def vanilla_potion_mixes(minecraft_version, fluid_units_per_millibucket):
+    if minecraft_version != "1.20.1":
+        return
+    table = Path(__file__).resolve().parents[1] / "data" / "vanilla-brewing-1.20.1.json"
+    bucket = int(1000 * fluid_units_per_millibucket)
+
+    def potion_fluid(potion):
+        if potion == "water":
+            return {"fluid": "minecraft:water", "amount": bucket}
+        return {
+            "fluid": "create:potion",
+            "amount": bucket,
+            "nbt": {"Bottle": "REGULAR", "Potion": f"minecraft:{potion}"},
+        }
+
+    for index, (before, reagent, after) in enumerate(json.loads(table.read_text())["mixes"]):
+        yield {
+            "id": f"create:potion_mixing_vanilla_{index}",
+            "source": table.name,
+            "recipe": {
+                "type": "create:mixing",
+                "ingredients": [{"item": f"minecraft:{reagent}"}, potion_fluid(before)],
+                "results": [potion_fluid(after)],
+                "heatRequirement": "heated",
+            },
+        }
 
 
 def read_source(source: Path, icon_dir: Path):

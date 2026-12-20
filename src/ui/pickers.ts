@@ -129,7 +129,8 @@ export function createPickers(dependencies: Dependencies) {
   function renderRecipes() {
     const terms = $("#recipe-search").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const matching = recipeOptions.filter((recipe) => {
-      const text = `${recipe.id} ${recipe.method} ${recipe.method === "splashing" ? "washing" : ""} ${recipe.machine ?? ""} ${recipe.inputs.map((input) => input.id).join(" ")} ${(recipe.outputs ?? [{ resource: recipe.output, amount: recipe.outputAmount }]).map((output) => output.resource.id).join(" ")}`.toLowerCase();
+      const resources = [...recipe.inputs, ...recipeOutputPorts(recipe).map(({ resource }) => resource)];
+      const text = `${recipe.id} ${recipe.method} ${recipe.method === "splashing" ? "washing" : ""} ${recipe.machine ?? ""} ${resources.map(resourceKey).join(" ")}`.toLowerCase();
       return terms.every((term) => text.includes(term));
     });
     const list = matching.slice(0, recipeLimit);

@@ -239784,6 +239784,1722 @@
         }
       },
       "active": true
+    },
+    {
+      "id": "create:potion_mixing_vanilla_0",
+      "source": "vanilla-brewing-1.20.1.json",
+      "recipe": {
+        "type": "create:mixing",
+        "ingredients": [
+          {
+            "item": "minecraft:glistering_melon_slice"
+          },
+          {
+            "fluid": "minecraft:water",
+            "amount": 81000
+          }
+        ],
+        "results": [
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:mundane"
+            }
+          }
+        ],
+        "heatRequirement": "heated"
+      },
+      "active": true
+    },
+    {
+      "id": "create:potion_mixing_vanilla_1",
+      "source": "vanilla-brewing-1.20.1.json",
+      "recipe": {
+        "type": "create:mixing",
+        "ingredients": [
+          {
+            "item": "minecraft:ghast_tear"
+          },
+          {
+            "fluid": "minecraft:water",
+            "amount": 81000
+          }
+        ],
+        "results": [
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:mundane"
+            }
+          }
+        ],
+        "heatRequirement": "heated"
+      },
+      "active": true
+    },
+    {
+      "id": "create:potion_mixing_vanilla_2",
+      "source": "vanilla-brewing-1.20.1.json",
+      "recipe": {
+        "type": "create:mixing",
+        "ingredients": [
+          {
+            "item": "minecraft:rabbit_foot"
+          },
+          {
+            "fluid": "minecraft:water",
+            "amount": 81000
+          }
+        ],
+        "results": [
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:mundane"
+            }
+          }
+        ],
+        "heatRequirement": "heated"
+      },
+      "active": true
+    },
+    {
+      "id": "create:potion_mixing_vanilla_3",
+      "source": "vanilla-brewing-1.20.1.json",
+      "recipe": {
+        "type": "create:mixing",
+        "ingredients": [
+          {
+            "item": "minecraft:blaze_powder"
+          },
+          {
+            "fluid": "minecraft:water",
+            "amount": 81000
+          }
+        ],
+        "results": [
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:mundane"
+            }
+          }
+        ],
+        "heatRequirement": "heated"
+      },
+      "active": true
+    },
+    {
+      "id": "create:potion_mixing_vanilla_4",
+      "source": "vanilla-brewing-1.20.1.json",
+      "recipe": {
+        "type": "create:mixing",
+        "ingredients": [
+          {
+            "item": "minecraft:spider_eye"
+          },
+          {
+            "fluid": "minecraft:water",
+            "amount": 81000
+          }
+        ],
+        "results": [
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:mundane"
+            }
+          }
+        ],
+        "heatRequirement": "heated"
+      },
+      "active": true
+    },
+    {
+      "id": "create:potion_mixing_vanilla_5",
+      "source": "vanilla-brewing-1.20.1.json",
+      "recipe": {
+        "type": "create:mixing",
+        "ingredients": [
+          {
+            "item": "minecraft:sugar"
+          },
+          {
+            "fluid": "minecraft:water",
+            "amount": 81000
+          }
+        ],
+        "results": [
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:mundane"
+            }
+          }
+        ],
+        "heatRequirement": "heated"
+      },
+      "active": true
+    },
+    {
+      "id": "create:potion_mixing_vanilla_6",
+      "source": "vanilla-brewing-1.20.1.json",
+      "recipe": {
+        "type": "create:mixing",
+        "ingredients": [
+          {
+            "item": "minecraft:magma_cream"
+          },
+          {
+            "fluid": "minecraft:water",
+            "amount": 81000
+          }
+        ],
+        "results": [
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:mundane"
+            }
+          }
+        ],
+        "heatRequirement": "heated"
+      },
+      "active": true
+    },
+    {
+      "id": "create:potion_mixing_vanilla_7",
+      "source": "vanilla-brewing-1.20.1.json",
+      "recipe": {
+        "type": "create:mixing",
+        "ingredients": [
+          {
+            "item": "minecraft:glowstone_dust"
+          },
+          {
+            "fluid": "minecraft:water",
+            "amount": 81000
+          }
+        ],
+        "results": [
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:thick"
+            }
+          }
+        ],
+        "heatRequirement": "heated"
+      },
+      "active": true
+    },
+    {
+      "id": "create:potion_mixing_vanilla_8",
+      "source": "vanilla-brewing-1.20.1.json",
+      "recipe": {
+        "type": "create:mixing",
+        "ingredients": [
+          {
+            "item": "minecraft:redstone"
+          },
+          {
+            "fluid": "minecraft:water",
+            "amount": 81000
+          }
+        ],
+        "results": [
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:mundane"
+            }
+          }
+        ],
+        "heatRequirement": "heated"
+      },
+      "active": true
+    },
+    {
+      "id": "create:potion_mixing_vanilla_9",
+      "source": "vanilla-brewing-1.20.1.json",
+      "recipe": {
+        "type": "create:mixing",
+        "ingredients": [
+          {
+            "item": "minecraft:nether_wart"
+          },
+          {
+            "fluid": "minecraft:water",
+            "amount": 81000
+          }
+        ],
+        "results": [
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:awkward"
+            }
+          }
+        ],
+        "heatRequirement": "heated"
+      },
+      "active": true
+    },
+    {
+      "id": "create:potion_mixing_vanilla_10",
+      "source": "vanilla-brewing-1.20.1.json",
+      "recipe": {
+        "type": "create:mixing",
+        "ingredients": [
+          {
+            "item": "minecraft:golden_carrot"
+          },
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:awkward"
+            }
+          }
+        ],
+        "results": [
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:night_vision"
+            }
+          }
+        ],
+        "heatRequirement": "heated"
+      },
+      "active": true
+    },
+    {
+      "id": "create:potion_mixing_vanilla_11",
+      "source": "vanilla-brewing-1.20.1.json",
+      "recipe": {
+        "type": "create:mixing",
+        "ingredients": [
+          {
+            "item": "minecraft:redstone"
+          },
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:night_vision"
+            }
+          }
+        ],
+        "results": [
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:long_night_vision"
+            }
+          }
+        ],
+        "heatRequirement": "heated"
+      },
+      "active": true
+    },
+    {
+      "id": "create:potion_mixing_vanilla_12",
+      "source": "vanilla-brewing-1.20.1.json",
+      "recipe": {
+        "type": "create:mixing",
+        "ingredients": [
+          {
+            "item": "minecraft:fermented_spider_eye"
+          },
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:night_vision"
+            }
+          }
+        ],
+        "results": [
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:invisibility"
+            }
+          }
+        ],
+        "heatRequirement": "heated"
+      },
+      "active": true
+    },
+    {
+      "id": "create:potion_mixing_vanilla_13",
+      "source": "vanilla-brewing-1.20.1.json",
+      "recipe": {
+        "type": "create:mixing",
+        "ingredients": [
+          {
+            "item": "minecraft:fermented_spider_eye"
+          },
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:long_night_vision"
+            }
+          }
+        ],
+        "results": [
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:long_invisibility"
+            }
+          }
+        ],
+        "heatRequirement": "heated"
+      },
+      "active": true
+    },
+    {
+      "id": "create:potion_mixing_vanilla_14",
+      "source": "vanilla-brewing-1.20.1.json",
+      "recipe": {
+        "type": "create:mixing",
+        "ingredients": [
+          {
+            "item": "minecraft:redstone"
+          },
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:invisibility"
+            }
+          }
+        ],
+        "results": [
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:long_invisibility"
+            }
+          }
+        ],
+        "heatRequirement": "heated"
+      },
+      "active": true
+    },
+    {
+      "id": "create:potion_mixing_vanilla_15",
+      "source": "vanilla-brewing-1.20.1.json",
+      "recipe": {
+        "type": "create:mixing",
+        "ingredients": [
+          {
+            "item": "minecraft:magma_cream"
+          },
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:awkward"
+            }
+          }
+        ],
+        "results": [
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:fire_resistance"
+            }
+          }
+        ],
+        "heatRequirement": "heated"
+      },
+      "active": true
+    },
+    {
+      "id": "create:potion_mixing_vanilla_16",
+      "source": "vanilla-brewing-1.20.1.json",
+      "recipe": {
+        "type": "create:mixing",
+        "ingredients": [
+          {
+            "item": "minecraft:redstone"
+          },
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:fire_resistance"
+            }
+          }
+        ],
+        "results": [
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:long_fire_resistance"
+            }
+          }
+        ],
+        "heatRequirement": "heated"
+      },
+      "active": true
+    },
+    {
+      "id": "create:potion_mixing_vanilla_17",
+      "source": "vanilla-brewing-1.20.1.json",
+      "recipe": {
+        "type": "create:mixing",
+        "ingredients": [
+          {
+            "item": "minecraft:rabbit_foot"
+          },
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:awkward"
+            }
+          }
+        ],
+        "results": [
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:leaping"
+            }
+          }
+        ],
+        "heatRequirement": "heated"
+      },
+      "active": true
+    },
+    {
+      "id": "create:potion_mixing_vanilla_18",
+      "source": "vanilla-brewing-1.20.1.json",
+      "recipe": {
+        "type": "create:mixing",
+        "ingredients": [
+          {
+            "item": "minecraft:redstone"
+          },
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:leaping"
+            }
+          }
+        ],
+        "results": [
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:long_leaping"
+            }
+          }
+        ],
+        "heatRequirement": "heated"
+      },
+      "active": true
+    },
+    {
+      "id": "create:potion_mixing_vanilla_19",
+      "source": "vanilla-brewing-1.20.1.json",
+      "recipe": {
+        "type": "create:mixing",
+        "ingredients": [
+          {
+            "item": "minecraft:glowstone_dust"
+          },
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:leaping"
+            }
+          }
+        ],
+        "results": [
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:strong_leaping"
+            }
+          }
+        ],
+        "heatRequirement": "heated"
+      },
+      "active": true
+    },
+    {
+      "id": "create:potion_mixing_vanilla_20",
+      "source": "vanilla-brewing-1.20.1.json",
+      "recipe": {
+        "type": "create:mixing",
+        "ingredients": [
+          {
+            "item": "minecraft:fermented_spider_eye"
+          },
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:leaping"
+            }
+          }
+        ],
+        "results": [
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:slowness"
+            }
+          }
+        ],
+        "heatRequirement": "heated"
+      },
+      "active": true
+    },
+    {
+      "id": "create:potion_mixing_vanilla_21",
+      "source": "vanilla-brewing-1.20.1.json",
+      "recipe": {
+        "type": "create:mixing",
+        "ingredients": [
+          {
+            "item": "minecraft:fermented_spider_eye"
+          },
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:long_leaping"
+            }
+          }
+        ],
+        "results": [
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:long_slowness"
+            }
+          }
+        ],
+        "heatRequirement": "heated"
+      },
+      "active": true
+    },
+    {
+      "id": "create:potion_mixing_vanilla_22",
+      "source": "vanilla-brewing-1.20.1.json",
+      "recipe": {
+        "type": "create:mixing",
+        "ingredients": [
+          {
+            "item": "minecraft:redstone"
+          },
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:slowness"
+            }
+          }
+        ],
+        "results": [
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:long_slowness"
+            }
+          }
+        ],
+        "heatRequirement": "heated"
+      },
+      "active": true
+    },
+    {
+      "id": "create:potion_mixing_vanilla_23",
+      "source": "vanilla-brewing-1.20.1.json",
+      "recipe": {
+        "type": "create:mixing",
+        "ingredients": [
+          {
+            "item": "minecraft:glowstone_dust"
+          },
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:slowness"
+            }
+          }
+        ],
+        "results": [
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:strong_slowness"
+            }
+          }
+        ],
+        "heatRequirement": "heated"
+      },
+      "active": true
+    },
+    {
+      "id": "create:potion_mixing_vanilla_24",
+      "source": "vanilla-brewing-1.20.1.json",
+      "recipe": {
+        "type": "create:mixing",
+        "ingredients": [
+          {
+            "item": "minecraft:turtle_helmet"
+          },
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:awkward"
+            }
+          }
+        ],
+        "results": [
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:turtle_master"
+            }
+          }
+        ],
+        "heatRequirement": "heated"
+      },
+      "active": true
+    },
+    {
+      "id": "create:potion_mixing_vanilla_25",
+      "source": "vanilla-brewing-1.20.1.json",
+      "recipe": {
+        "type": "create:mixing",
+        "ingredients": [
+          {
+            "item": "minecraft:redstone"
+          },
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:turtle_master"
+            }
+          }
+        ],
+        "results": [
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:long_turtle_master"
+            }
+          }
+        ],
+        "heatRequirement": "heated"
+      },
+      "active": true
+    },
+    {
+      "id": "create:potion_mixing_vanilla_26",
+      "source": "vanilla-brewing-1.20.1.json",
+      "recipe": {
+        "type": "create:mixing",
+        "ingredients": [
+          {
+            "item": "minecraft:glowstone_dust"
+          },
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:turtle_master"
+            }
+          }
+        ],
+        "results": [
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:strong_turtle_master"
+            }
+          }
+        ],
+        "heatRequirement": "heated"
+      },
+      "active": true
+    },
+    {
+      "id": "create:potion_mixing_vanilla_27",
+      "source": "vanilla-brewing-1.20.1.json",
+      "recipe": {
+        "type": "create:mixing",
+        "ingredients": [
+          {
+            "item": "minecraft:fermented_spider_eye"
+          },
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:swiftness"
+            }
+          }
+        ],
+        "results": [
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:slowness"
+            }
+          }
+        ],
+        "heatRequirement": "heated"
+      },
+      "active": true
+    },
+    {
+      "id": "create:potion_mixing_vanilla_28",
+      "source": "vanilla-brewing-1.20.1.json",
+      "recipe": {
+        "type": "create:mixing",
+        "ingredients": [
+          {
+            "item": "minecraft:fermented_spider_eye"
+          },
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:long_swiftness"
+            }
+          }
+        ],
+        "results": [
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:long_slowness"
+            }
+          }
+        ],
+        "heatRequirement": "heated"
+      },
+      "active": true
+    },
+    {
+      "id": "create:potion_mixing_vanilla_29",
+      "source": "vanilla-brewing-1.20.1.json",
+      "recipe": {
+        "type": "create:mixing",
+        "ingredients": [
+          {
+            "item": "minecraft:sugar"
+          },
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:awkward"
+            }
+          }
+        ],
+        "results": [
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:swiftness"
+            }
+          }
+        ],
+        "heatRequirement": "heated"
+      },
+      "active": true
+    },
+    {
+      "id": "create:potion_mixing_vanilla_30",
+      "source": "vanilla-brewing-1.20.1.json",
+      "recipe": {
+        "type": "create:mixing",
+        "ingredients": [
+          {
+            "item": "minecraft:redstone"
+          },
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:swiftness"
+            }
+          }
+        ],
+        "results": [
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:long_swiftness"
+            }
+          }
+        ],
+        "heatRequirement": "heated"
+      },
+      "active": true
+    },
+    {
+      "id": "create:potion_mixing_vanilla_31",
+      "source": "vanilla-brewing-1.20.1.json",
+      "recipe": {
+        "type": "create:mixing",
+        "ingredients": [
+          {
+            "item": "minecraft:glowstone_dust"
+          },
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:swiftness"
+            }
+          }
+        ],
+        "results": [
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:strong_swiftness"
+            }
+          }
+        ],
+        "heatRequirement": "heated"
+      },
+      "active": true
+    },
+    {
+      "id": "create:potion_mixing_vanilla_32",
+      "source": "vanilla-brewing-1.20.1.json",
+      "recipe": {
+        "type": "create:mixing",
+        "ingredients": [
+          {
+            "item": "minecraft:pufferfish"
+          },
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:awkward"
+            }
+          }
+        ],
+        "results": [
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:water_breathing"
+            }
+          }
+        ],
+        "heatRequirement": "heated"
+      },
+      "active": true
+    },
+    {
+      "id": "create:potion_mixing_vanilla_33",
+      "source": "vanilla-brewing-1.20.1.json",
+      "recipe": {
+        "type": "create:mixing",
+        "ingredients": [
+          {
+            "item": "minecraft:redstone"
+          },
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:water_breathing"
+            }
+          }
+        ],
+        "results": [
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:long_water_breathing"
+            }
+          }
+        ],
+        "heatRequirement": "heated"
+      },
+      "active": true
+    },
+    {
+      "id": "create:potion_mixing_vanilla_34",
+      "source": "vanilla-brewing-1.20.1.json",
+      "recipe": {
+        "type": "create:mixing",
+        "ingredients": [
+          {
+            "item": "minecraft:glistering_melon_slice"
+          },
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:awkward"
+            }
+          }
+        ],
+        "results": [
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:healing"
+            }
+          }
+        ],
+        "heatRequirement": "heated"
+      },
+      "active": true
+    },
+    {
+      "id": "create:potion_mixing_vanilla_35",
+      "source": "vanilla-brewing-1.20.1.json",
+      "recipe": {
+        "type": "create:mixing",
+        "ingredients": [
+          {
+            "item": "minecraft:glowstone_dust"
+          },
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:healing"
+            }
+          }
+        ],
+        "results": [
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:strong_healing"
+            }
+          }
+        ],
+        "heatRequirement": "heated"
+      },
+      "active": true
+    },
+    {
+      "id": "create:potion_mixing_vanilla_36",
+      "source": "vanilla-brewing-1.20.1.json",
+      "recipe": {
+        "type": "create:mixing",
+        "ingredients": [
+          {
+            "item": "minecraft:fermented_spider_eye"
+          },
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:healing"
+            }
+          }
+        ],
+        "results": [
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:harming"
+            }
+          }
+        ],
+        "heatRequirement": "heated"
+      },
+      "active": true
+    },
+    {
+      "id": "create:potion_mixing_vanilla_37",
+      "source": "vanilla-brewing-1.20.1.json",
+      "recipe": {
+        "type": "create:mixing",
+        "ingredients": [
+          {
+            "item": "minecraft:fermented_spider_eye"
+          },
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:strong_healing"
+            }
+          }
+        ],
+        "results": [
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:strong_harming"
+            }
+          }
+        ],
+        "heatRequirement": "heated"
+      },
+      "active": true
+    },
+    {
+      "id": "create:potion_mixing_vanilla_38",
+      "source": "vanilla-brewing-1.20.1.json",
+      "recipe": {
+        "type": "create:mixing",
+        "ingredients": [
+          {
+            "item": "minecraft:glowstone_dust"
+          },
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:harming"
+            }
+          }
+        ],
+        "results": [
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:strong_harming"
+            }
+          }
+        ],
+        "heatRequirement": "heated"
+      },
+      "active": true
+    },
+    {
+      "id": "create:potion_mixing_vanilla_39",
+      "source": "vanilla-brewing-1.20.1.json",
+      "recipe": {
+        "type": "create:mixing",
+        "ingredients": [
+          {
+            "item": "minecraft:fermented_spider_eye"
+          },
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:poison"
+            }
+          }
+        ],
+        "results": [
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:harming"
+            }
+          }
+        ],
+        "heatRequirement": "heated"
+      },
+      "active": true
+    },
+    {
+      "id": "create:potion_mixing_vanilla_40",
+      "source": "vanilla-brewing-1.20.1.json",
+      "recipe": {
+        "type": "create:mixing",
+        "ingredients": [
+          {
+            "item": "minecraft:fermented_spider_eye"
+          },
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:long_poison"
+            }
+          }
+        ],
+        "results": [
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:harming"
+            }
+          }
+        ],
+        "heatRequirement": "heated"
+      },
+      "active": true
+    },
+    {
+      "id": "create:potion_mixing_vanilla_41",
+      "source": "vanilla-brewing-1.20.1.json",
+      "recipe": {
+        "type": "create:mixing",
+        "ingredients": [
+          {
+            "item": "minecraft:fermented_spider_eye"
+          },
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:strong_poison"
+            }
+          }
+        ],
+        "results": [
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:strong_harming"
+            }
+          }
+        ],
+        "heatRequirement": "heated"
+      },
+      "active": true
+    },
+    {
+      "id": "create:potion_mixing_vanilla_42",
+      "source": "vanilla-brewing-1.20.1.json",
+      "recipe": {
+        "type": "create:mixing",
+        "ingredients": [
+          {
+            "item": "minecraft:spider_eye"
+          },
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:awkward"
+            }
+          }
+        ],
+        "results": [
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:poison"
+            }
+          }
+        ],
+        "heatRequirement": "heated"
+      },
+      "active": true
+    },
+    {
+      "id": "create:potion_mixing_vanilla_43",
+      "source": "vanilla-brewing-1.20.1.json",
+      "recipe": {
+        "type": "create:mixing",
+        "ingredients": [
+          {
+            "item": "minecraft:redstone"
+          },
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:poison"
+            }
+          }
+        ],
+        "results": [
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:long_poison"
+            }
+          }
+        ],
+        "heatRequirement": "heated"
+      },
+      "active": true
+    },
+    {
+      "id": "create:potion_mixing_vanilla_44",
+      "source": "vanilla-brewing-1.20.1.json",
+      "recipe": {
+        "type": "create:mixing",
+        "ingredients": [
+          {
+            "item": "minecraft:glowstone_dust"
+          },
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:poison"
+            }
+          }
+        ],
+        "results": [
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:strong_poison"
+            }
+          }
+        ],
+        "heatRequirement": "heated"
+      },
+      "active": true
+    },
+    {
+      "id": "create:potion_mixing_vanilla_45",
+      "source": "vanilla-brewing-1.20.1.json",
+      "recipe": {
+        "type": "create:mixing",
+        "ingredients": [
+          {
+            "item": "minecraft:ghast_tear"
+          },
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:awkward"
+            }
+          }
+        ],
+        "results": [
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:regeneration"
+            }
+          }
+        ],
+        "heatRequirement": "heated"
+      },
+      "active": true
+    },
+    {
+      "id": "create:potion_mixing_vanilla_46",
+      "source": "vanilla-brewing-1.20.1.json",
+      "recipe": {
+        "type": "create:mixing",
+        "ingredients": [
+          {
+            "item": "minecraft:redstone"
+          },
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:regeneration"
+            }
+          }
+        ],
+        "results": [
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:long_regeneration"
+            }
+          }
+        ],
+        "heatRequirement": "heated"
+      },
+      "active": true
+    },
+    {
+      "id": "create:potion_mixing_vanilla_47",
+      "source": "vanilla-brewing-1.20.1.json",
+      "recipe": {
+        "type": "create:mixing",
+        "ingredients": [
+          {
+            "item": "minecraft:glowstone_dust"
+          },
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:regeneration"
+            }
+          }
+        ],
+        "results": [
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:strong_regeneration"
+            }
+          }
+        ],
+        "heatRequirement": "heated"
+      },
+      "active": true
+    },
+    {
+      "id": "create:potion_mixing_vanilla_48",
+      "source": "vanilla-brewing-1.20.1.json",
+      "recipe": {
+        "type": "create:mixing",
+        "ingredients": [
+          {
+            "item": "minecraft:blaze_powder"
+          },
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:awkward"
+            }
+          }
+        ],
+        "results": [
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:strength"
+            }
+          }
+        ],
+        "heatRequirement": "heated"
+      },
+      "active": true
+    },
+    {
+      "id": "create:potion_mixing_vanilla_49",
+      "source": "vanilla-brewing-1.20.1.json",
+      "recipe": {
+        "type": "create:mixing",
+        "ingredients": [
+          {
+            "item": "minecraft:redstone"
+          },
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:strength"
+            }
+          }
+        ],
+        "results": [
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:long_strength"
+            }
+          }
+        ],
+        "heatRequirement": "heated"
+      },
+      "active": true
+    },
+    {
+      "id": "create:potion_mixing_vanilla_50",
+      "source": "vanilla-brewing-1.20.1.json",
+      "recipe": {
+        "type": "create:mixing",
+        "ingredients": [
+          {
+            "item": "minecraft:glowstone_dust"
+          },
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:strength"
+            }
+          }
+        ],
+        "results": [
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:strong_strength"
+            }
+          }
+        ],
+        "heatRequirement": "heated"
+      },
+      "active": true
+    },
+    {
+      "id": "create:potion_mixing_vanilla_51",
+      "source": "vanilla-brewing-1.20.1.json",
+      "recipe": {
+        "type": "create:mixing",
+        "ingredients": [
+          {
+            "item": "minecraft:fermented_spider_eye"
+          },
+          {
+            "fluid": "minecraft:water",
+            "amount": 81000
+          }
+        ],
+        "results": [
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:weakness"
+            }
+          }
+        ],
+        "heatRequirement": "heated"
+      },
+      "active": true
+    },
+    {
+      "id": "create:potion_mixing_vanilla_52",
+      "source": "vanilla-brewing-1.20.1.json",
+      "recipe": {
+        "type": "create:mixing",
+        "ingredients": [
+          {
+            "item": "minecraft:redstone"
+          },
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:weakness"
+            }
+          }
+        ],
+        "results": [
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:long_weakness"
+            }
+          }
+        ],
+        "heatRequirement": "heated"
+      },
+      "active": true
+    },
+    {
+      "id": "create:potion_mixing_vanilla_53",
+      "source": "vanilla-brewing-1.20.1.json",
+      "recipe": {
+        "type": "create:mixing",
+        "ingredients": [
+          {
+            "item": "minecraft:phantom_membrane"
+          },
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:awkward"
+            }
+          }
+        ],
+        "results": [
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:slow_falling"
+            }
+          }
+        ],
+        "heatRequirement": "heated"
+      },
+      "active": true
+    },
+    {
+      "id": "create:potion_mixing_vanilla_54",
+      "source": "vanilla-brewing-1.20.1.json",
+      "recipe": {
+        "type": "create:mixing",
+        "ingredients": [
+          {
+            "item": "minecraft:redstone"
+          },
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:slow_falling"
+            }
+          }
+        ],
+        "results": [
+          {
+            "fluid": "create:potion",
+            "amount": 81000,
+            "nbt": {
+              "Bottle": "REGULAR",
+              "Potion": "minecraft:long_slow_falling"
+            }
+          }
+        ],
+        "heatRequirement": "heated"
+      },
+      "active": true
     }
   ],
   "itemTags": {
