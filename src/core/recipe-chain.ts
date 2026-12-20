@@ -59,6 +59,7 @@ export function createRecipeChainPlanner(recipes: Recipe[]) {
 
   function createRouteSearch(explicit?: Path) {
     const memo = new Map<string, SearchResult>();
+    const producersByPort = explicit ? new Map<string, Producer[]>() : automaticProducers;
     function search(wanted: Resource, ancestors: Resource[], budget: SearchBudget, parentInputs?: Ingredient[]): SearchResult {
       const key = resourceKey(wanted);
       const raw: Route = { cost: wanted.type === "fluid" ? 1 / 1000 : 1, nodes: 1 };
@@ -77,13 +78,13 @@ export function createRecipeChainPlanner(recipes: Recipe[]) {
       if (cached) return cached;
 
       const blocked = new Set(repeated);
-      let candidates = automaticProducers.get(portKey);
+      let candidates = producersByPort.get(portKey);
       if (!candidates) {
-        candidates = producers(wanted, parentInputs);
-        automaticProducers.set(portKey, candidates);
+        candidates = producers(wanted, parentInputs, explicit);
+        producersByPort.set(portKey, candidates);
       }
       const transformations = new Set<string>();
-      const choices = (explicit ? producers(wanted, parentInputs, explicit) : candidates).filter(({ recipe, resource, amount, outputCount, timed }) => {
+      const choices = candidates.filter(({ recipe, resource, amount, outputCount, timed }) => {
         if (explicit?.recipes.has(recipe.id)) return false;
         const outputKey = resourceKey(resource);
         if (ancestors.some((ancestor) => resourceKey(ancestor) === outputKey)) {
