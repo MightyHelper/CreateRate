@@ -101,6 +101,7 @@ type MachineData = Record<string, string>;
 
 const exported = JSON.parse(readFileSync(new URL("../data/modpack-recipes.json", import.meta.url), "utf8")) as ExportData;
 const customRecipes = JSON.parse(readFileSync(new URL("../data/custom-recipes.json", import.meta.url), "utf8")) as Recipe[];
+const customItemIcons = JSON.parse(readFileSync(new URL("../data/custom-item-icons.json", import.meta.url), "utf8")) as Record<string, string>;
 const itemModelIds = JSON.parse(readFileSync(new URL("../data/item-model-ids.json", import.meta.url), "utf8")) as Record<string, string>;
 const adaptations = JSON.parse(readFileSync(new URL("../data/adaptations.json", import.meta.url), "utf8")) as AdaptationData;
 const machineByType = JSON.parse(readFileSync(new URL("../data/machines.json", import.meta.url), "utf8")) as MachineData;
@@ -166,7 +167,7 @@ export function listResourceTags(): { itemTags: Record<string, string[]>; fluidT
 }
 
 export function listItemIcons(): Record<string, string> {
-  return exported.itemIcons ?? {};
+  return { ...exported.itemIcons, ...customItemIcons };
 }
 
 export function listItemAnimations(): Record<string, TextureAnimation> {
