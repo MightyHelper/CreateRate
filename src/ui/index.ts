@@ -235,8 +235,8 @@ loadBrowserRecipeCatalog().then((catalog) => {
   void loadBrowserItemModels().then((models) => {
     if (!models) return;
     itemModels = models;
-    render(false);
-    summaries.render();
+    renderCanvas(canvasState());
+    updateAnimationPlayback();
   });
 }).catch(() => setStatus("Could not load the generated recipe catalog; run make build"));
 

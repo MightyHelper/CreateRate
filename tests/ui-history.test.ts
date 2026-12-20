@@ -1,6 +1,7 @@
 import { strict as assert } from "node:assert";
 import { webcrypto } from "node:crypto";
 import { test } from "node:test";
+import { gzipSync } from "node:zlib";
 import { defaultBlazeFuelSettings } from "../src/core/blaze-burner-fuel.ts";
 import { createRecipeChainPlanner } from "../src/core/recipe-chain.ts";
 import { plantTransferYaml } from "../src/core/plant-transfer.ts";
@@ -21,12 +22,19 @@ class TestElement extends EventTarget {
   style = {};
   clientWidth = 1000;
   clientHeight = 700;
+  markupWrites = 0;
+  onMarkup?: () => void;
   private markup = "";
   private attributes = new Map<string, string>();
   private recipeButtons = new Map<string, TestElement>();
   constructor(readonly id = "") { super(); }
   get innerHTML() { return this.markup; }
-  set innerHTML(value: string) { this.markup = value; this.recipeButtons.clear(); }
+  set innerHTML(value: string) {
+    this.markup = value;
+    this.recipeButtons.clear();
+    this.markupWrites++;
+    this.onMarkup?.();
+  }
   setAttribute(name: string, value: string) { this.attributes.set(name, value); }
   getAttribute(name: string) { return name === "aria-controls" ? "bom-panel" : this.attributes.get(name) ?? null; }
   hasAttribute(name: string) { return this.attributes.has(name); }
@@ -74,6 +82,8 @@ const win = Object.assign(new EventTarget(), { innerWidth: 1000, innerHeight: 70
 const planner = createRecipeChainPlanner(recipes);
 let dropTarget: TestElement | null = null;
 let clipboard = "";
+let releaseItemModels!: (response: Response) => void;
+const itemModels = new Promise<Response>((resolve) => { releaseItemModels = resolve; });
 Object.defineProperty(globalThis, "navigator", { value: { clipboard: { readText: async () => clipboard } } });
 if (!globalThis.crypto) Object.defineProperty(globalThis, "crypto", { value: webcrypto });
 Object.assign(globalThis, {
@@ -100,7 +110,7 @@ Object.assign(globalThis, {
   requestAnimationFrame: () => 1,
   cancelAnimationFrame() {},
   matchMedia: () => ({ matches: false }),
-  fetch: async (path: string) => path === "build/browser-recipes.json" ? Response.json(recipes) : new Response(null, { status: 404 }),
+  fetch: async (path: string) => path === "build/browser-recipes.json" ? Response.json(recipes) : itemModels,
   localStorage: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value) },
   confirm: () => true,
 });
@@ -205,6 +215,17 @@ await edit("connect flow", toggleFlow);
 const flow = plant().connections.at(-1)!.id;
 await edit("mark flow secondary", () => { select({ edge: flow }); selectionAction("secondary"); });
 const contextFlow = (ctrlKey = false) => pointer("contextmenu", target({ edge: flow }, "g[data-component], [data-edge]"), 300, 280, { ctrlKey });
+contextFlow();
+const flowControls = element("#selection-controls");
+assert.match(flowControls.innerHTML, /aria-label="Channel cap"/);
+const controlWrites = flowControls.markupWrites;
+const world = element("#world");
+const canvasRefreshed = new Promise<void>((resolve) => { world.onMarkup = resolve; });
+releaseItemModels(new Response(gzipSync(JSON.stringify({ itemModels: {} }))));
+await canvasRefreshed;
+world.onMarkup = undefined;
+assert.equal(flowControls.markupWrites, controlWrites, "model arrival must not replace the open channel cap input");
+console.log("Optional item models refresh the canvas without replacing the channel cap editor");
 await edit("insert pool into flow", () => { contextFlow(); selectionAction("insert-pool"); });
 key("z");
 await edit("split flow", () => contextFlow(true));
