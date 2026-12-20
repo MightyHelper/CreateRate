@@ -189,7 +189,8 @@ export function calculateTiming(recipe: Recipe, rpm: number, stackSize = 1): Ope
     if (!recipe.durationTicks || recipe.durationTicks <= 0) {
       throw new Error(`No fixed duration for ${recipe.method} (${recipe.id})`);
     }
-    return fixedCycleTiming(recipe.durationTicks, primaryOutputAmount(recipe), machineSlots);
+    const restartTicks = recipe.machine === "brewing_stand" ? 1 : 0;
+    return fixedCycleTiming(recipe.durationTicks + restartTicks, primaryOutputAmount(recipe), machineSlots, recipe.durationTicks);
   }
   if (recipe.machine !== "mechanical_mixer" && recipe.machine !== "mechanical_press") {
     throw new Error(`No timing rule for ${recipe.method} (${recipe.id})`);

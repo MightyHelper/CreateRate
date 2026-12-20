@@ -73,11 +73,12 @@ test("Brewing Stand recipes preserve potion variants and account for batch ingre
 
   const timing = run(["time", lingering]);
   assert.equal(timing.status, 0, timing.stderr);
-  assert.match(timing.stdout, /Steady cycle: 400 ticks \(20\.00 s\)/);
-  assert.match(timing.stdout, /Capacity: 9\.00 minecraft:lingering_potion \{"Potion":"minecraft:strong_strength"\}\/min per machine/);
+  assert.match(timing.stdout, /first output in 400 ticks \(20\.00 s\)/);
+  assert.match(timing.stdout, /Steady cycle: 401 ticks \(20\.05 s\)/);
+  assert.match(timing.stdout, /Capacity: 8\.98 minecraft:lingering_potion \{"Potion":"minecraft:strong_strength"\}\/min per machine/);
   const chain = run(["chain", "minecraft:lingering_potion", "--recipe", lingering, "--target", "9"]);
   assert.equal(chain.status, 0, chain.stderr);
-  assert.match(chain.stdout, /minecraft:brewing\/lingering\/strong_strength · 1 machine\(s\)/);
+  assert.match(chain.stdout, /minecraft:brewing\/lingering\/strong_strength · 2 machine\(s\)/);
   assert.match(chain.stdout, /-> process-2 · minecraft:blaze_powder: 0.15\/min/);
   assert.match(chain.stdout, /-> process-2 · minecraft:dragon_breath: 3\/min/);
 });
