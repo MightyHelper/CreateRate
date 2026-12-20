@@ -44,6 +44,28 @@
     "outputAmount": 1
   },
   {
+    "id": "createrate:natural/kelp",
+    "processKind": "natural",
+    "source": "CreateRate",
+    "method": "natural_growth",
+    "machine": "kelp_plant",
+    "inputs": [],
+    "outputs": [{ "resource": { "type": "item", "id": "minecraft:kelp" }, "amount": 1 }],
+    "output": { "type": "item", "id": "minecraft:kelp" },
+    "outputAmount": 1
+  },
+  {
+    "id": "createrate:natural/sweet_berries",
+    "processKind": "natural",
+    "source": "CreateRate",
+    "method": "natural_growth",
+    "machine": "sweet_berry_bush",
+    "inputs": [],
+    "outputs": [{ "resource": { "type": "item", "id": "minecraft:sweet_berries" }, "amount": 2.5 }],
+    "output": { "type": "item", "id": "minecraft:sweet_berries" },
+    "outputAmount": 2.5
+  },
+  {
     "id": "createrate:natural/wheat",
     "processKind": "natural",
     "source": "CreateRate",

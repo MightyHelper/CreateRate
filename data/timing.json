@@ -17,6 +17,13 @@
     "bamboo_plant": {
       "successChancePerRandomTick": 0.3333333333333333
     },
+    "kelp_plant": {
+      "successChancePerRandomTick": 0.14
+    },
+    "sweet_berry_bush": {
+      "successChancePerRandomTick": 0.2,
+      "successfulTicksPerOutput": 2
+    },
     "hydrated_crop_plot": {
       "successChancePerRandomTick": 0.3333333333333333,
       "successfulTicksPerOutput": 7
