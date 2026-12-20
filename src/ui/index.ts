@@ -49,6 +49,7 @@ import { createPickers } from "./pickers.ts";
 import { evaluateNumericExpression } from "./numeric-expression.ts";
 import { canonicalizePortOrder, clampCanvasZoom, fitCanvasView, marqueeSelection, orderedPorts, portPoint, processGeometry, renderCanvas, renderCanvasInteractionPreview, renderCanvasMovement, renderMachineIcon, renderRecipePreview, renderResourceIcon, resolveCanvasPort, updateCanvasView, updateEdgeTooltip } from "./canvas.ts";
 import type { CanvasState } from "./canvas.ts";
+import { resourceDisplayName } from "./resource-name.ts";
 import { flowWarningText, formatNumber, getRateDisplayUnits, pruneRateDisplayOverrides, rateUnitsFor, setRateDisplayUnits } from "./rate-display.ts";
 import { createHistory } from "./history.ts";
 import { createPlantSummaries, formatFuelRate } from "./plant-summaries.ts";
@@ -570,7 +571,7 @@ function placeRecipeBoundaries(components: PlantComponent[], processId: string, 
 }
 
 function configureChain(target: Resource) {
-  $("#chain-target-item").innerHTML = `<div class="chain-target-item">${chainRuleIcon(target, 28)}<span>${escapeHtml(target.id + (target.nbt ? ` ${JSON.stringify(target.nbt)}` : ""))}</span></div>`;
+  $("#chain-target-item").innerHTML = `<div class="chain-target-item">${chainRuleIcon(target, 28)}<span>${escapeHtml(resourceDisplayName(target))}</span></div>`;
   $("#chain-target-rate-label").textContent = `Target rate (${target.type === "fluid" ? "mB" : "items"}/min)`;
   $("#chain-target").showModal();
   requestChainOptions(target);
