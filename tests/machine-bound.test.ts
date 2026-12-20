@@ -31,6 +31,12 @@ let nextId = 0;
 const added = addPlantRecipe(createPlant("default-rpm"), recipe, (prefix) => `${prefix}-${nextId++}`);
 assert.ok(added.plant.constraints.some((constraint) => constraint.target.kind === "rpm" && constraint.target.componentId === added.processId && constraint.kind === "bound" && constraint.relation === "equals" && constraint.value === 256));
 
+const brewing = getRecipe("minecraft:brewing/lingering/strong_strength");
+assert.ok(brewing);
+const brewingPlant = addPlantRecipe(createPlant("brewing"), brewing, (prefix) => `${prefix}-${nextId++}`).plant;
+const exportedBrewing = parsePlantTransferYaml(plantTransferYaml(brewingPlant, "full", { positions: {}, portOrder: {} })).plant;
+assert.ok(!exportedBrewing.constraints.some(({ target }) => target.kind === "rpm"), "manual Brewing Stand export should not contain an RPM constraint");
+
 const blazeCake = getRecipe("create:filling/blaze_cake");
 assert.ok(blazeCake);
 const { plant: spoutPlant, processId: spoutId, createdComponents: spoutEndpoints } = addPlantRecipe(createPlant("spout"), blazeCake, (prefix) => `${prefix}-${nextId++}`);
