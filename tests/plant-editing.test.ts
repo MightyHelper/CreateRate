@@ -241,6 +241,18 @@ test("deleting a process does not reuse a supply selected for deletion", () => {
   }
 });
 
+test("batch deletion reserves source names even after the original component is pruned", () => {
+  const oldSource = { ...replacementSource, id: "Iron ingot source" };
+  const plant: Plant = { ...reusePlant, components: [...chained.components, oldSource,
+    { id: "old-consumer", kind: "process", recipeId: "down" },
+  ], connections: [retainedFlow, { ...existingFlow, from: port(oldSource.id, "output"), to: port("old-consumer", "input") }] };
+  for (const ids of [["old-consumer", "upstream"], ["old-consumer", "upstream", oldSource.id]]) {
+    const result = deletePlantSelection(plant, ids, createId);
+    assert.deepEqual(result.plant.connections, [{ ...retainedFlow, from: port("Iron ingot source 2", "output") }]);
+    assert.ok(result.removedComponentIds.includes(oldSource.id));
+  }
+});
+
 const { recipesForPlantBoundary } = await import("../src/core/plant-editing.ts");
 const taggedDemand = { id: "tag-demand", kind: "demand" as const, resource: tagged };
 const taggedDemandPlant: Plant = { id: "tagged-demand", components: [taggedDemand], connections: [], constraints: [] };

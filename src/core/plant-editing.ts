@@ -22,12 +22,13 @@ export type PlantEditDependencies = {
 export function deletePlantSelection(plant: Plant, ids: string[], createId: (prefix: string) => string) {
   let next = plant, deleted = 0, mergedPools = 0;
   const selected = new Set(ids);
+  const reservedIds = new Set([...ids, ...plant.components.map(({ id }) => id)]);
   const processes: Array<{ id: string; result: ReturnType<typeof deletePlantProcess> }> = [];
   for (const id of ids) {
     const component = next.components.find((item) => item.id === id);
     if (!component) continue;
     if (component.kind === "process") {
-      const result = deletePlantProcess(next, id, createId, selected);
+      const result = deletePlantProcess(next, id, createId, selected, reservedIds);
       next = result.plant; processes.push({ id, result }); deleted++; continue;
     }
     if (component.kind === "pool") {
@@ -306,7 +307,7 @@ export function duplicatePlantSelection(plant: Plant, componentIds: string[], de
   return { plant: next, componentIdMap, createdComponentIds };
 }
 
-export function deletePlantProcess(plant: Plant, processId: string, createId: (prefix: string) => string, selected?: ReadonlySet<string>) {
+export function deletePlantProcess(plant: Plant, processId: string, createId: (prefix: string) => string, selected?: ReadonlySet<string>, reservedIds?: ReadonlySet<string>) {
   const process = plant.components.find(({ id }) => id === processId);
   if (process?.kind !== "process") throw new Error(`Unknown process: ${processId}`);
   const inputConstraints = plant.constraints.filter((constraint) =>
@@ -366,7 +367,8 @@ export function deletePlantProcess(plant: Plant, processId: string, createId: (p
     const key = resourceKey(component.resource);
     if (!reusableSources.has(key)) reusableSources.set(key, component.id);
   }
-  const componentIds = new Set(next.components.map(({ id }) => id));
+  const componentIds = new Set(reservedIds);
+  for (const { id } of next.components) componentIds.add(id);
   for (const edge of outgoing) {
     const { resource } = edge.from;
     const key = resourceKey(resource);
