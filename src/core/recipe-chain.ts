@@ -18,6 +18,7 @@ export type RecipeChainRoute = { cost: number; nodes: number; searchLimited?: tr
 type Route = RecipeChainRoute;
 type SearchResult = Route | { blocked: Set<string> };
 type SearchBudget = { remaining: number };
+type RouteSearch = (wanted: Resource, ancestors: Resource[], budget: SearchBudget, parentInputs?: Ingredient[]) => SearchResult;
 type Swap = { output: PlantConnection; componentIds: Set<string>; connectionIds: Set<string> };
 type SwapAssessment = { reason: string } | { resource: Resource; recipes: Recipe[]; branch: Swap };
 type Path = { resources: Map<string, Resource>; recipes: Set<string> };
@@ -114,22 +115,10 @@ export function createRecipeChainPlanner(recipes: Recipe[]) {
         const { recipe, resource, amount, timed, outputCount } = producer;
         const outputKey = resourceKey(resource);
         budget.remaining--;
-        const upstreamBudget = { remaining: Math.floor(budget.remaining / (count - index)) };
-        const searchInput = (input: Ingredient, share: number) => {
-          const inputBudget = { remaining: share };
-          const result = search(input, [...ancestors, resource], inputBudget, recipe.inputs);
-          const used = share - inputBudget.remaining;
-          upstreamBudget.remaining -= used;
-          budget.remaining -= used;
-          return { result, share };
-        };
-        const branches = recipe.inputs.map((input, index) =>
-          searchInput(input, Math.ceil(upstreamBudget.remaining / (recipe.inputs.length - index))));
-        const inputs = branches.map(({ result, share }, index) => {
-          if ("blocked" in result || !isPartial(result) || upstreamBudget.remaining <= share) return result;
-          const retry = searchInput(recipe.inputs[index], upstreamBudget.remaining).result;
-          return "blocked" in retry || !isPartial(retry) || retry.cost < result.cost ? retry : result;
-        });
+        const share = Math.floor(budget.remaining / (count - index));
+        const upstreamBudget = { remaining: share };
+        const inputs = searchInputs(search, recipe.inputs, [...ancestors, resource], upstreamBudget);
+        budget.remaining -= share - upstreamBudget.remaining;
         if (!inputs.every((input): input is Route => !("blocked" in input))) {
           for (const input of inputs) if ("blocked" in input) {
             for (const dependency of input.blocked) if (dependency !== outputKey) blocked.add(dependency);
@@ -384,12 +373,12 @@ export function createRecipeChainPlanner(recipes: Recipe[]) {
         recipes: new Set([...path.recipes, recipe.id]),
       };
       const search = explicit && createRouteSearch(explicit);
-      const budget = { remaining: searchLimit };
       const ancestors = explicit ? [...explicit.resources.values()] : [];
+      const inputRoutes = search ? searchInputs(search, recipe.inputs, ancestors, { remaining: searchLimit }) : route?.production?.inputs;
       for (const [index, input] of recipe.inputs.entries()) {
         const { type, id: inputId, alternatives, nbt } = input;
         const inputResource = { type, id: inputId, ...(alternatives ? { alternatives } : {}), ...(nbt ? { nbt } : {}) };
-        const result = search?.(input, ancestors, budget, recipe.inputs) ?? route?.production?.inputs[index];
+        const result = inputRoutes?.[index];
         if (result && "blocked" in result) cycleInputs.add(input.id);
         expand({ componentId: id, direction: "input", resource: inputResource }, depth + 1, undefined, undefined,
           result && !("blocked" in result) ? result : undefined);
@@ -545,6 +534,21 @@ function pooledDepths(plant: Plant, targetId: string) {
     }
   }
   return new Map(plant.components.map(({ id }) => [id, depths.get(id)!]));
+}
+
+function searchInputs(search: RouteSearch, inputs: Ingredient[], ancestors: Resource[], budget: SearchBudget) {
+  const searchInput = (input: Ingredient, share: number) => {
+    const inputBudget = { remaining: share };
+    const result = search(input, ancestors, inputBudget, inputs);
+    budget.remaining -= share - inputBudget.remaining;
+    return { result, share };
+  };
+  const branches = inputs.map((input, index) => searchInput(input, Math.ceil(budget.remaining / (inputs.length - index))));
+  return branches.map(({ result, share }, index) => {
+    if ("blocked" in result || !isPartial(result) || budget.remaining <= share) return result;
+    const retry = searchInput(inputs[index], budget.remaining).result;
+    return "blocked" in retry || !isPartial(retry) || retry.cost < result.cost ? retry : result;
+  });
 }
 
 function isPartial(route: Route) {

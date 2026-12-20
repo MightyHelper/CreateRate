@@ -56,6 +56,12 @@ test("chain sources nether wart directly when red nether bricks are selected exp
   assert.doesNotMatch(result.stdout, /nether_wart_block/);
 });
 
+test("an explicit white banner recipe still expands stick production", () => {
+  const result = run(["chain", "minecraft:white_banner", "--target", "1", "--recipe", "minecraft:white_banner"]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /process-\d+ -> process-2 · minecraft:stick: 1\/min \(derived\)/);
+});
+
 test("chain defaults to recipes that make new items over timed conversions", () => {
   for (const [item, productiveRecipe] of [
     ["create:linear_chassis", "create:crafting/kinetics/linear_chassis"],
