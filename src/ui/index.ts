@@ -835,7 +835,7 @@ function renderSelectionUi() {
   const swap = selectedIds.size === 1 && picked?.kind === "process" ? chainPlanner?.swapOptions(plant, picked.id) : undefined;
   const output = selectionPopoverOpen && selectedIds.size === 1 && picked?.kind === "process" ? singlePrimaryOutput(picked.id) : undefined;
   const stop = output ? chainPlanner?.stopOptions(plant, output.from.componentId) : undefined;
-  const prefer = output && picked?.kind === "process" && (swap || chainRules[resourceKey(output.from.resource)] === picked.recipeId)
+  const prefer = output && picked?.kind === "process"
     ? `<button type="button" data-selection-action="prefer-route" title="Use this recipe in future plans" aria-pressed="${chainRules[resourceKey(output.from.resource)] === picked.recipeId}"><span aria-hidden="true">★</span> Prefer route</button>` : "";
   const stopAction = stop && "reason" in stop
     ? `<button type="button" disabled title="${escapeHtml(stop.reason)}">Stop expanding</button>`

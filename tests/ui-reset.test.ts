@@ -289,3 +289,25 @@ selectRecipe.value = sandRecipes[1];
 clickWithTarget("#chain-rule-list", removeGravel);
 assert.equal(selectRecipe.value, sandRecipes[1], "removing an unrelated rule must preserve the explicitly selected recipe");
 console.log("Plan chain: removing an unrelated rule keeps the chosen recipe");
+
+element("#chain-target").close();
+const carrot = { type: "item" as const, id: "minecraft:carrot" };
+const carrotPlanner = createRecipeChainPlanner(recipes);
+const carrotRecipe = "createrate:natural/carrot";
+assert.equal(carrotPlanner.defaultRecipe(carrot), undefined, "automatic planning uses raw carrots");
+const carrotPlan = carrotPlanner.build(carrot, 60, createId, carrotRecipe);
+assert.equal(carrotPlanner.swapOptions(carrotPlan.plant, carrotPlan.rootId), undefined);
+navigator.clipboard.readText = async () => plantTransferYaml(carrotPlan.plant, "graph", { positions: {}, portOrder: {} });
+element("#import-plant").dispatchEvent(new Event("click"));
+await new Promise<void>((resolve) => setImmediate(resolve));
+const editCarrot = new Event("contextmenu", { cancelable: true });
+Object.defineProperty(editCarrot, "target", {
+  value: { closest: () => ({ dataset: { component: carrotPlan.rootId } }) },
+});
+canvas.dispatchEvent(editCarrot);
+assert.match(element("#selection-actions").innerHTML, /data-selection-action="prefer-route"/);
+assert.doesNotMatch(element("#selection-actions").innerHTML, /data-selection-action="swap-recipe"/);
+clickWithTarget("#selection-actions", { closest: () => ({ dataset: { selectionAction: "prefer-route" } }) });
+assert.deepEqual(JSON.parse(storage.get("createrate:chain-rules")!), { "item:minecraft:carrot": carrotRecipe });
+assert.match(element("#selection-actions").innerHTML, /data-selection-action="prefer-route"[^>]*aria-pressed="true"/);
+console.log("Plan chain: a sole carrot producer can be preferred from its node popover");
