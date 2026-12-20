@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
 import { listRecipes } from "../src/recipes.ts";
+import { parsePlantTransferYaml, plantTransferYaml } from "../src/core/plant-transfer.ts";
 
 const cli = fileURLToPath(new URL("./cli-under-test.mjs", import.meta.url));
 const recipe = "create:mixing/andesite_alloy";
@@ -254,6 +255,30 @@ test("prints potion rates and sizes spouts independently of pipe channels", () =
   assert.equal(automatic.status, 0, automatic.stderr);
   assert.match(automatic.stdout, /plan for at least 2 spouts/);
   assert.doesNotMatch(automatic.stdout, /Channels:/);
+});
+
+test("sizes potion spouts from total demand across multiple feeds", () => {
+  const fixture = new URL("../tests/resources/potion-spout.yaml", import.meta.url);
+  const { plant } = parsePlantTransferYaml(readFileSync(fixture, "utf8"));
+  const source = plant.components.find(({ id }) => id === "potion")!;
+  const firstFeed = plant.connections.find(({ id }) => id === "potion-fill")!;
+  const secondFeed = { ...firstFeed, id: "potion-fill-2", from: { ...firstFeed.from, componentId: "potion-2" } };
+  plant.components.push({ ...source, id: "potion-2" });
+  plant.connections.push(secondFeed);
+  plant.constraints = [
+    { id: "target", kind: "bound", relation: "equals", target: { kind: "connection-rate", connectionId: "output" }, value: 120 },
+    { id: "spout-count", kind: "bound", relation: "at-least", target: { kind: "machine-count", componentId: "spout" }, value: 2 },
+  ];
+
+  const feeds = [firstFeed, secondFeed].map(({ id }) => ({
+    id, kind: "bound" as const, relation: "equals" as const, target: { kind: "connection-rate" as const, connectionId: id }, value: 1500,
+  }));
+  for (const constraints of [plant.constraints, [...plant.constraints, ...feeds]]) {
+    const result = run(["rates", "-"], plantTransferYaml({ ...plant, constraints }, "full", { positions: {}, portOrder: {} }));
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout.match(/plan for at least 3 spouts/g)?.length, 2, result.stdout);
+    assert.doesNotMatch(result.stdout, /Mechanical pump limit/);
+  }
 });
 
 test("rejects unknown options for the selected command", () => {

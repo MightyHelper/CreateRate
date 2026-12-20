@@ -147,24 +147,25 @@ export function analyzePlantRates(plant: Plant, dependencies: PlantAnalyzerDepen
   return withSurplus.status === "conflicting" ? exact : applyChannelCaps(plant, dependencies, withSurplus, surplusPorts);
 }
 
-function potionSpoutWarning(plant: Plant, { from, to }: PlantConnection, rate: RateValue, destination: PlantComponent | undefined,
+function potionSpoutWarning(plant: Plant, { from, to }: PlantConnection, runRate: RateValue, destination: PlantComponent | undefined,
   { findRecipe, calculateTiming }: PlantAnalyzerDependencies): ThroughputWarning | undefined {
-  if (rate.state === "conflict" || !isPotionFluid(from.resource) || destination?.kind !== "process") return;
+  if (runRate.state === "conflict" || !isPotionFluid(from.resource) || destination?.kind !== "process") return;
   const recipe = findRecipe(destination.recipeId);
   if (recipe?.machine !== "spout") return;
   const input = ingredientForPort(recipe.inputs, to.resource);
   if (!input || input.amount <= 0) return;
   const { batchesPerMinute, runsPerCycle } = calculateTiming(recipe, 0, 1);
-  const capacityPerMinute = input.amount * batchesPerMinute * runsPerCycle;
-  const minimum = rate.state === "underconstrained" ? rate.minimum : rate.perMinute;
+  const runsPerMinute = batchesPerMinute * runsPerCycle;
+  const minimumRuns = runRate.state === "underconstrained" ? runRate.minimum : runRate.perMinute;
   const machineCounts = plant.constraints.filter(({ target }) => target.kind === "machine-count" && target.componentId === destination.id);
   const minimumSpouts = Math.max(1, ...machineCounts.flatMap((constraint) =>
     constraint.kind === "bound" && constraint.relation === "at-least" ? [Math.ceil(constraint.value)] : []));
   const powerOfTwo = machineCounts.some(({ kind }) => kind === "power-of-two");
   const available = installedMachineLimit(plant, destination.id, 0) ?? (powerOfTwo ? 2 ** Math.ceil(Math.log2(minimumSpouts)) : minimumSpouts);
-  if (!strictlyLess(available * capacityPerMinute, minimum)) return;
-  const requiredSpouts = Math.ceil(nearInteger(minimum / capacityPerMinute));
-  return { component: "Spout", capacityPerMinute, requiredSpouts: powerOfTwo ? 2 ** Math.ceil(Math.log2(requiredSpouts)) : requiredSpouts };
+  if (!strictlyLess(available * runsPerMinute, minimumRuns)) return;
+  const requiredSpouts = Math.ceil(nearInteger(minimumRuns / runsPerMinute));
+  return { component: "Spout", capacityPerMinute: input.amount * runsPerMinute,
+    requiredSpouts: powerOfTwo ? 2 ** Math.ceil(Math.log2(requiredSpouts)) : requiredSpouts };
 }
 
 function applyChannelCaps(plant: Plant, dependencies: PlantAnalyzerDependencies, baseline: PlantRateAnalysis, surplusPorts: Set<string>): PlantRateAnalysis {
@@ -638,7 +639,7 @@ function analyzePlantRatesPass(plant: Plant, dependencies: PlantAnalyzerDependen
   const connectionRates = plant.connections.map((connection) => {
     const rate = rateValue(connectionVariables.get(connection.id)!);
     const throughput = flowThroughput(connection, rate, rpmByProcess);
-    const spout = potionSpoutWarning(plant, connection, rate, components.get(connection.to.componentId), dependencies);
+    const spout = potionSpoutWarning(plant, connection, rateValue(`runs:${connection.to.componentId}`), components.get(connection.to.componentId), dependencies);
     return { connectionId: connection.id, rate, ...throughput,
       ...(spout ? { warnings: [...throughput?.warnings ?? [], spout] } : {}) };
   });
