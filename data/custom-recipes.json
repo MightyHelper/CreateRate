@@ -444,7 +444,6 @@
     ],
     "outputs": [
       {"resource": {"type": "item", "id": "minecraft:oak_log"}, "amount": 6},
-      {"resource": {"type": "item", "id": "minecraft:azalea"}, "amount": 2},
       {"resource": {"type": "item", "id": "minecraft:stick"}, "amount": 1}
     ],
     "output": {"type": "item", "id": "minecraft:oak_log"},

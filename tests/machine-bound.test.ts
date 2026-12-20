@@ -415,3 +415,10 @@ for (const [name, output, capacity] of naturalCases) {
   const actual = timingForRecipe(recipeId, 0).outputPerMinute;
   assert.ok(Math.abs(actual - capacity) < 0.000001, `${recipeId}: expected ${capacity}/min, got ${actual}/min`);
 }
+
+const azaleaTree = getRecipe("createrate:natural/azalea_tree");
+assert.ok(azaleaTree);
+assert.deepEqual(azaleaTree.outputs.map(({ resource }) => resource.id), ["minecraft:oak_log", "minecraft:stick"]);
+const azaleaCapacity = capacityForRecipe(azaleaTree.id, 0, { "item:minecraft:azalea": 6, "item:minecraft:bone_meal": 14 }, 36);
+assert.equal(azaleaCapacity.targetInputRates["item:minecraft:azalea"], 6);
+assert.ok(Math.abs(azaleaCapacity.targetInputRates["item:minecraft:bone_meal"] - 6 / 0.45) < 0.000001);

@@ -22,7 +22,7 @@ Rates are per independent setup in Java Edition 1.20.1, at 20 game ticks/second 
 
 ## Trees
 
-These are example production cells, not universal yields: one replanted tree with clearance, logs harvested and leaves allowed to decay or harvested without Fortune. The basic species use an **8-minute reference cycle**, not a claim about mean sapling growth time. Larger variants (such as giant spruce or giant jungle) are not used. Saplings and propagules below are gross output; each cycle uses one planting item except dark oak, which uses four. Mangrove propagules assume hanging propagules are tended and collected. Azalea uses bone meal instead of natural sapling growth (45% success per attempt); its two replacement azaleas come from the accompanying moss plot, not the tree alone.
+These are example production cells, not universal yields: one replanted tree with clearance, logs harvested and leaves allowed to decay or harvested without Fortune. The basic species use an **8-minute reference cycle**, not a claim about mean sapling growth time. Larger variants (such as giant spruce or giant jungle) are not used. Saplings and propagules below are gross output; each cycle uses one planting item except dark oak, which uses four. Mangrove propagules assume hanging propagules are tended and collected. The azalea tree cell consumes one externally supplied azalea and averages 2.22 bone meal per tree (45% success per attempt). It does not model the separate moss plot that supplies azaleas or that plot's bone meal.
 
 | Tree | Reference yield per tree: logs / planting items / sticks / apples | Logs per minute |
 | --- | --- | ---: |
@@ -34,7 +34,7 @@ These are example production cells, not universal yields: one replanted tree wit
 | Dark oak (2×2) | 30 / 5 / 3 / 0.5 | 3.75 |
 | Mangrove | 12 / 2 / 2 / — | 1.5 |
 | Cherry | 8 / 2 / 2 / — | 1 |
-| Azalea (10 s reference) | 6 oak logs / 2 azaleas / 1 / — | 36 oak logs |
+| Azalea (10 s reference) | 6 oak logs / — / 1 / — | 36 oak logs |
 
 ## Animals
 
