@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { brewingRecipes } from "./brewing-recipes.ts";
 import { resourceKey } from "./plant.ts";
 import { choiceDisplayId, choiceTagId, listChoiceTags } from "./recipe-choices.ts";
 import { tagMembers } from "./resource-tags.ts";
@@ -141,6 +142,11 @@ for (const entry of exported.recipes) {
       durationTicks: adaptation.preserveRecipeDuration ? recipe.durationTicks : undefined,
       compatibilityConfig: adaptation.config,
     });
+  }
+}
+if (exported.minecraftVersion === "1.20.1") {
+  for (const recipe of brewingRecipes()) {
+    if (!recipesById.has(recipe.id)) recipesById.set(recipe.id, recipe);
   }
 }
 for (const recipe of customRecipes) {

@@ -83,6 +83,7 @@
     }
   },
   "fixedDurationMachines": {
+    "brewing_stand": 1,
     "furnace": 1,
     "blast_furnace": 1,
     "smoker": 1,
