@@ -349,14 +349,17 @@ test("long-pressing a node on touch opens the inline pop-out and keeps it open o
   pressKey("Escape");
   const portTarget = { kind: "port-rate", port: { componentId: "proc-1", direction: "input", resource: iron } };
   const target = makeComponentTarget("proc-1", portTarget);
+  const before = JSON.parse(storage.get("createrate:positions")!)["proc-1"];
   dispatchPointer("pointerdown", target, "touch", 400, 260, 10);
   dispatchPointer("pointermove", target, "touch", 406, 263, 10);
   await new Promise<void>((resolve) => setTimeout(resolve, 460));
   assert.equal(selectionInfo.hidden, false, "long-press on a node should open the inline pop-out");
   assert.equal(getElement("#selection-kind")!.textContent, "Process");
-  dispatchPointer("pointerup", target, "touch", 406, 263, 10);
+  // Slight finger shift on release must not reclassify hold jitter as a node drag.
+  dispatchPointer("pointerup", target, "touch", 408, 264, 10);
   assert.equal(selectionInfo.hidden, false, "releasing after long-press should keep the inline pop-out open");
   assert.equal(constraintEditor.open, false, "long-pressing a node rate label should not open the constraint modal on release");
+  assert.deepEqual(JSON.parse(storage.get("createrate:positions")!)["proc-1"], before, "slight finger shift on release should not move the node");
 });
 
 test("long-pressing a node and then dragging closes the pop-out and moves the node", async () => {

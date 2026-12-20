@@ -1152,7 +1152,7 @@ function classifyPointerMove(point: Point) {
   if (!gesture || gesture.moved || gesture.kind === "pinch") return;
   const touch = gesture.pointerType !== undefined && gesture.pointerType !== "mouse";
   const threshold = gesture.kind === "reorder-or-link" ? 7
-    : gesture.kind === "pending" || gesture.kind === "flow" && touch ? 10
+    : touch && (gesture.kind === "pending" || gesture.kind === "flow" || gesture.kind === "move") ? 10
       : gesture.kind === "pan" ? 6 : 4;
   if (!exceedsDragThreshold(gesture.start, point, threshold)) return;
   gesture.moved = true;
@@ -1361,6 +1361,7 @@ function startComponentGesture(event: PointerEvent, point: Point, component: Pla
       if (gesture !== pending) return;
       lastTap = undefined;
       pending.kind = "move";
+      pending.start = pointers.get(event.pointerId) ?? pending.start;
       pending.constraintTarget = undefined;
       pending.port = undefined;
       gestureFramework.dispatch("component.edit", { id: component.id });
