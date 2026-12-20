@@ -102,7 +102,8 @@ function showChain(item: string, options: Map<string, string[]>): void {
       const { machineCount } = plantProcessMetrics(plant, component.id, getRecipe(component.recipeId), analysis);
       console.log(`  ${component.id}: ${component.recipeId} · ${machineCount ?? "?"} machine(s)`);
     } else {
-      const kind = component.kind === "supply" ? limited.has(component.resource.id) ? "unexpanded input" : "raw input" : "output";
+      const kind = component.kind === "pool" ? "pool" :
+        component.kind === "supply" ? limited.has(component.resource.id) ? "unexpanded input" : "raw input" : "output";
       console.log(`  ${component.id}: ${kind} ${label(component.resource)}`);
     }
   }
