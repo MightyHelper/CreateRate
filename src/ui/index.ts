@@ -319,7 +319,7 @@ $("#chain-rule-list").addEventListener("click", (event) => {
   const key = (event.target as Element).closest<HTMLButtonElement>("[data-remove-chain-rule]")?.dataset.removeChainRule;
   if (!key) return;
   updateChainRule(key, undefined);
-  refreshChainRules();
+  refreshChainRules(true);
 });
 $<HTMLDialogElement>("#chain-target").addEventListener("close", (event) => {
   if (!(event.currentTarget as HTMLDialogElement).open) chainTarget = undefined;
@@ -578,11 +578,11 @@ function configureChain(target: Resource) {
   $("#chain-target-rate").select();
 }
 
-function requestChainOptions(target: Resource) {
+function requestChainOptions(target: Resource, keepRecipeChoice = false) {
   const request: ChainTargetRequest = { id: ++chainRequestId, target, rules: chainRules };
   chainTarget = request;
   const choice = $<HTMLSelectElement>("#chain-target-recipe");
-  choice.replaceChildren(new Option("Finding recipes…", ""));
+  if (!keepRecipeChoice) choice.replaceChildren(new Option("Finding recipes…", ""));
   choice.disabled = true;
   $<HTMLButtonElement>("#chain-target-form button[type=submit]").disabled = true;
   $("#chain-target-error").hidden = true;
@@ -599,11 +599,13 @@ function requestChainOptions(target: Resource) {
         chainTarget.route = data.route;
         const automatic = data.route.production?.producer.recipe.id;
         const rule = chainRules[resourceKey(chainTarget.target)];
+        const selectedRecipe = choice.value;
         choice.replaceChildren(
           new Option(automatic ? `${rule === automatic ? "Preferred" : "Automatic"} · ${automatic}`
             : rule === null ? "Stopped · use as a raw input" : "Automatic · use as a raw input", ""),
           ...data.options.map(({ id, method }) => new Option(`${id} · ${method}`, id)),
         );
+        if (data.options.some(({ id }) => id === selectedRecipe)) choice.value = selectedRecipe;
         choice.disabled = !data.options.length;
         renderChainRuleActions();
         $<HTMLButtonElement>("#chain-target-form button[type=submit]").disabled = false;
@@ -657,9 +659,9 @@ function updateChainRule(key: string, rule: string | null | undefined) {
   chainRules = next;
 }
 
-function refreshChainRules() {
+function refreshChainRules(keepRecipeChoice = false) {
   save();
-  if (chainTarget) requestChainOptions(chainTarget.target);
+  if (chainTarget) requestChainOptions(chainTarget.target, keepRecipeChoice);
 }
 
 function showChainOptionsError(error: string) {
