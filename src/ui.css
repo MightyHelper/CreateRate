@@ -279,7 +279,7 @@ main { position: absolute; inset: 0; }
 .edge-label.derived, .edge-label.underconstrained { font-style: italic; }
 .port-rate { cursor: pointer; }
 .recipe-picker { width: min(560px, calc(100vw - 24px)); max-height: min(76dvh, 680px); padding: 0; border: 1px solid #4b584e; border-radius: 14px; color: inherit; background: var(--panel); }
-.recipe-picker[open] { display: flex; flex-direction: column; overflow: hidden; }
+#recipe-picker[open], #item-picker[open] { display: flex; flex-direction: column; overflow: hidden; }
 #recipe-picker { width: min(920px, calc(100vw - 24px)); max-height: min(82dvh, 780px); }
 .recipe-picker::backdrop { background: #050806aa; }
 .picker-form { display: grid; flex: 1; grid-template-rows: auto auto minmax(0, 1fr); min-height: 0; padding: 14px; gap: 12px; }
