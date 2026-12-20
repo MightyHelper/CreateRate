@@ -253,6 +253,14 @@ test("batch deletion reserves source names even after the original component is 
   }
 });
 
+test("batch deletion does not prune a standalone source through a selected downstream process", () => {
+  const plant: Plant = { ...reusePlant, connections: [retainedFlow] };
+  const result = deletePlantSelection(plant, ["upstream", "downstream"], createId);
+  assert.ok(result.plant.components.some(({ id }) => id === replacementSource.id));
+  assert.ok(!result.removedComponentIds.includes(replacementSource.id));
+  assert.deepEqual(result.plant.connections, []);
+});
+
 const { recipesForPlantBoundary } = await import("../src/core/plant-editing.ts");
 const taggedDemand = { id: "tag-demand", kind: "demand" as const, resource: tagged };
 const taggedDemandPlant: Plant = { id: "tagged-demand", components: [taggedDemand], connections: [], constraints: [] };

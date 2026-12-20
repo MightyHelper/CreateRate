@@ -359,6 +359,8 @@ export function deletePlantProcess(plant: Plant, processId: string, createId: (p
   const sourceByResource = new Map<string, string>();
   const constrainedOutputs = new Set(outputConstraints.flatMap(({ target }) =>
     target.kind === "port-rate" ? [resourceKey(target.port.resource)] : []));
+  const nonReusableOutputs = new Set(outgoing.filter(({ to }) => selected?.has(to.componentId))
+    .map(({ from }) => resourceKey(from.resource)));
   const constrainedComponents = new Set(plant.constraints.flatMap(({ target }) =>
     target.kind === "port-rate" ? [target.port.componentId] : []));
   const reusableSources = new Map<string, string>();
@@ -373,7 +375,7 @@ export function deletePlantProcess(plant: Plant, processId: string, createId: (p
     const { resource } = edge.from;
     const key = resourceKey(resource);
     if (sourceByResource.has(key)) continue;
-    const reusableId = constrainedOutputs.has(key) ? undefined : reusableSources.get(key);
+    const reusableId = constrainedOutputs.has(key) || nonReusableOutputs.has(key) ? undefined : reusableSources.get(key);
     if (reusableId !== undefined) {
       sourceByResource.set(key, reusableId);
       continue;
