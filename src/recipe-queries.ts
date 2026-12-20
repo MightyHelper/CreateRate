@@ -5,31 +5,32 @@ import { choiceDisplayId } from "./recipe-choices.ts";
 import { tagMembers } from "./resource-tags.ts";
 import { nbtContains } from "./resource-nbt.ts";
 
-export type RecipeCatalog = { recipes: Recipe[]; itemTags: Record<string, string[]>; fluidTags: Record<string, string[]>; itemIcons: Record<string, string>; itemAnimations: Record<string, TextureAnimation>; itemModelIds: Record<string, string>; itemModels: Record<string, MachineModel>; machineModelIds: Record<string, string>; machineModels: Record<string, MachineModel>; machineLayoutRules: MachineLayoutRules };
+export type RecipeCatalog = { recipes: Recipe[]; itemTags: Record<string, string[]>; fluidTags: Record<string, string[]>; itemIcons: Record<string, string>; itemAnimations: Record<string, TextureAnimation>; itemModelIds: Record<string, string>; machineModelIds: Record<string, string>; machineModels: Record<string, MachineModel>; machineLayoutRules: MachineLayoutRules };
 
 export async function loadBrowserRecipeCatalog(): Promise<RecipeCatalog> {
   const response = await fetch("build/browser-recipes.json", { cache: "no-store" });
   if (!response.ok) throw new Error(`Recipe catalog request failed: ${response.status}`);
   const data = await response.json() as Recipe[] | Partial<RecipeCatalog>;
   const catalog: RecipeCatalog = Array.isArray(data)
-    ? { recipes: data, itemTags: {}, fluidTags: {}, itemIcons: {}, itemAnimations: {}, itemModelIds: {}, itemModels: {}, machineModelIds: {}, machineModels: {}, machineLayoutRules: { blockStep: 16, basinMethods: [], basinModel: "", heaterModels: {} } }
-    : { recipes: data.recipes ?? [], itemTags: data.itemTags ?? {}, fluidTags: data.fluidTags ?? {}, itemIcons: data.itemIcons ?? {}, itemAnimations: data.itemAnimations ?? {}, itemModelIds: data.itemModelIds ?? {}, itemModels: data.itemModels ?? {}, machineModelIds: data.machineModelIds ?? {}, machineModels: data.machineModels ?? {}, machineLayoutRules: data.machineLayoutRules ?? { blockStep: 16, basinMethods: [], basinModel: "", heaterModels: {} } };
-  let itemModels: Record<string, MachineModel> = {};
-  const modelResponse = await fetch("data/item-models.json.gz", { cache: "no-store" }).catch(() => undefined);
-  if (modelResponse?.ok && typeof DecompressionStream !== "undefined" && modelResponse.body) {
-    try {
-      const stream = modelResponse.body.pipeThrough(new DecompressionStream("gzip"));
-      const modelData = await new Response(stream).json() as { itemModels?: Record<string, MachineModel> };
-      itemModels = modelData.itemModels ?? {};
-    } catch {
-      // Keep the flat item icons usable if the optional 3D model asset cannot be decoded.
-    }
-  }
+    ? { recipes: data, itemTags: {}, fluidTags: {}, itemIcons: {}, itemAnimations: {}, itemModelIds: {}, machineModelIds: {}, machineModels: {}, machineLayoutRules: { blockStep: 16, basinMethods: [], basinModel: "", heaterModels: {} } }
+    : { recipes: data.recipes ?? [], itemTags: data.itemTags ?? {}, fluidTags: data.fluidTags ?? {}, itemIcons: data.itemIcons ?? {}, itemAnimations: data.itemAnimations ?? {}, itemModelIds: data.itemModelIds ?? {}, machineModelIds: data.machineModelIds ?? {}, machineModels: data.machineModels ?? {}, machineLayoutRules: data.machineLayoutRules ?? { blockStep: 16, basinMethods: [], basinModel: "", heaterModels: {} } };
   return {
     ...catalog,
-    itemModels,
     itemIcons: Object.fromEntries(Object.entries(catalog.itemIcons).map(([id, path]) => [id, new URL(path, document.baseURI).href])),
   };
+}
+
+export async function loadBrowserItemModels(): Promise<Record<string, MachineModel> | undefined> {
+  if (typeof DecompressionStream === "undefined") return;
+  try {
+    const response = await fetch("data/item-models.json.gz", { cache: "no-store" });
+    if (!response.ok || !response.body) return;
+    const stream = response.body.pipeThrough(new DecompressionStream("gzip"));
+    const data = await new Response(stream).json() as { itemModels?: Record<string, MachineModel> };
+    return data.itemModels;
+  } catch {
+    // Keep the flat item icons usable if the optional 3D model asset cannot be decoded.
+  }
 }
 
 export function recipeOutputs(recipe?: Recipe): RecipeOutput[] {

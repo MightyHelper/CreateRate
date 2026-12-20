@@ -10,6 +10,9 @@ import { rateDisplayKey } from "../src/ui/rate-display.ts";
 class TestElement extends EventTarget {
   id = "";
   hidden = false;
+  disabled = false;
+  open = false;
+  value = "";
   innerHTML = "";
   attributes = new Map<string, string>();
   getAttribute(name: string) { return this.attributes.get(name) ?? null; }
@@ -17,8 +20,12 @@ class TestElement extends EventTarget {
   removeAttribute(name: string) { this.attributes.delete(name); }
   insertAdjacentHTML(_position: string, markup: string) { this.innerHTML += markup; }
   querySelector(selector: string) { return element(`${this.id} ${selector}`); }
+  querySelectorAll() { return []; }
+  append() {}
   contains(target: unknown) { return target === this || target === this.querySelector("[data-summary-close]"); }
   focus() { Object.assign(document, { activeElement: this }); }
+  showModal() { this.open = true; }
+  close() { this.open = false; }
   closest() { return null; }
   setPointerCapture() {}
   getBoundingClientRect() { return { left: 0, top: 0, width: 800, height: 600 }; }
@@ -53,12 +60,17 @@ element("#plan-panel").hidden = element("#bom-panel").hidden = element("#canvas-
 const storage = new Map(initialStorage);
 let releaseCatalog!: () => void;
 const catalogReady = new Promise<void>((resolve) => { releaseCatalog = resolve; });
+let releaseModels!: () => void;
+const modelsReady = new Promise<void>((resolve) => { releaseModels = resolve; });
+let modelsRequested = false;
+element("#plan-chain").disabled = true;
 let confirmed = false;
 let prompts = 0;
 let plantSaves = 0;
 Object.assign(globalThis, {
   document: Object.assign(new EventTarget(), {
     baseURI: "http://localhost/",
+    createElement: () => new TestElement(),
     querySelector: (selector: string) => selector === "dialog[open]" ? null : element(selector),
     querySelectorAll: (selector: string) => selector === "[data-summary-toggle]" ? [planButton, bomButton] : [],
     hasFocus: () => true,
@@ -68,6 +80,11 @@ Object.assign(globalThis, {
   ResizeObserver: class { observe() {} },
   matchMedia: () => ({ matches: false }),
   fetch: async (path: string) => {
+    if (path === "data/item-models.json.gz") {
+      modelsRequested = true;
+      await modelsReady;
+      return new Response(null, { status: 404 });
+    }
     if (path !== "build/browser-recipes.json") return new Response(null, { status: 404 });
     await catalogReady;
     return Response.json({
@@ -89,6 +106,9 @@ Object.assign(globalThis, {
 });
 
 await import("../src/ui/index.ts");
+assert.equal(element("#status").textContent, "Loading recipes…");
+element("#add-process").dispatchEvent(new Event("click"));
+assert.equal(element("#recipe-picker").open, false, "the picker must not show an empty catalog while recipes are loading");
 const canvas = element("#plant-canvas");
 for (const kind of ["pointerdown", "pointerup"]) {
   canvas.dispatchEvent(Object.assign(new Event(kind), { button: 0, pointerId: 1, pointerType: "mouse", clientX: 20, clientY: 20 }));
@@ -102,6 +122,18 @@ assert.match(element("#plan-content").innerHTML, /No connected flows/);
 planButton.dispatchEvent(new Event("click"));
 releaseCatalog();
 await new Promise<void>((resolve) => setImmediate(resolve));
+assert.equal(modelsRequested, true);
+assert.equal(element("#plan-chain").disabled, false, "Plan chain must be available while optional 3D item models are still loading");
+element("#plan-chain").dispatchEvent(new Event("click"));
+assert.equal(element("#item-picker").open, true);
+assert.match(element("#item-options").innerHTML, /data-item-kind="target"/);
+element("#item-picker").close();
+element("#add-process").dispatchEvent(new Event("click"));
+assert.equal(element("#recipe-picker").open, true);
+assert.match(element("#recipe-options").innerHTML, /data-recipe=/);
+element("#recipe-picker").close();
+releaseModels();
+console.log("Catalog startup: Add process and Plan chain work while optional 3D models are still loading");
 assert.equal(plantSaves, 2, "the catalog load must also save the plant");
 assert.equal(storage.get("createrate:rate-display-overrides"), JSON.stringify(lavaUnits));
 console.log("Canvas click before catalog load: saved dripstone output override survived the click and catalog load");

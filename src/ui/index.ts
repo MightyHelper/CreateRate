@@ -41,6 +41,7 @@ import {
 } from "../core/index.ts";
 import type { Plant, PlantComponent, PlantConstraint, PlantQuantityRef, PlantTransferMode, PortRef, Resource } from "../core/index.ts";
 import type { RecipeChainRoute } from "../core/recipe-chain.ts";
+import { loadBrowserItemModels } from "../recipe-queries.ts";
 import type { Recipe } from "../recipes.ts";
 import type { PlantRateAnalysis } from "../plant-analysis.ts";
 import { createConstraintUi } from "./constraints.ts";
@@ -206,6 +207,8 @@ let helpModality: GestureModality = matchMedia("(pointer: coarse)").matches ? "t
 let helpPointer: Point | undefined;
 let lastGestureHelpMarkup = "";
 
+const loadingRecipes = "Loading recipes…";
+setStatus(loadingRecipes);
 loadBrowserRecipeCatalog().then((catalog) => {
   recipes.push(...catalog.recipes);
   itemTags = catalog.itemTags;
@@ -213,7 +216,6 @@ loadBrowserRecipeCatalog().then((catalog) => {
   itemIcons = catalog.itemIcons;
   itemAnimations = catalog.itemAnimations;
   itemModelIds = catalog.itemModelIds;
-  itemModels = catalog.itemModels;
   machineModelIds = catalog.machineModelIds;
   machineModels = catalog.machineModels;
   machineLayoutRules = catalog.machineLayoutRules;
@@ -228,7 +230,14 @@ loadBrowserRecipeCatalog().then((catalog) => {
   persist();
   history.rebase(editState());
   fitView();
+  if ($("#status").textContent === loadingRecipes) setStatus("Ready");
   render();
+  void loadBrowserItemModels().then((models) => {
+    if (!models) return;
+    itemModels = models;
+    renderCanvas(canvasState());
+    updateAnimationPlayback();
+  });
 }).catch(() => setStatus("Could not load the generated recipe catalog; run make build"));
 
 menuToggle.addEventListener("click", () => gestureFramework.dispatch("controls.menu", { open: menuItems.hidden }));
@@ -499,6 +508,7 @@ function addRecipe(recipe: Recipe, position: Point) {
 }
 
 function expandBoundary(component: Extract<PlantComponent, { kind: "supply" | "demand" }>, ctrlKey = false) {
+  if (!recipeCatalogLoaded) return;
   const matchResource = (a: Resource, b: Resource) => resourcesMatch(a, b, itemTags, fluidTags);
   const action = component.kind === "supply"
     ? (ctrlKey ? "use" : "produce")
@@ -1221,6 +1231,7 @@ function registerTap(target: string, point: Point, modified: boolean) {
 }
 
 function openBackgroundPicker(itemPicker: boolean, location: Point) {
+  if (!recipeCatalogLoaded) return;
   const pending = pendingPort;
   const cancelLink = pending ? () => {
     if (pendingPort === pending) gestureFramework.dispatch("canvas.cancel-link");
