@@ -14,13 +14,13 @@ const searchLimit = 6000;
 class RecipeChainTooLarge extends Error {}
 
 type Producer = { recipe: Recipe; resource: Resource; timed: boolean; amount: number; outputCount: number };
-export type RecipeChainRoute = { cost: number; nodes: number; searchLimited?: true; production?: { producer: Producer; inputs: RecipeChainRoute[]; partial: boolean } };
+export type RecipeChainRoute = { cost: number; nodes: number; searchLimited?: true; cycleStopped?: true; production?: { producer: Producer; inputs: RecipeChainRoute[]; partial: boolean } };
 type Route = RecipeChainRoute;
 type SearchResult = Route | { blocked: Set<string> };
 type SearchBudget = { remaining: number };
 type Swap = { output: PlantConnection; componentIds: Set<string>; connectionIds: Set<string> };
 type SwapAssessment = { reason: string } | { resource: Resource; recipes: Recipe[]; branch: Swap };
-type Path = { resources: Set<string>; recipes: Set<string> };
+type Path = { resources: Map<string, Resource>; recipes: Set<string> };
 
 export function createRecipeChainPlanner(recipes: Recipe[]) {
   const byItem = new Map<string, Producer[]>();
@@ -57,14 +57,14 @@ export function createRecipeChainPlanner(recipes: Recipe[]) {
       a.recipe.id.localeCompare(b.recipe.id));
   }
 
-  function defaultRoute(target: Resource) {
-    const targetKey = resourceKey(target);
-    const cached = defaults.get(targetKey);
-    if (cached) return cached;
+  function createRouteSearch(explicit?: Path) {
     const memo = new Map<string, SearchResult>();
     function search(wanted: Resource, ancestors: Resource[], budget: SearchBudget, parentInputs?: Ingredient[]): SearchResult {
       const key = resourceKey(wanted);
       const raw: Route = { cost: wanted.type === "fluid" ? 1 / 1000 : 1, nodes: 1 };
+      if (explicit && [...explicit.resources.values()].some((resource) => ingredientAccepts(wanted, resource))) {
+        return { ...raw, cycleStopped: true };
+      }
       const repeated = ancestors.filter((ancestor) => ingredientAccepts(wanted, ancestor)).map(resourceKey);
       const stop: SearchResult = repeated.length ? { blocked: new Set(repeated) } : raw;
       if (repeated.includes(key)) return stop;
@@ -83,7 +83,8 @@ export function createRecipeChainPlanner(recipes: Recipe[]) {
         automaticProducers.set(portKey, candidates);
       }
       const transformations = new Set<string>();
-      const choices = candidates.filter(({ recipe, resource, amount, outputCount, timed }) => {
+      const choices = (explicit ? producers(wanted, parentInputs, explicit) : candidates).filter(({ recipe, resource, amount, outputCount, timed }) => {
+        if (explicit?.recipes.has(recipe.id)) return false;
         const outputKey = resourceKey(resource);
         if (ancestors.some((ancestor) => resourceKey(ancestor) === outputKey)) {
           blocked.add(outputKey);
@@ -92,7 +93,7 @@ export function createRecipeChainPlanner(recipes: Recipe[]) {
         if (recipe.inputs.some((input) => resourceKey(input) === outputKey)) return false;
         const [input] = recipe.inputs;
         if (recipe.inputs.length === 1 && input.amount >= amount && ingredientAccepts(input, resource)) return false;
-        const dependencies = ancestors.filter((ancestor) =>
+        const dependencies = ancestors.filter((ancestor) => !explicit?.resources.has(resourceKey(ancestor)) &&
           recipe.inputs.some((input) => resourceKey(input) === resourceKey(ancestor)));
         if (dependencies.length) {
           for (const dependency of dependencies) blocked.add(resourceKey(dependency));
@@ -141,6 +142,10 @@ export function createRecipeChainPlanner(recipes: Recipe[]) {
         if (ancestors.length && byproduct && cost > raw.cost) continue;
         const partial = inputs.some(isPartial);
         const route = { cost, nodes, production: { producer, inputs, partial } };
+        if (explicit && !partial) {
+          memo.set(memoKey, route);
+          return route;
+        }
         if (partial) {
           if (!bestPartial || cost < bestPartial.cost) bestPartial = route;
         } else if (!ancestors.length && !timed) {
@@ -157,8 +162,14 @@ export function createRecipeChainPlanner(recipes: Recipe[]) {
       memo.set(memoKey, result);
       return result;
     }
+    return search;
+  }
 
-    const result = search(target, [], { remaining: searchLimit });
+  function defaultRoute(target: Resource) {
+    const targetKey = resourceKey(target);
+    const cached = defaults.get(targetKey);
+    if (cached) return cached;
+    const result = createRouteSearch()(target, [], { remaining: searchLimit });
     const route = "blocked" in result ? { cost: 1, nodes: 1 } : result;
     defaults.set(targetKey, route);
     return route;
@@ -318,7 +329,7 @@ export function createRecipeChainPlanner(recipes: Recipe[]) {
       for (const edge of plant.connections) {
         if (edge.from.componentId !== id) continue;
         if (edge.secondary && (!edge.id.startsWith(`${byproductPrefix}-`) || isGeneratedByproductOutlet(edge))) continue;
-        if (id !== start || component?.kind !== "pool") path.resources.add(resourceKey(edge.from.resource));
+        if (id !== start || component?.kind !== "pool") path.resources.set(resourceKey(edge.from.resource), edge.from.resource);
         pending.push(edge.to.componentId);
       }
     }
@@ -341,16 +352,14 @@ export function createRecipeChainPlanner(recipes: Recipe[]) {
       plant.connections.push({ id: connectionId, from: { componentId: id, direction: "output", resource }, to, ...(secondary ? { secondary } : {}), ...(channels === undefined ? {} : { channels }) });
     };
 
-    function expand(to: PortRef, depth: number, ancestors: Path, inputs?: Ingredient[], chosen?: string, edge?: PlantConnection, route?: Route): string {
+    function expand(to: PortRef, depth: number, chosen?: string, edge?: PlantConnection, route?: Route): string {
       const wanted = edge?.from.resource ?? to.resource;
       const key = resourceKey(wanted);
-      const matches = route ? [] : producers(wanted, edge ? undefined : inputs, ancestors);
-      const available = ancestors.resources.has(key) ? [] : matches.filter(({ recipe, resource }) =>
-        !ancestors.recipes.has(recipe.id) && !ancestors.resources.has(resourceKey(resource)));
-      const producer = route ? route.production?.producer : chosen === undefined ? available[0] : available.find(({ recipe }) => recipe.id === chosen);
+      const producer = route?.production?.producer ?? (chosen === undefined || path.resources.has(key) ? undefined :
+        producers(wanted).find(({ recipe }) => recipe.id === chosen && !path.recipes.has(recipe.id)));
       if (!producer) {
         if (chosen !== undefined) throw new Error(`Recipe ${chosen} cannot produce ${wanted.id} here`);
-        if (ancestors.resources.has(key) || matches.length) cycleInputs.add(wanted.id);
+        if (route?.cycleStopped) cycleInputs.add(wanted.id);
         if (route?.searchLimited) searchLimitedInputs.add(wanted.id);
         const id = createId("source");
         add({ id, kind: "supply", resource: wanted }, depth);
@@ -362,10 +371,6 @@ export function createRecipeChainPlanner(recipes: Recipe[]) {
       const id = createId("process");
       add({ id, kind: "process", recipeId: recipe.id }, depth);
       connect(id, resource, to, edge?.id, { channels: edge?.channels });
-      const path = {
-        resources: new Set([...ancestors.resources, key, resourceKey(resource)]),
-        recipes: new Set([...ancestors.recipes, recipe.id]),
-      };
       for (const condition of requiredOperatingConditions(recipe)) {
         plant.constraints.push({
           id: createId(operatingPrefix), kind: "bound", relation: "equals",
@@ -373,10 +378,20 @@ export function createRecipeChainPlanner(recipes: Recipe[]) {
           value: condition === "rpm" ? defaultRecipeRpm : defaultRecipeStackSize,
         });
       }
+      const explicit = route ? undefined : {
+        resources: new Map(path.resources).set(key, resource),
+        recipes: new Set([...path.recipes, recipe.id]),
+      };
+      const search = explicit && createRouteSearch(explicit);
+      const budget = { remaining: searchLimit };
+      const ancestors = explicit ? [...explicit.resources.values()] : [];
       for (const [index, input] of recipe.inputs.entries()) {
         const { type, id: inputId, alternatives, nbt } = input;
         const inputResource = { type, id: inputId, ...(alternatives ? { alternatives } : {}), ...(nbt ? { nbt } : {}) };
-        expand({ componentId: id, direction: "input", resource: inputResource }, depth + 1, path, recipe.inputs, undefined, undefined, route?.production?.inputs[index]);
+        const result = search?.(input, ancestors, budget, recipe.inputs) ?? route?.production?.inputs[index];
+        if (result && "blocked" in result) cycleInputs.add(input.id);
+        expand({ componentId: id, direction: "input", resource: inputResource }, depth + 1, undefined, undefined,
+          result && !("blocked" in result) ? result : undefined);
       }
       for (const output of recipeOutputPorts(recipe)) {
         if (resourceKey(output.resource) === resourceKey(resource)) continue;
@@ -388,7 +403,7 @@ export function createRecipeChainPlanner(recipes: Recipe[]) {
       return id;
     }
 
-    const rootId = expand(target, 0, path, undefined, recipeId, replacement, route);
+    const rootId = expand(target, 0, recipeId, replacement, route);
     return { plant, depths, rootId, cycleInputs: [...cycleInputs], searchLimitedInputs: [...searchLimitedInputs], recipes };
   }
 
@@ -536,5 +551,5 @@ function isPartial(route: Route) {
 }
 
 function emptyPath(): Path {
-  return { resources: new Set(), recipes: new Set() };
+  return { resources: new Map(), recipes: new Set() };
 }
