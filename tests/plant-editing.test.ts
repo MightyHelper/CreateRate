@@ -261,6 +261,17 @@ test("batch deletion does not prune a standalone source through a selected downs
   assert.deepEqual(result.plant.connections, []);
 });
 
+test("deleting a process keeps flows to the same input port on separate sources", () => {
+  const coincidentFlow = { ...existingFlow, to: retainedFlow.to };
+  const plant = { ...reusePlant, connections: [retainedFlow, coincidentFlow] };
+  const result = deletePlantSelection(plant, ["upstream"], createId);
+  assert.deepEqual(result.plant.connections, [
+    { ...retainedFlow, from: port("Iron ingot source", "output") },
+    coincidentFlow,
+  ]);
+  assert.deepEqual(result.plant.constraints, [downstreamRate]);
+});
+
 const { recipesForPlantBoundary } = await import("../src/core/plant-editing.ts");
 const taggedDemand = { id: "tag-demand", kind: "demand" as const, resource: tagged };
 const taggedDemandPlant: Plant = { id: "tagged-demand", components: [taggedDemand], connections: [], constraints: [] };

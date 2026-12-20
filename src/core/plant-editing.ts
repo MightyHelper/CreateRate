@@ -359,8 +359,6 @@ export function deletePlantProcess(plant: Plant, processId: string, createId: (p
   const sourceByResource = new Map<string, string>();
   const constrainedOutputs = new Set(outputConstraints.flatMap(({ target }) =>
     target.kind === "port-rate" ? [resourceKey(target.port.resource)] : []));
-  const nonReusableOutputs = new Set(outgoing.filter(({ to }) => selected?.has(to.componentId))
-    .map(({ from }) => resourceKey(from.resource)));
   const constrainedComponents = new Set(plant.constraints.flatMap(({ target }) =>
     target.kind === "port-rate" ? [target.port.componentId] : []));
   const reusableSources = new Map<string, string>();
@@ -368,6 +366,16 @@ export function deletePlantProcess(plant: Plant, processId: string, createId: (p
     if (component.kind !== "supply" || selected?.has(component.id) || constrainedComponents.has(component.id)) continue;
     const key = resourceKey(component.resource);
     if (!reusableSources.has(key)) reusableSources.set(key, component.id);
+  }
+  const nonReusableOutputs = new Set<string>();
+  for (const { from, to } of outgoing) {
+    const key = resourceKey(from.resource);
+    const supplyId = reusableSources.get(key);
+    if (supplyId === undefined || nonReusableOutputs.has(key)) continue;
+    const alreadyConnected = plant.connections.some((edge) =>
+      edge.from.componentId === supplyId && resourceKey(edge.from.resource) === key &&
+      edge.to.componentId === to.componentId && resourceKey(edge.to.resource) === resourceKey(to.resource));
+    if (selected?.has(to.componentId) || alreadyConnected) nonReusableOutputs.add(key);
   }
   const componentIds = new Set(reservedIds);
   for (const { id } of next.components) componentIds.add(id);
