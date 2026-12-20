@@ -1,8 +1,10 @@
 import { addPlantConstraint, createPlant, resourceKey } from "../plant.ts";
 import type { Plant, PlantConnection, PortRef, Resource } from "../plant.ts";
+import { strictlyLess } from "../plant-analysis.ts";
 import { ingredientAccepts, ingredientConnectionAccepts, ingredientForPort, recipeOutputPorts } from "../recipe-queries.ts";
 import type { Ingredient, Recipe } from "../recipes.ts";
 import { calculateTiming, requiredOperatingConditions } from "../timing.ts";
+import { analyzePlantRates } from "./plant-analysis.ts";
 import { byproductPrefix, defaultRecipeRpm, defaultRecipeStackSize, generatedByproductSinkId, isGeneratedByproductOutlet, isGeneratedOperatingConstraint, operatingPrefix } from "./recipe-defaults.ts";
 
 const chainComponentLimit = 250;
@@ -178,7 +180,13 @@ export function createRecipeChainPlanner(recipes: Recipe[]) {
     chain.plant = addPlantConstraint(chain.plant, {
       id: createId("constraint"), target: { kind: "port-rate", port: demand }, kind: "bound", relation: "equals", value: perMinute,
     });
-    return { ...chain, targetId: demand.componentId };
+    const pooled = poolSharedFlows(chain.plant, chain.depths, demand.componentId, createId, chain.recipes);
+    const supplied = new Set(pooled.plant.components.flatMap((component) => component.kind === "supply" ? [component.resource.id] : []));
+    return {
+      ...pooled, rootId: chain.rootId, targetId: demand.componentId,
+      cycleInputs: chain.cycleInputs.filter((id) => supplied.has(id)),
+      searchLimitedInputs: chain.searchLimitedInputs.filter((id) => supplied.has(id)),
+    };
   }
 
   function assessSwap(plant: Plant, processId: string): SwapAssessment | undefined {
@@ -222,37 +230,62 @@ export function createRecipeChainPlanner(recipes: Recipe[]) {
         target.kind === "connection-rate" ? !branch.connectionIds.has(target.connectionId) :
           !branch.componentIds.has(target.kind === "port-rate" ? target.port.componentId : target.componentId)), ...chain.plant.constraints],
     };
-    return { ...chain, plant: next, removedComponentIds: branch.componentIds };
+    return {
+      plant: next, depths: chain.depths, rootId: chain.rootId, removedComponentIds: branch.componentIds,
+      cycleInputs: chain.cycleInputs, searchLimitedInputs: chain.searchLimitedInputs,
+    };
   }
 
   function inspectBranch(plant: Plant, output: PlantConnection): Swap | { reason: string } {
     const components = new Map(plant.components.map((component) => [component.id, component]));
+    const incoming = new Map<string, PlantConnection[]>();
+    const outgoing = new Map<string, PlantConnection[]>();
+    for (const edge of plant.connections) {
+      const inlets = incoming.get(edge.to.componentId) ?? [];
+      const outlets = outgoing.get(edge.from.componentId) ?? [];
+      inlets.push(edge);
+      outlets.push(edge);
+      incoming.set(edge.to.componentId, inlets);
+      outgoing.set(edge.from.componentId, outlets);
+    }
     const componentIds = new Set<string>();
     const connectionIds = new Set<string>();
-    function visit(id: string, outgoing: PlantConnection): boolean {
-      if (componentIds.has(id)) return false;
+    function visit(id: string): boolean {
+      if (componentIds.has(id)) return true;
       const component = components.get(id);
-      if (!component || (component.kind !== "process" && component.kind !== "supply")) return false;
+      if (!component || component.kind === "demand") return false;
       componentIds.add(id);
-      for (const edge of plant.connections) {
-        if (edge.from.componentId === id && edge.id !== outgoing.id) {
-          const sink = components.get(edge.to.componentId);
-          if (!isGeneratedByproductOutlet(edge) ||
-            resourceKey(edge.from.resource) === resourceKey(outgoing.from.resource) ||
-            sink?.kind !== "demand" || componentIds.has(sink.id) ||
-            plant.connections.some((other) => other.id !== edge.id && other.to.componentId === sink.id)) return false;
-          componentIds.add(sink.id);
-          connectionIds.add(edge.id);
-        }
-        if (edge.to.componentId === id) {
-          connectionIds.add(edge.id);
-          if (!visit(edge.from.componentId, edge)) return false;
-        }
-      }
-      return true;
+      return (incoming.get(id) ?? []).every(({ from }) => visit(from.componentId));
     }
-    if (!visit(output.from.componentId, output) || componentIds.has(output.to.componentId)) {
-      return { reason: "The upstream branch isn't exclusive to this output." };
+    const notExclusive = { reason: "The upstream branch isn't exclusive to this output." };
+    if (!visit(output.from.componentId) || componentIds.has(output.to.componentId)) return notExclusive;
+
+    const isExclusiveSink = (edge: PlantConnection) => isGeneratedByproductOutlet(edge) &&
+      components.get(edge.to.componentId)?.kind === "demand" && incoming.get(edge.to.componentId)?.length === 1 &&
+      !outgoing.has(edge.to.componentId);
+    const disposal = new Set<string>();
+    for (const id of componentIds) {
+      for (const edge of outgoing.get(id) ?? []) {
+        const next = edge.to.componentId;
+        if (edge.id === output.id || componentIds.has(next)) continue;
+        if (isExclusiveSink(edge)) {
+          const routed = (outgoing.get(id) ?? []).some((other) => other.id !== edge.id &&
+            !other.secondary && resourceKey(other.from.resource) === resourceKey(edge.from.resource));
+          if (routed) return notExclusive;
+          disposal.add(next);
+        } else if (components.get(next)?.kind === "pool") {
+          const outlets = outgoing.get(next) ?? [];
+          if (!(incoming.get(next) ?? []).every(({ from, secondary, id }) =>
+            secondary && id.startsWith(`${byproductPrefix}-`) && componentIds.has(from.componentId)) ||
+            !outlets.length || !outlets.every(isExclusiveSink)) return notExclusive;
+          disposal.add(next);
+          for (const outlet of outlets) disposal.add(outlet.to.componentId);
+        } else return notExclusive;
+      }
+    }
+    for (const id of disposal) componentIds.add(id);
+    for (const edge of plant.connections) {
+      if (componentIds.has(edge.from.componentId) && componentIds.has(edge.to.componentId)) connectionIds.add(edge.id);
     }
     if (plant.connections.some(({ id, channels }) => channels !== undefined && connectionIds.has(id))) {
       return { reason: "The branch has a channel cap." };
@@ -282,10 +315,11 @@ export function createRecipeChainPlanner(recipes: Recipe[]) {
       visited.add(id);
       const component = plant.components.find((node) => node.id === id);
       if (component?.kind === "process") path.recipes.add(component.recipeId);
-      for (const { from, to, secondary } of plant.connections) {
-        if (from.componentId !== id || secondary) continue;
-        path.resources.add(resourceKey(from.resource));
-        pending.push(to.componentId);
+      for (const edge of plant.connections) {
+        if (edge.from.componentId !== id) continue;
+        if (edge.secondary && (!edge.id.startsWith(`${byproductPrefix}-`) || isGeneratedByproductOutlet(edge))) continue;
+        if (id !== start || component?.kind !== "pool") path.resources.add(resourceKey(edge.from.resource));
+        pending.push(edge.to.componentId);
       }
     }
     return path;
@@ -293,6 +327,7 @@ export function createRecipeChainPlanner(recipes: Recipe[]) {
 
   function grow(target: PortRef, createId: (prefix: string) => string, path: Path, recipeId?: string, replacement?: PlantConnection, route?: Route) {
     const plant = createPlant("recipe-chain");
+    const recipes = new Map<string, Recipe>();
     const depths = new Map<string, number>();
     const cycleInputs = new Set<string>();
     const searchLimitedInputs = new Set<string>();
@@ -323,6 +358,7 @@ export function createRecipeChainPlanner(recipes: Recipe[]) {
         return id;
       }
       const { recipe, resource } = producer;
+      recipes.set(recipe.id, recipe);
       const id = createId("process");
       add({ id, kind: "process", recipeId: recipe.id }, depth);
       connect(id, resource, to, edge?.id, { channels: edge?.channels });
@@ -353,10 +389,146 @@ export function createRecipeChainPlanner(recipes: Recipe[]) {
     }
 
     const rootId = expand(target, 0, path, undefined, recipeId, replacement, route);
-    return { plant, depths, rootId, cycleInputs: [...cycleInputs], searchLimitedInputs: [...searchLimitedInputs] };
+    return { plant, depths, rootId, cycleInputs: [...cycleInputs], searchLimitedInputs: [...searchLimitedInputs], recipes };
   }
 
   return { alternatives, build, swapOptions, swap, defaultRoute, defaultRecipe: (target: Resource) => defaultRoute(target).production?.producer.recipe };
+}
+
+function poolSharedFlows(plant: Plant, depths: Map<string, number>, targetId: string, createId: (prefix: string) => string, recipes: Map<string, Recipe>) {
+  const priorities = new Map<string, number>();
+  for (const edge of plant.connections) {
+    const key = resourceKey(edge.from.resource);
+    const depth = isGeneratedByproductOutlet(edge) ? Infinity : depths.get(edge.to.componentId)!;
+    priorities.set(key, Math.min(priorities.get(key) ?? Infinity, depth));
+  }
+
+  for (const [key] of [...priorities].sort((a, b) => a[1] - b[1])) {
+    const edges = plant.connections.filter(({ from }) => resourceKey(from.resource) === key);
+    if (edges.length < 2) continue;
+    const primary = edges.filter((edge) => !isGeneratedByproductOutlet(edge));
+    const byproducts = edges.filter(isGeneratedByproductOutlet);
+    const primaryIds = new Set(primary.map(({ from }) => from.componentId));
+    const primaryRoutes = new Set(plant.components.flatMap((node) => primaryIds.has(node.id)
+      ? [node.kind === "process" ? node.recipeId : undefined] : []));
+    if (primaryRoutes.size > 1) continue;
+    const resource = (primary[0] ?? byproducts[0]).from.resource;
+    const poolId = createId("pool");
+    const port = (componentId: string, direction: PortRef["direction"]): PortRef => ({ componentId, direction, resource });
+    const poolInput = port(poolId, "input");
+    const poolOutput = port(poolId, "output");
+    const edgeIds = new Set(edges.map(({ id }) => id));
+    const existing = plant.connections.filter(({ id }) => !edgeIds.has(id));
+    const outlets = [...new Map(primary.map(({ id, to }) => [
+      JSON.stringify([to.componentId, resourceKey(to.resource)]), { id, from: poolOutput, to },
+    ])).values()];
+    const recycled = byproducts.map((edge) => ({ ...edge, to: poolInput }));
+    const reusedIds = new Set(recycled.map(({ id }) => id));
+    let originalRates: Map<string, number> | undefined;
+    const tryPool = (main?: PlantConnection, excess = false) => {
+      const connections = [...existing, ...outlets, ...recycled];
+      const components: Plant["components"] = [...plant.components, { id: poolId, kind: "pool", resource }];
+      if (main) connections.push({ ...main, id: createId("flow"), to: poolInput });
+      if (excess) {
+        const edge = createId(byproductPrefix);
+        const sink = generatedByproductSinkId(edge);
+        components.push({ id: sink, kind: "demand", resource });
+        connections.push({ id: edge, from: poolOutput, to: port(sink, "input"), secondary: true });
+      }
+      const candidate = pruneChain({ ...plant, components, connections }, targetId);
+      if (candidate.components.length > chainComponentLimit) return false;
+      const inputs = candidate.connections.filter(({ to }) => to.componentId === poolId);
+      const outputs = candidate.connections.filter(({ from }) => from.componentId === poolId);
+      if (!inputs.length || !outputs.length || (inputs.length === 1 && outputs.length === 1 && (!inputs[0].secondary || excess))) return false;
+      const layout = pooledDepths(candidate, targetId);
+      if (!layout) return false;
+      const analysis = analyzePlantRates(candidate, recipes);
+      if (analysis.status !== "balanced" ||
+          analysis.portRates.some(({ rate }) => rate.state !== "conflict" && (rate.surplus ?? 0) > 0)) return false;
+      if (outlets.length && inputs.some(({ id }) => reusedIds.has(id))) {
+        originalRates ??= new Map(analyzePlantRates(plant, recipes).connectionRates.flatMap(({ connectionId, rate }) =>
+          rate.state === "derived" || rate.state === "constrained" ? [[connectionId, rate.perMinute]] : []));
+        for (const { connectionId, rate } of analysis.connectionRates) {
+          if (!reusedIds.has(connectionId)) continue;
+          const original = originalRates.get(connectionId);
+          if (original === undefined || (rate.state !== "derived" && rate.state !== "constrained") ||
+              strictlyLess(original, rate.perMinute)) return false;
+        }
+      }
+      plant = candidate;
+      depths = layout;
+      return true;
+    };
+    if (primary.length && byproducts.length && tryPool()) continue;
+    if (primary.some((edge) => tryPool(edge))) continue;
+    if (byproducts.length) tryPool(undefined, true);
+  }
+  return { plant, depths };
+}
+
+function pruneChain(plant: Plant, targetId: string): Plant {
+  const active = new Set([targetId]);
+  const pending = [targetId];
+  while (pending.length) {
+    const id = pending.pop()!;
+    for (const { from, to, secondary } of plant.connections) {
+      if (secondary || to.componentId !== id || active.has(from.componentId)) continue;
+      active.add(from.componentId);
+      pending.push(from.componentId);
+    }
+  }
+  const outlets = new Set(plant.components.filter(({ kind }) => kind === "pool" || kind === "demand").map(({ id }) => id));
+  pending.push(...active);
+  while (pending.length) {
+    const id = pending.pop()!;
+    for (const { from, to } of plant.connections) {
+      if (from.componentId !== id || active.has(to.componentId) || !outlets.has(to.componentId)) continue;
+      active.add(to.componentId);
+      pending.push(to.componentId);
+    }
+  }
+  return {
+    ...plant,
+    components: plant.components.filter(({ id }) => active.has(id)),
+    connections: plant.connections.filter(({ from, to }) => active.has(from.componentId) && active.has(to.componentId)),
+    constraints: plant.constraints.filter(({ target }) =>
+      target.kind === "port-rate" ? active.has(target.port.componentId) :
+        target.kind !== "connection-rate" && active.has(target.componentId)),
+  };
+}
+
+function pooledDepths(plant: Plant, targetId: string) {
+  const order: string[] = [];
+  const inDegrees = new Map(plant.components.map(({ id }) => [id, 0]));
+  const downstream = new Map<string, string[]>();
+  for (const { from, to } of plant.connections) {
+    inDegrees.set(to.componentId, inDegrees.get(to.componentId)! + 1);
+    const outlets = downstream.get(from.componentId) ?? [];
+    outlets.push(to.componentId);
+    downstream.set(from.componentId, outlets);
+  }
+  for (const [id, degree] of inDegrees) if (!degree) order.push(id);
+  for (const id of order) {
+    for (const next of downstream.get(id) ?? []) {
+      const degree = inDegrees.get(next)! - 1;
+      inDegrees.set(next, degree);
+      if (!degree) order.push(next);
+    }
+  }
+  if (order.length !== plant.components.length) return undefined;
+
+  const depths = new Map([[targetId, -1]]);
+  for (const id of order.slice().reverse()) {
+    const known = (downstream.get(id) ?? []).flatMap((next) => depths.has(next) ? [depths.get(next)!] : []);
+    if (known.length) depths.set(id, Math.max(...known) + 1);
+  }
+  for (const id of order) {
+    for (const next of downstream.get(id) ?? []) {
+      if (depths.has(id) && next !== targetId &&
+          (!depths.has(next) || depths.get(next)! >= depths.get(id)!)) depths.set(next, depths.get(id)! - 1);
+    }
+  }
+  return new Map(plant.components.map(({ id }) => [id, depths.get(id)!]));
 }
 
 function isPartial(route: Route) {

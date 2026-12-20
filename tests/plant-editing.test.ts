@@ -6,6 +6,7 @@ import { parsePlantTransferYaml, plantTransferYaml } from "../src/core/plant-tra
 import { createRecipeChainPlanner } from "../src/core/recipe-chain.ts";
 import { setPlantConnectionChannels } from "../src/plant.ts";
 import type { Plant, Resource } from "../src/plant.ts";
+import { listRecipes } from "../src/recipes.ts";
 import type { Recipe } from "../src/recipes.ts";
 import type { ChainTargetResponse, ChainWorkerRequest } from "../src/ui/recipe-chain-worker.ts";
 
@@ -453,3 +454,81 @@ assert.deepEqual(raw.plant.components.map(({ kind }) => kind), ["supply", "deman
 assert.equal(rateOn(raw.plant, sand), 20);
 assert.throws(() => planner.build(sand, 0, createId), /greater than zero/);
 assert.throws(() => planner.build(sand, 20, createId, smelt.id), /cannot produce/);
+
+const left = item("left"), right = item("right"), shared = item("shared");
+const assemble = make("assemble", sheet, [{ ...left, amount: 1 }, { ...right, amount: 1 }]);
+const makeLeft = make("make-left", left, [{ ...shared, amount: 1 }]);
+const makeRight = make("make-right", right, [{ ...shared, amount: 2 }]);
+const makeShared = make("make-shared", shared, [{ ...ore, amount: 1 }]);
+const alternateShared = make("z-alternate-shared", shared, [{ ...ore, amount: 2 }]);
+
+function checkSharedPlan(recipes: Recipe[], incoming: Array<[string, number]>, outgoing: Array<[string, number]>) {
+  const chainPlanner = createRecipeChainPlanner(recipes);
+  const plan = chainPlanner.build(sheet, 60, createId);
+  const { plant, depths } = plan;
+  const lookup = new Map(recipes.map((recipe) => [recipe.id, recipe]));
+  const analysis = analyzePlantRates(plant, lookup);
+  assert.equal(analysis.status, "balanced", analysis.issues.join("; "));
+  assert.deepEqual([...depths.keys()].sort(), plant.components.map(({ id }) => id).sort());
+  const pools = plant.components.filter((node) => node.kind === "pool" && node.resource.id === shared.id);
+  assert.equal(pools.length, 1);
+  const [pool] = pools;
+  const endpoint = (id: string, connectionId: string): [string, number] => {
+    const node = plant.components.find((node) => node.id === id)!;
+    const rate = analysis.connectionRates.find((entry) => entry.connectionId === connectionId)?.rate;
+    assert.ok(rate?.state === "derived" || rate?.state === "constrained");
+    return [node.kind === "process" ? node.recipeId : node.kind, rate.perMinute];
+  };
+  assert.deepEqual(plant.connections.filter(({ to }) => to.componentId === pool.id)
+    .map(({ from, id }) => endpoint(from.componentId, id)).sort(), incoming.sort());
+  assert.deepEqual(plant.connections.filter(({ from }) => from.componentId === pool.id)
+    .map(({ to, id }) => endpoint(to.componentId, id)).sort(), outgoing.sort());
+  return { chainPlanner, plan, lookup };
+}
+
+const fork = [[makeLeft.id, 60], [makeRight.id, 120]] satisfies Array<[string, number]>;
+const sharedPlan = checkSharedPlan([assemble, makeLeft, makeRight, makeShared, alternateShared], [[makeShared.id, 180]], fork);
+const sharedProcess = sharedPlan.plan.plant.components.find((node) => node.kind === "process" && node.recipeId === makeShared.id)!;
+assert.deepEqual(sharedPlan.chainPlanner.swapOptions(sharedPlan.plan.plant, sharedProcess.id), { resource: shared, recipes: [alternateShared] });
+const sharedSwap = sharedPlan.chainPlanner.swap(sharedPlan.plan.plant, sharedProcess.id, alternateShared.id, createId);
+assert.equal(analyzePlantRates(sharedSwap.plant, sharedPlan.lookup).status, "balanced");
+checkSharedPlan([assemble, makeLeft, makeRight], [["supply", 180]], fork);
+
+const leftWithByproduct = (amount: number) => make("left-with-byproduct", left, [{ ...stone, amount: 12 }], [
+  { resource: left, amount: 1 }, { resource: shared, amount },
+]);
+const surplus = leftWithByproduct(3);
+const surplusPlan = checkSharedPlan([assemble, surplus, makeRight, makeShared],
+  [[surplus.id, 180]], [[makeRight.id, 120], ["demand", 60]]);
+assert.ok(!surplusPlan.plan.plant.components.some((node) => node.kind === "process" && node.recipeId === makeShared.id));
+assert.ok(!surplusPlan.plan.plant.components.some((node) => node.kind === "supply" && node.resource.id === ore.id));
+
+const exact = leftWithByproduct(2);
+checkSharedPlan([assemble, exact, makeRight, makeShared], [[exact.id, 120]], [[makeRight.id, 120]]);
+const deficit = leftWithByproduct(1);
+checkSharedPlan([assemble, deficit, makeRight], [[deficit.id, 60], ["supply", 60]], [[makeRight.id, 120]]);
+checkSharedPlan([assemble, deficit, makeRight, makeShared], [[deficit.id, 60], [makeShared.id, 60]], [[makeRight.id, 120]]);
+
+const rightWithByproduct = make("right-with-byproduct", right, [{ ...sand, amount: 1 }], [
+  { resource: right, amount: 1 }, { resource: shared, amount: 4 },
+]);
+checkSharedPlan([assemble, deficit, rightWithByproduct], [[deficit.id, 60], [rightWithByproduct.id, 240]], [["demand", 300]]);
+
+assert.ok(!planned.plant.components.some(({ kind }) => kind === "pool"));
+
+const realRecipes = listRecipes();
+const realPlanner = createRecipeChainPlanner(realRecipes);
+const realLookup = new Map(realRecipes.map((recipe) => [recipe.id, recipe]));
+for (const [target, pooledItem] of [
+  ["minecraft:powered_rail", "create:experience_nugget"],
+  ["create:fluid_pipe", "minecraft:copper_ingot"],
+]) {
+  const plan = realPlanner.build(item(target), 60, createId);
+  const pool = plan.plant.components.find((node) => node.kind === "pool" && node.resource.id === pooledItem);
+  assert.ok(pool, pooledItem);
+  const options = realPlanner.swapOptions(plan.plant, plan.rootId);
+  assert.ok(options && !("reason" in options), JSON.stringify(options));
+  const replaced = realPlanner.swap(plan.plant, plan.rootId, options.recipes[0].id, createId);
+  assert.ok(replaced.removedComponentIds.has(pool.id));
+  assert.equal(analyzePlantRates(replaced.plant, realLookup).status, "balanced");
+}

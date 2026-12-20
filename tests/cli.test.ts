@@ -102,10 +102,18 @@ test("chain resolves the fluid variant from an explicit recipe or a full resourc
 test("automatic activator rail expansion includes stick and redstone torch production", () => {
   const result = run(["chain", "minecraft:activator_rail", "--target", "60"]);
   assert.equal(result.status, 0, result.stderr);
-  for (const input of ["minecraft:stick", "minecraft:redstone_torch"]) {
-    assert.ok(result.stdout.split("\n").some((line) =>
-      line.includes(`-> process-2 · ${input}:`) && line.trimStart().startsWith("process-")), result.stdout);
-  }
+  const stickPool = result.stdout.match(/^  (pool-\d+): pool minecraft:stick$/m)?.[1];
+  assert.ok(stickPool, result.stdout);
+  assert.ok(result.stdout.includes(`-> ${stickPool} · minecraft:stick: 30/min (derived)`), result.stdout);
+  assert.ok(result.stdout.includes(`${stickPool} -> process-2 · minecraft:stick: 20/min (derived)`), result.stdout);
+  assert.match(result.stdout, /^  process-\d+ -> process-2 · minecraft:redstone_torch:/m);
+});
+
+test("toolbox planning does not scale up horse armor crushing to replace its leather producer", () => {
+  const result = run(["chain", "create:brown_toolbox", "--target", "60"]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /minecraft:iron_horse_armor: 0\.\d+\/min \(derived\)/);
+  assert.match(result.stdout, /create:milling\/saddle/);
 });
 
 test("automatic expansion finds complete routes for precision mechanisms and mechanical arms", () => {
