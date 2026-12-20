@@ -12,6 +12,7 @@ import { rasterizeModel } from "./model-raster.ts";
 import type { RasterModel, RasterTriangle } from "./model-raster.ts";
 import { flowWarningText, formatNumber, rateText, rateUnitsFor } from "./rate-display.ts";
 import { machineCountDisplay, processQuantityDisplay, stressQuantity, unknownMachineCount } from "./quantity-display.ts";
+import potionColors from "../../data/potion-colors-1.20.1.json";
 
 const $ = <T extends Element>(selector: string) => document.querySelector<T>(selector)!;
 
@@ -575,7 +576,31 @@ function rateClass(rate: RateValue | undefined): string {
   const state = !rate || rate.state === "underconstrained" ? "underconstrained" : rate.state;
   return rate?.surplus !== undefined && rate.surplus > 1e-7 ? `${state} surplus` : state;
 }
-function resourceIconMarkup(resource: Pick<Ingredient, "type" | "id" | "alternatives">, state: IconState, className: string, x: number, y: number, size: number): string | undefined {
+type IconResource = Pick<Ingredient, "type" | "id" | "alternatives" | "nbt">;
+const potionBottles = new Set(["minecraft:potion", "minecraft:splash_potion", "minecraft:lingering_potion"]);
+let potionFilterId = 0;
+
+function potionIconMarkup(resource: IconResource, state: IconState, className: string, x: number, y: number, size: number): string | undefined {
+  const fluid = resource.type === "fluid" && resource.id === "create:potion";
+  const bottle = resource.type === "item" && potionBottles.has(resource.id);
+  if (!fluid && !bottle) return undefined;
+  const tintKey = fluid ? "create:potion_still" : "minecraft:potion_overlay";
+  if (!state.itemIcons[tintKey] || bottle && !state.itemIcons[resource.id]) return undefined;
+  const potion = resource.nbt?.Potion;
+  const key = typeof potion === "string" && !potion.includes(":") ? `minecraft:${potion}` : potion;
+  const colors: Readonly<Record<string, string>> = potionColors.colors;
+  const color = typeof key === "string" && Object.hasOwn(colors, key) ? colors[key] : potionColors.neutral;
+  const filter = `potion-tint-${++potionFilterId}`;
+  const channels = ["R", "G", "B"].map((channel, index) =>
+    `<feFunc${channel} type="linear" slope="${parseInt(color.slice(1 + index * 2, 3 + index * 2), 16) / 255}"/>`).join("");
+  const tint = resourceTextureKeyMarkup(tintKey, state, "", 0, 0, size);
+  const glass = bottle ? resourceTextureKeyMarkup(resource.id, state, "", 0, 0, size) : "";
+  return `<svg class="${className}" data-base-x="${x}" data-base-y="${y}" x="${x}" y="${y}" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" style="image-rendering:pixelated"><filter id="${filter}" color-interpolation-filters="sRGB"><feComponentTransfer>${channels}</feComponentTransfer></filter><g filter="url(#${filter})">${tint}</g>${glass}</svg>`;
+}
+
+function resourceIconMarkup(resource: IconResource, state: IconState, className: string, x: number, y: number, size: number): string | undefined {
+  const potion = potionIconMarkup(resource, state, className, x, y, size);
+  if (potion) return potion;
   const { tagId, members: alternatives } = resourceChoice(resource);
   const tagName = tagId?.split(":").at(-1);
   const preferred = tagName && alternatives.find((id) => id.split(":").at(-1) === tagName);
@@ -634,7 +659,7 @@ export function tagAttributes(resource: Pick<Ingredient, "type" | "id" | "altern
     : "";
 }
 
-export function renderResourceIcon(resource: Pick<Ingredient, "type" | "id" | "alternatives">, state: IconState, size: number): string | undefined {
+export function renderResourceIcon(resource: IconResource, state: IconState, size: number): string | undefined {
   return resourceIconMarkup(resource, state, "recipe-option-icon-image", 0, 0, size);
 }
 

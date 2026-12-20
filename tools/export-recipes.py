@@ -373,16 +373,20 @@ def extract_icons(entries, icon_dir: Path):
     for name, contents in entries:
         is_metadata = name.endswith(".png.mcmeta")
         image_name = name[:-7] if is_metadata else name
-        match = re.fullmatch(r"assets/([^/]+)/textures/(items?|blocks?)/([A-Za-z0-9_./-]+)\.png", image_name)
-        if not match:
-            continue
-        namespace, layer, texture = match.groups()
+        if image_name == "assets/create/textures/fluid/potion_still.png":
+            namespace, layer, texture = "create", "fluid", "potion_still"
+        else:
+            match = re.fullmatch(r"assets/([^/]+)/textures/(items?|blocks?)/([A-Za-z0-9_./-]+)\.png", image_name)
+            if not match:
+                continue
+            namespace, layer, texture = match.groups()
         if ".." in texture.split("/"):
             continue
         item_id = f"{namespace}:{texture}"
-        relative_path = Path(namespace, "blocks", f"{texture}.png") if layer.startswith("block") else Path(namespace, f"{texture}.png")
+        texture_kind = "block" if layer.startswith("block") else "item" if layer.startswith("item") else "fluid"
+        subdirectory = {"block": "blocks", "fluid": "fluid"}.get(texture_kind)
+        relative_path = Path(namespace, *([subdirectory] if subdirectory else []), f"{texture}.png")
         icon_path = icon_dir / relative_path
-        texture_kind = "block" if layer.startswith("block") else "item"
         if is_metadata:
             metadata[item_id] = json.loads(contents)
             continue

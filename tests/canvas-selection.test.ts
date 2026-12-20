@@ -1,9 +1,10 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { canvasDetailLevel, clampCanvasZoom, fitCanvasView, marqueeSelection, renderCanvas, updateCanvasView } from "../src/ui/canvas.ts";
+import { canvasDetailLevel, clampCanvasZoom, fitCanvasView, marqueeSelection, renderCanvas, renderResourceIcon, updateCanvasView } from "../src/ui/canvas.ts";
 import type { CanvasState } from "../src/ui/canvas.ts";
 import { positionSelectionPopover } from "../src/ui/selection-position.ts";
 import { rateDisplayKey } from "../src/ui/rate-display.ts";
+import { listItemAnimations, listItemIcons } from "../src/recipes.ts";
 const resource = { type: "item" as const, id: "iron" };
 function node() {
   const attributes = new Map<string, string>();
@@ -16,6 +17,25 @@ function node() {
 const world = node(), preview = node(), grid = node(), hint = node();
 (globalThis as any).document = { querySelector: (selector: string) => selector === "#grid" ? grid : hint };
 const state = { plant: { id: "plant", components: [{ id: "same", kind: "supply", resource }, { id: "sink", kind: "demand", resource }], connections: [{ id: "same", from: { componentId: "same", direction: "output", resource }, to: { componentId: "sink", direction: "input", resource } }], constraints: [] }, world, interactionPreview: preview, positions: {}, view: { x: 0, y: 0, scale: 1 }, selectedFlowIds: new Set(["same"]), selectedIds: new Set<string>(), recipesById: new Map(), itemIcons: {}, itemModelIds: {}, itemModels: {}, itemAnimations: {}, portOrder: {}, rateDisplayUnits: { amount: "items", period: "minute" } } as unknown as CanvasState;
+
+test("potion resources use the animated Create sprite or vanilla bottle layers with variant tints", () => {
+  const icons = { ...state, itemIcons: listItemIcons(), itemAnimations: listItemAnimations() };
+  const strength = { Potion: "minecraft:strength" };
+  const fluid = { type: "fluid" as const, id: "create:potion", nbt: strength };
+  const bottle = { type: "item" as const, id: "minecraft:potion", nbt: strength };
+  const fluidIcon = renderResourceIcon(fluid, icons, 28) ?? "";
+  assert.match(fluidIcon, /potion_still\.png/);
+  assert.match(fluidIcon, /animateTransform/);
+  const strengthIcon = renderResourceIcon(bottle, icons, 28) ?? "";
+  assert.match(strengthIcon, /potion_overlay\.png.*\/potion\.png/);
+  assert.match(strengthIcon, /feFuncR[^>]*slope="1"/);
+  assert.match(strengthIcon, /feFuncB[^>]*slope="0"/);
+  for (const [potion, red] of [["harming", 169], ["night_vision", 194], ["example:unknown", 128]] as const) {
+    const icon = renderResourceIcon({ ...bottle, nbt: { Potion: potion } }, icons, 28) ?? "";
+    assert.ok(icon.includes(`slope="${red / 255}"`), potion);
+  }
+});
+
 renderCanvas(state);
 assert.match(world.innerHTML, /class="edge-group selected"/);
 assert.doesNotMatch(world.innerHTML, /class="resource selected"/);
