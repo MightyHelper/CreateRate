@@ -143,7 +143,14 @@ for (const entry of exported.recipes) {
     });
   }
 }
-for (const recipe of customRecipes) recipesById.set(recipe.id, recipe);
+for (const recipe of customRecipes) {
+  const inputs = recipe.inputs.map((input) => {
+    if (!input.id.startsWith("#") || input.alternatives !== undefined) return input;
+    const tags = input.type === "fluid" ? exported.fluidTags : exported.itemTags;
+    return { ...input, ...resourceFromTag(input.type, input.id.slice(1), tags) };
+  });
+  recipesById.set(recipe.id, { ...recipe, inputs });
+}
 const recipes = [...recipesById.values()];
 
 export function findRecipesProducing(resource: string): Recipe[] {

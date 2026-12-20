@@ -2,9 +2,10 @@ import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import { canvasDetailLevel, clampCanvasZoom, fitCanvasView, marqueeSelection, renderCanvas, renderResourceIcon, updateCanvasView } from "../src/ui/canvas.ts";
 import type { CanvasState } from "../src/ui/canvas.ts";
+import { canAttachPlantResource } from "../src/core/plant-editing.ts";
 import { positionSelectionPopover } from "../src/ui/selection-position.ts";
 import { rateDisplayKey } from "../src/ui/rate-display.ts";
-import { listItemAnimations, listItemIcons } from "../src/recipes.ts";
+import { findRecipe, listItemAnimations, listItemIcons } from "../src/recipes.ts";
 const resource = { type: "item" as const, id: "iron" };
 function node() {
   const attributes = new Map<string, string>();
@@ -169,6 +170,17 @@ assert.equal(ingredientConnectionAccepts(recipe.inputs, inputPort.resource, { ty
 assert.equal(ingredientConnectionAccepts(recipe.inputs, inputPort.resource, { type: "item", id: "copper" }), false);
 assert.deepEqual(resolveCanvasPort(graph, catalog, { component: "pool", port: "output", resource: "item:#ingots" }).resource.alternatives, ["iron", "gold"]);
 assert.throws(() => resolveCanvasPort(graph, catalog, { component: "process", port: "input", resource: "item:missing" }), /Unknown canvas port/);
+
+test("the suspicious stew flower port accepts poppies but not non-flowers", () => {
+  const stew = findRecipe("createrate:natural/mooshroom_suspicious_stew");
+  assert.ok(stew);
+  const plant = { ...graph, components: [{ id: "mooshroom", kind: "process" as const, recipeId: stew.id }] };
+  const port = resolveCanvasPort(plant, new Map([[stew.id, stew]]), {
+    component: "mooshroom", port: "input", resource: "item:#minecraft:small_flowers",
+  });
+  assert.ok(canAttachPlantResource(plant, { type: "item", id: "minecraft:poppy" }, port, findRecipe));
+  assert.equal(canAttachPlantResource(plant, { type: "item", id: "minecraft:kelp" }, port, findRecipe), false);
+});
 
 const { canonicalizePortOrder, orderedPorts } = await import("../src/ui/canvas.ts");
 const savedOrder = { p: { input: ["item:#one", "item:gold", "item:iron", "item:#many", "fluid:#water", "item:#unknown"] } };
