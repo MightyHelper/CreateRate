@@ -87,6 +87,25 @@ assert.equal(clampCanvasZoom(8, normalFit.scale), 4);
 assert.equal(clampCanvasZoom(.04, .08), .08, "Fit may still frame plants below the usual zoom floor");
 assert.equal(canvasDetailLevel(.49), "overview");
 assert.equal(canvasDetailLevel(.5), "full");
+test("canvas detail and marquee geometry follow physical pixel density", () => {
+  const browser = { devicePixelRatio: 1 };
+  Object.defineProperty(globalThis, "window", { value: browser, configurable: true });
+  try {
+    const zoomedOut = { ...state, view: { ...state.view, scale: .3 } };
+    renderCanvas(zoomedOut);
+    assert.equal(world.getAttribute("data-detail"), "overview");
+    const start = { x: 25, y: 82 }, end = { x: 30, y: 86 };
+    assert.equal(marqueeSelection(zoomedOut, start, end).size, 0);
+    browser.devicePixelRatio = 3;
+    updateCanvasView(zoomedOut);
+    assert.equal(world.getAttribute("data-detail"), "full");
+    assert.ok(marqueeSelection(zoomedOut, start, end).has("same"));
+    updateCanvasView({ ...zoomedOut, view: { ...zoomedOut.view, scale: .16 } });
+    assert.equal(world.getAttribute("data-detail"), "overview");
+  } finally {
+    Reflect.deleteProperty(globalThis, "window");
+  }
+});
 assert.deepEqual(fitCanvasView({ ...widePlant, plant: { ...widePlant.plant, components: [] } }, viewport), { x: 0, y: 0, scale: 1 });
 assert.equal(fitCanvasView(widePlant, { width: 0, height: 500 }), undefined);
 const narrowFit = fitCanvasView(widePlant, { width: 60, height: 500 });
