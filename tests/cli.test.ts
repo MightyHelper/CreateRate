@@ -109,6 +109,13 @@ test("automatic activator rail expansion includes stick and redstone torch produ
   assert.match(result.stdout, /^  process-\d+ -> process-2 · minecraft:redstone_torch:/m);
 });
 
+test("toolbox planning does not scale up horse armor crushing to replace its leather producer", () => {
+  const result = run(["chain", "create:brown_toolbox", "--target", "60"]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /minecraft:iron_horse_armor: 0\.\d+\/min \(derived\)/);
+  assert.match(result.stdout, /create:milling\/saddle/);
+});
+
 test("automatic expansion finds complete routes for precision mechanisms and mechanical arms", () => {
   for (const item of ["create:precision_mechanism", "create:mechanical_arm"]) {
     const result = run(["chain", item, "--target", "60"]);

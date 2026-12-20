@@ -1,5 +1,6 @@
 import { addPlantConstraint, createPlant, resourceKey } from "../plant.ts";
 import type { Plant, PlantConnection, PortRef, Resource } from "../plant.ts";
+import { strictlyLess } from "../plant-analysis.ts";
 import { ingredientAccepts, ingredientConnectionAccepts, ingredientForPort, recipeOutputPorts } from "../recipe-queries.ts";
 import type { Ingredient, Recipe } from "../recipes.ts";
 import { calculateTiming, requiredOperatingConditions } from "../timing.ts";
@@ -400,6 +401,8 @@ function poolSharedFlows(plant: Plant, depths: Map<string, number>, targetId: st
       JSON.stringify([to.componentId, resourceKey(to.resource)]), { id, from: poolOutput, to },
     ])).values()];
     const recycled = byproducts.map((edge) => ({ ...edge, to: poolInput }));
+    const reusedIds = new Set(recycled.map(({ id }) => id));
+    let originalRates: Map<string, number> | undefined;
     const tryPool = (main?: PlantConnection, excess = false) => {
       const connections = [...existing, ...outlets, ...recycled];
       const components: Plant["components"] = [...plant.components, { id: poolId, kind: "pool", resource }];
@@ -415,7 +418,20 @@ function poolSharedFlows(plant: Plant, depths: Map<string, number>, targetId: st
       const outputs = candidate.connections.filter(({ from }) => from.componentId === poolId);
       if (!inputs.length || !outputs.length || (inputs.length === 1 && outputs.length === 1 && (!inputs[0].secondary || excess))) return false;
       const layout = pooledDepths(candidate, targetId);
-      if (!layout || analyzePlantRates(candidate, recipes).status !== "balanced") return false;
+      if (!layout) return false;
+      const analysis = analyzePlantRates(candidate, recipes);
+      if (analysis.status !== "balanced" ||
+          analysis.portRates.some(({ rate }) => rate.state !== "conflict" && (rate.surplus ?? 0) > 0)) return false;
+      if (outlets.length && inputs.some(({ id }) => reusedIds.has(id))) {
+        originalRates ??= new Map(analyzePlantRates(plant, recipes).connectionRates.flatMap(({ connectionId, rate }) =>
+          rate.state === "derived" || rate.state === "constrained" ? [[connectionId, rate.perMinute]] : []));
+        for (const { connectionId, rate } of analysis.connectionRates) {
+          if (!reusedIds.has(connectionId)) continue;
+          const original = originalRates.get(connectionId);
+          if (original === undefined || (rate.state !== "derived" && rate.state !== "constrained") ||
+              strictlyLess(original, rate.perMinute)) return false;
+        }
+      }
       plant = candidate;
       depths = layout;
       return true;
