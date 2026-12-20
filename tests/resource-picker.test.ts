@@ -104,5 +104,6 @@ assert.match(pickerStyles, /\.recipe-options\s*\{[^}]*\bdisplay:\s*flex\s*;[^}]*
 assert.doesNotMatch(pickerStyles, /\.recipe-option\s*\{[^}]*\boverflow:\s*hidden\s*;/, "recipe picker rows must not clip wrapped recipe titles");
 assert.match(pickerStyles, /#recipe-picker\[open\],\s*#item-picker\[open\]\s*\{[^}]*\boverflow:\s*hidden\s*;/, "open recipe and item picker dialogs must not show a redundant outer scrollbar");
 assert.doesNotMatch(pickerStyles, /\.recipe-picker\[open\]\s*\{[^}]*\boverflow:\s*hidden\s*;/, "legacy repair dialog must keep scrolling when repair choices exceed dialog height");
+assert.match(pickerStyles, /\.recipe-picker-body\s*\{\s*grid-template-columns:\s*1fr;\s*grid-template-rows:\s*minmax\(0,\s*[^)]+\)\s+minmax\(0,\s*[^)]+\);/, "stacked recipe picker rows must shrink below fixed minimums in short landscape viewports");
 assert.match(pickerStyles, /@media\s*\(max-width:\s*520px\)\s*\{[\s\S]*?\.recipe-option\s*\{[^}]*\bgrid-template-columns:\s*auto\s+minmax\(0,\s*1fr\)\s+auto\s*;/, "recipe picker rows must use compact icon tracks on phone portrait");
 assert.match(pickerStyles, /@media\s*\(max-width:\s*520px\)\s*\{[\s\S]*?\.item-option\s*\{[^}]*\bflex-wrap:\s*wrap\s*;/, "item picker rows must wrap action buttons below the item name on phone portrait");

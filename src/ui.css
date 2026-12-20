@@ -398,7 +398,7 @@ main { position: absolute; inset: 0; }
 [data-detail="overview"] :is(.process.selected .process-body, .resource.selected .resource-body, .pool.selected .pool-body, .pool-body.link-active) { stroke-width: 2; }
 
 @media (max-width: 700px) {
-  .recipe-picker-body { grid-template-columns: 1fr; grid-template-rows: minmax(170px, 1.35fr) minmax(130px, .65fr); gap: 8px; }
+  .recipe-picker-body { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1.35fr) minmax(0, .65fr); gap: 8px; }
   .recipe-preview { min-height: 0; padding: 6px; }
 }
 
