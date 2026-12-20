@@ -60,6 +60,7 @@ import { normalizeRateDisplayOverrides } from "../core/rate-units.ts";
 import { cancelDrag, createGestureFramework, exceedsDragThreshold, HOLD_MS, isDoubleTap, isDraggingComponent, movedPositions, portGesture, gestureContextPath as resolveGestureContext } from "./gestures.ts";
 import type { GestureContext, GestureModality, GestureState, Tap } from "./gestures.ts";
 import type { ChainTargetRequest, ChainTargetResponse, ChainWorkerRequest } from "./recipe-chain-worker.ts";
+import { potionMixName } from "./recipe-name.ts";
 
 type Point = { x: number; y: number };
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
@@ -83,7 +84,7 @@ let machineLayoutRules: CanvasState["machineLayoutRules"] = { blockStep: 16, bas
 let itemIcons: Record<string, string> = {};
 let knownItems: Resource[] = [];
 let chainPlanner: ReturnType<typeof createRecipeChainPlanner> | undefined;
-let chainTarget: { id: number; target: Resource; route?: RecipeChainRoute } | undefined;
+let chainTarget: ChainTargetRequest & { route?: RecipeChainRoute; options?: Recipe[]; recipe?: Recipe } | undefined;
 let chainRequestId = 0;
 let chainWorker: Worker | undefined;
 let plant: Plant = loadPlant();
@@ -300,6 +301,20 @@ $("#fit-view").addEventListener("click", () => gestureFramework.dispatch("contro
 $("#add-process").addEventListener("click", () => gestureFramework.dispatch("controls.add-process"));
 $("#add-item").addEventListener("click", () => gestureFramework.dispatch("controls.add-item"));
 $("#plan-chain").addEventListener("click", () => pickers.openTargetPicker(configureChain));
+$("#chain-target-recipe").addEventListener("click", () => {
+  const request = chainTarget;
+  if (!request?.options?.length) return;
+  pickers.openRecipePicker(`Produce ${short(request.target.id)} · Plan chain`, request.options, (recipe) => {
+    request.recipe = recipe;
+    renderChainRecipeChoice();
+  });
+});
+$("#chain-recipe-automatic").addEventListener("click", () => {
+  if (!chainTarget) return;
+  chainTarget.recipe = undefined;
+  renderChainRecipeChoice();
+  $("#chain-target-recipe").focus();
+});
 $("#chain-target-close").addEventListener("click", () => $("#chain-target").close());
 $<HTMLDialogElement>("#chain-target").addEventListener("close", (event) => {
   if (!(event.currentTarget as HTMLDialogElement).open) chainTarget = undefined;
@@ -309,8 +324,7 @@ $("#chain-target-form").addEventListener("submit", (event) => {
   if (!chainTarget?.route || !chainPlanner) return;
   try {
     const rate = evaluateNumericExpression($("#chain-target-rate").value);
-    const recipeId = $("#chain-target-recipe").value || undefined;
-    const chain = chainPlanner.build(chainTarget.target, rate, nextId, recipeId, chainTarget.route);
+    const chain = chainPlanner.build(chainTarget.target, rate, nextId, chainTarget.recipe?.id, chainTarget.route);
     const right = Math.max(0, ...plant.components.map(({ id }) => positions[id]?.x ?? 0));
     const depth = Math.max(...chain.depths.values());
     const origin = { x: plant.components.length ? right + (depth + 1) * 460 : 0, y: 0 };
@@ -548,11 +562,11 @@ function placeRecipeBoundaries(components: PlantComponent[], processId: string, 
 function configureChain(target: Resource) {
   const request: ChainTargetRequest = { id: ++chainRequestId, target };
   chainTarget = request;
-  const choice = $<HTMLSelectElement>("#chain-target-recipe");
-  choice.replaceChildren(new Option("Finding recipes…", ""));
-  choice.disabled = true;
+  renderChainRecipeChoice();
   $<HTMLButtonElement>("#chain-target-form button[type=submit]").disabled = true;
-  $("#chain-target-item").textContent = resourceDisplayName(target);
+  const icon = renderResourceIcon(target, iconState(), 28);
+  const label = resourceDisplayName(target);
+  $("#chain-target-item").innerHTML = `${icon ? `<svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">${icon}</svg>` : ""}<span>${escapeHtml(label)}</span>`;
   $("#chain-target-rate-label").textContent = `Target rate (${target.type === "fluid" ? "mB" : "items"}/min)`;
   $("#chain-target-error").hidden = true;
   $("#chain-target").showModal();
@@ -568,12 +582,11 @@ function configureChain(target: Resource) {
           return;
         }
         chainTarget.route = data.route;
-        const automatic = data.route.production?.producer.recipe.id;
-        choice.replaceChildren(
-          new Option(automatic ? `Automatic · ${automatic}` : "Automatic · use as a raw input", ""),
-          ...data.options.map(({ id, method }) => new Option(`${id} · ${method}`, id)),
-        );
-        choice.disabled = !data.options.length;
+        chainTarget.options = data.options.flatMap(({ id }) => {
+          const recipe = recipesById.get(id);
+          return recipe ? [recipe] : [];
+        });
+        renderChainRecipeChoice();
         $<HTMLButtonElement>("#chain-target-form button[type=submit]").disabled = false;
       };
       chainWorker.onerror = () => {
@@ -589,9 +602,21 @@ function configureChain(target: Resource) {
   }
 }
 
+function renderChainRecipeChoice() {
+  const automatic = chainTarget?.route?.production?.producer.recipe.id;
+  const chosen = chainTarget?.recipe;
+  const description = chosen ? potionMixName(chosen.id) ?? chosen.id : !chainTarget?.route ? "Finding recipes…" :
+    automatic ? `Automatic · ${potionMixName(automatic) ?? automatic}` : "Automatic · use as a raw input";
+  $("#chain-recipe-description").textContent = description;
+  const button = $<HTMLButtonElement>("#chain-target-recipe");
+  button.disabled = !chainTarget?.options?.length;
+  button.textContent = chosen ? "Change recipe…" : "Choose recipe…";
+  $("#chain-recipe-automatic").hidden = !chosen;
+}
+
 function showChainOptionsError(error: string) {
   if (!$<HTMLDialogElement>("#chain-target").open) return;
-  $("#chain-target-recipe").replaceChildren(new Option("Recipes unavailable", ""));
+  $("#chain-recipe-description").textContent = "Recipes unavailable";
   const message = $("#chain-target-error");
   message.textContent = error;
   message.hidden = false;
@@ -1692,7 +1717,7 @@ function toWorld(p: Point): Point { return { x: (p.x - view.x) / view.scale, y: 
 function center(): Point { return { x: svg.clientWidth / 2, y: svg.clientHeight / 2 }; }
 function midpoint(a: Point, b: Point): Point { return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; }
 function distance(a: Point, b: Point): number { return Math.hypot(a.x - b.x, a.y - b.y); }
-function short(id: string): string { return id.split(":").at(-1)!.replaceAll("_", " "); }
+function short(id: string): string { return potionMixName(id) ?? id.split(":").at(-1)!.replaceAll("_", " "); }
 function nextId(prefix: string): string {
   const id = typeof crypto.randomUUID === "function"
     ? crypto.randomUUID()

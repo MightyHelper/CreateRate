@@ -1,6 +1,7 @@
 import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
 import { collectRecipeItems } from "../src/recipe-queries.ts";
+import { findRecipe } from "../src/recipes.ts";
 import type { Recipe } from "../src/recipes.ts";
 
 const recipe = { inputs: [{ type: "fluid", id: "#liquids", alternatives: ["shared", "fluid:oil"], amount: 1 }, { type: "item", id: "shared", amount: 1 }], output: { type: "fluid", id: "fluid:output" }, outputAmount: 1, outputs: [] } as Recipe;
@@ -109,6 +110,15 @@ element("#recipe-search").value = "zzzzzz";
 element("#recipe-search").handlers.input({});
 assert.equal(element("#recipe-options").innerHTML, "<p>No matching recipes</p>");
 assert.equal(element("#recipe-preview").innerHTML, emptyPreview);
+
+const redstoneFilling = findRecipe("create:filling/redstone")!;
+pickers.openRecipePicker("Add a process", [redstoneFilling], () => {});
+element("#recipe-search").value = "strength";
+element("#recipe-search").handlers.input({});
+assert.match(element("#recipe-options").innerHTML, /data-recipe="create:filling\/redstone"/, "Recipe search must match the input potion variant");
+const strengthMix = findRecipe("create:potion_mixing/strength_from_awkward")!;
+pickers.openRecipePicker("Produce potion", [strengthMix], () => {});
+assert.match(element("#recipe-options").innerHTML, /<span>Strength from Awkward<\/span>/);
 
 const pickerStyles = readFileSync(new URL("../src/ui.css", import.meta.url), "utf8");
 const stackedRecipePicker = /@media\s*\(max-width:\s*(\d+)px\)\s*\{\s*\.recipe-picker-body\s*\{\s*grid-template-columns:\s*1fr\s*;/;

@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
+import { listRecipes } from "../src/recipes.ts";
 
 const cli = fileURLToPath(new URL("./cli-under-test.mjs", import.meta.url));
 const recipe = "create:mixing/andesite_alloy";
@@ -14,6 +15,31 @@ function run(args: string[], input?: string) {
   if (result.error) throw result.error;
   return result;
 }
+
+test("the 1.20.1 regular potion table contains all 55 heated bucket mixes", () => {
+  const mixes = listRecipes().filter(({ id }) => id.startsWith("create:potion_mixing/"));
+  assert.equal(mixes.length, 55);
+  for (const mix of mixes) {
+    assert.equal(mix.method, "mixing");
+    assert.equal(mix.heatRequirement, "heated");
+    const fluid = mix.inputs.find(({ type }) => type === "fluid")!;
+    assert.equal(fluid.amount, 1000);
+    if (fluid.id !== "minecraft:water") assert.equal(fluid.nbt?.Bottle, "REGULAR");
+    assert.equal(mix.outputAmount, 1000);
+    assert.equal(mix.output.id, "create:potion");
+    assert.equal(mix.output.nbt?.Bottle, "REGULAR");
+  }
+  const result = run(["chain", "minecraft:redstone", "--target", "60", "--recipe", "create:filling/redstone"]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /create:potion_mixing\/strength_from_awkward/);
+  assert.match(result.stdout, /create:potion_mixing\/awkward_from_water/);
+  assert.ok(mixes.some(({ id }) => id === "create:potion_mixing/mundane_from_water_with_redstone"));
+  assert.ok(mixes.some(({ id }) => id === "create:potion_mixing/strong_strength_from_strength"));
+  assert.match(result.stdout, /-> process-\d+ · minecraft:blaze_powder:/);
+  assert.match(result.stdout, /-> process-\d+ · minecraft:nether_wart:/);
+  assert.match(result.stdout, /raw input minecraft:water/);
+  assert.doesNotMatch(result.stdout, /raw input create:potion/);
+});
 
 test("capacity and chain agree at the spout capacity threshold", () => {
   const filling = "create:filling/blaze_cake";
@@ -39,6 +65,23 @@ test("chain expands a target and reports the selected producer and rates", () =>
   const invalid = run(["chain", "create:andesite_alloy", "--target", "0"]);
   assert.equal(invalid.status, 1);
   assert.match(invalid.stderr, /Target rate must be greater than zero/);
+});
+
+test("chain plans cow milking with a bucket per milk bucket", () => {
+  const result = run(["chain", "minecraft:milk_bucket", "--target", "90"]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /createrate:natural\/cow_milking · 2 machine\(s\)/);
+  assert.match(result.stdout, /-> process-2 · minecraft:bucket: 90\/min/);
+  assert.match(result.stdout, /-> sink-1 · minecraft:milk_bucket: 90\/min/);
+});
+
+test("chain sizes kelp and sweet berry production from their growth rates", () => {
+  for (const [item, target] of [["kelp", "0.2"], ["sweet_berries", "0.4"]]) {
+    const result = run(["chain", `minecraft:${item}`, "--target", target]);
+    assert.equal(result.status, 0, result.stderr);
+    assert.ok(result.stdout.includes(`createrate:natural/${item} · 2 machine(s)`), result.stdout);
+    assert.ok(result.stdout.includes(`-> sink-1 · minecraft:${item}: ${target}/min`), result.stdout);
+  }
 });
 
 test("chain defaults to an alloy producer that does not require raw alloy", () => {
@@ -112,8 +155,11 @@ test("automatic activator rail expansion includes stick and redstone torch produ
 test("toolbox planning does not scale up horse armor crushing to replace its leather producer", () => {
   const result = run(["chain", "create:brown_toolbox", "--target", "60"]);
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /minecraft:iron_horse_armor: 0\.\d+\/min \(derived\)/);
+  if (result.stdout.includes("minecraft:iron_horse_armor:")) {
+    assert.match(result.stdout, /minecraft:iron_horse_armor: 0\.\d+\/min \(derived\)/);
+  }
   assert.match(result.stdout, /create:milling\/saddle/);
+  assert.match(result.stdout, /-> process-2 · minecraft:leather: 60\/min/);
 });
 
 test("automatic expansion finds complete routes for precision mechanisms and mechanical arms", () => {

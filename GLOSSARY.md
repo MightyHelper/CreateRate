@@ -5,7 +5,9 @@ Models Minecraft recipes and parallel production systems so their rates can be a
 ## Language
 
 **Natural process**:
-A world-driven process with no consumed recipe inputs whose output rate follows game mechanics. Each independent setup contributes one parallel production unit.
+A world-driven process that does not require rotational power. It can still use recipe inputs, such as an empty bucket for cow milking. Each independent setup contributes one parallel production unit.
+
+See [natural process rates and setup assumptions](NATURAL-PROCESSES.md).
 
 **Storage pool**:
 A resource-specific junction that balances aggregate input and output rates. It does not model stored quantity or capacity.

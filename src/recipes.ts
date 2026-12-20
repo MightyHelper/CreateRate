@@ -101,6 +101,7 @@ type MachineData = Record<string, string>;
 
 const exported = JSON.parse(readFileSync(new URL("../data/modpack-recipes.json", import.meta.url), "utf8")) as ExportData;
 const customRecipes = JSON.parse(readFileSync(new URL("../data/custom-recipes.json", import.meta.url), "utf8")) as Recipe[];
+const customItemIcons = JSON.parse(readFileSync(new URL("../data/custom-item-icons.json", import.meta.url), "utf8")) as Record<string, string>;
 const itemModelIds = JSON.parse(readFileSync(new URL("../data/item-model-ids.json", import.meta.url), "utf8")) as Record<string, string>;
 const adaptations = JSON.parse(readFileSync(new URL("../data/adaptations.json", import.meta.url), "utf8")) as AdaptationData;
 const machineByType = JSON.parse(readFileSync(new URL("../data/machines.json", import.meta.url), "utf8")) as MachineData;
@@ -142,7 +143,14 @@ for (const entry of exported.recipes) {
     });
   }
 }
-for (const recipe of customRecipes) recipesById.set(recipe.id, recipe);
+for (const recipe of customRecipes) {
+  const inputs = recipe.inputs.map((input) => {
+    if (!input.id.startsWith("#") || input.alternatives !== undefined) return input;
+    const tags = input.type === "fluid" ? exported.fluidTags : exported.itemTags;
+    return { ...input, ...resourceFromTag(input.type, input.id.slice(1), tags) };
+  });
+  recipesById.set(recipe.id, { ...recipe, inputs });
+}
 const recipes = [...recipesById.values()];
 
 export function findRecipesProducing(resource: string): Recipe[] {
@@ -166,7 +174,7 @@ export function listResourceTags(): { itemTags: Record<string, string[]>; fluidT
 }
 
 export function listItemIcons(): Record<string, string> {
-  return exported.itemIcons ?? {};
+  return { ...exported.itemIcons, ...customItemIcons };
 }
 
 export function listItemAnimations(): Record<string, TextureAnimation> {

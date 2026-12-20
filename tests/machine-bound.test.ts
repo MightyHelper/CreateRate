@@ -10,6 +10,8 @@ import { summarizeEquipment } from "../src/ui/plant-summaries.ts";
 import { defaultRateDisplayUnits } from "../src/core/rate-units.ts";
 import { machineCountDisplay, stressQuantity } from "../src/ui/quantity-display.ts";
 import { flowThroughput, transportRpmByProcess } from "../src/core/transport-throughput.ts";
+import { listRecipes } from "../src/recipes.ts";
+import { createRecipeChainPlanner } from "../src/core/recipe-chain.ts";
 import machineLayoutRules from "../data/machine-layout-rules.json";
 
 const plant = parsePlantTransferYaml(readFileSync(new URL("../tests/resources/machine-bound.yaml", import.meta.url), "utf8")).plant;
@@ -337,3 +339,86 @@ const integerInterval = (maximum: number) => ({ ...integerProduct(128), constrai
 ] });
 assert.equal(analyzeWithRecipes(integerInterval(131.9), new Map([[mixer.id, mixer]])).status, "conflicting");
 assert.notEqual(analyzeWithRecipes(integerInterval(132), new Map([[mixer.id, mixer]])).status, "conflicting");
+
+const naturalPlanner = createRecipeChainPlanner(listRecipes());
+const naturalColors = "white orange magenta light_blue yellow lime pink gray light_gray cyan purple blue brown green red black".split(" ");
+const naturalCases: Array<[string, string, number]> = [
+  ["cow_milking", "milk_bucket", 60],
+  ["kelp", "kelp", 0.123046875],
+  ["sweet_berries", "sweet_berries", 0.2197265625],
+  ["beetroot", "beetroot", 0.06510416667],
+  ["melon", "melon_slice", 1.46484375],
+  ["melon_block", "melon", 0.29296875],
+  ["pumpkin", "pumpkin", 0.29296875],
+  ["nether_wart", "nether_wart", 0.05859375],
+  ["glow_berries", "glow_berries", 0.00966796875],
+  ["cocoa_beans", "cocoa_beans", 0.17578125],
+  ["sea_pickle", "sea_pickle", 180],
+  ["chorus_fruit", "chorus_fruit", 1.2],
+  ["vine", "vine", 0.03662109375],
+  ["twisting_vines", "twisting_vines", 0.087890625],
+  ["weeping_vines", "weeping_vines", 0.087890625],
+  ["red_mushroom", "red_mushroom", 0.03515625],
+  ["brown_mushroom", "brown_mushroom", 0.03515625],
+  ["oak_tree", "oak_log", 0.625],
+  ["spruce_tree", "spruce_log", 1],
+  ["birch_tree", "birch_log", 0.75],
+  ["jungle_tree", "jungle_log", 0.75],
+  ["acacia_tree", "acacia_log", 0.875],
+  ["dark_oak_tree", "dark_oak_log", 3.75],
+  ["mangrove_tree", "mangrove_log", 1.5],
+  ["cherry_tree", "cherry_log", 1],
+  ["azalea_tree", "oak_log", 36],
+  ...naturalColors.map((color): [string, string, number] => [`sheep_shearing_${color}`, `${color}_wool`, 30 / 13]),
+  ["mooshroom_stew", "mushroom_stew", 60],
+  ["mooshroom_suspicious_stew", "suspicious_stew", 30],
+  ["beehive_honey_bottle", "honey_bottle", 0.24],
+  ["beehive_honeycomb", "honeycomb", 0.72],
+  ["turtle_scute", "scute", 0.05],
+  ["ochre_froglight", "ochre_froglight", 12],
+  ["verdant_froglight", "verdant_froglight", 12],
+  ["pearlescent_froglight", "pearlescent_froglight", 12],
+  ["snow_golem_snow", "snowball", 60],
+  ["stone_generator", "stone", 40],
+  ["basalt_generator", "basalt", 40],
+  ["cobbled_deepslate", "cobbled_deepslate", 20],
+  ["obsidian", "obsidian", 6],
+  ["water_source", "fluid:minecraft:water", 60_000],
+  ["mud", "mud", 60],
+  ...naturalColors.map((color): [string, string, number] => [`concrete/${color}`, `${color}_concrete`, 60]),
+  ["dripstone_water", "fluid:minecraft:water", 51.498413086],
+  ["pointed_dripstone", "pointed_dripstone", 0.005],
+  ["amethyst_cluster", "amethyst_cluster", 0.00732421875],
+  ["iron_golem_farm", "iron_ingot", 6],
+  ["blaze_farm", "blaze_rod", 4.8],
+  ["guardian_farm", "prismarine_shard", 12],
+  ["slime_farm", "slime_ball", 18],
+  ["wither_skeleton_farm", "wither_skeleton_skull", 0.15],
+];
+for (const [namespace, forms] of [
+  ["minecraft", ["copper", "cut_copper", "cut_copper_stairs", "cut_copper_slab"]],
+  ["create", ["copper_shingles", "copper_shingle_stairs", "copper_shingle_slab", "copper_tiles", "copper_tile_stairs", "copper_tile_slab"]],
+] as const) {
+  for (const form of forms) {
+    naturalCases.push(
+      [`oxidation/${form === "copper" ? "copper_block" : form}`, `${namespace}:exposed_${form}`, 0.0375],
+      [`oxidation/exposed_${form}`, `${namespace}:weathered_${form}`, 0.05],
+      [`oxidation/weathered_${form}`, `${namespace}:oxidized_${form}`, 0.05],
+    );
+  }
+}
+for (const [name, output, capacity] of naturalCases) {
+  const recipeId = `createrate:natural/${name}`;
+  const type = output.startsWith("fluid:") ? "fluid" : "item";
+  const id = type === "fluid" ? output.slice("fluid:".length) : output.includes(":") ? output : `minecraft:${output}`;
+  assert.ok(naturalPlanner.alternatives({ type, id }).some((recipe) => recipe.id === recipeId && recipe.processKind === "natural"), recipeId);
+  const actual = timingForRecipe(recipeId, 0).outputPerMinute;
+  assert.ok(Math.abs(actual - capacity) < 0.000001, `${recipeId}: expected ${capacity}/min, got ${actual}/min`);
+}
+
+const azaleaTree = getRecipe("createrate:natural/azalea_tree");
+assert.ok(azaleaTree);
+assert.deepEqual(azaleaTree.outputs.map(({ resource }) => resource.id), ["minecraft:oak_log", "minecraft:stick"]);
+const azaleaCapacity = capacityForRecipe(azaleaTree.id, 0, { "item:minecraft:azalea": 6, "item:minecraft:bone_meal": 14 }, 36);
+assert.equal(azaleaCapacity.targetInputRates["item:minecraft:azalea"], 6);
+assert.ok(Math.abs(azaleaCapacity.targetInputRates["item:minecraft:bone_meal"] - 6 / 0.45) < 0.000001);

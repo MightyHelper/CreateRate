@@ -13,6 +13,7 @@ import type { RasterModel, RasterTriangle } from "./model-raster.ts";
 import { flowWarningText, formatNumber, rateText, rateUnitsFor } from "./rate-display.ts";
 import { machineCountDisplay, processQuantityDisplay, stressQuantity, unknownMachineCount } from "./quantity-display.ts";
 import { renderNbtVariantIcon } from "./nbt-icons.ts";
+import { potionMixName } from "./recipe-name.ts";
 import { potionColor } from "./potion-color.ts";
 import { resourceDisplayName } from "./resource-name.ts";
 
@@ -20,7 +21,7 @@ const $ = <T extends Element>(selector: string) => document.querySelector<T>(sel
 
 const MIN_ZOOM = .15;
 const MAX_ZOOM = 4;
-const OVERVIEW_THRESHOLD = .5;
+const PHYSICAL_OVERVIEW_THRESHOLD = .5;
 const RESOURCE_SIZE = 70;
 const POOL_RADIUS = 26;
 const PROCESS_WIDTH = 320;
@@ -28,7 +29,8 @@ const MAX_VISIBLE_CHANNELS = 5;
 const CHANNEL_SPACING = 10;
 
 export function canvasDetailLevel(scale: number): "overview" | "full" {
-  return scale < OVERVIEW_THRESHOLD ? "overview" : "full";
+  const pixelRatio = typeof window === "undefined" ? 1 : window.devicePixelRatio || 1;
+  return scale * pixelRatio < PHYSICAL_OVERVIEW_THRESHOLD ? "overview" : "full";
 }
 
 export type CanvasPoint = { x: number; y: number };
@@ -952,7 +954,7 @@ function connectionPath(from: CanvasPoint, to: CanvasPoint, returnLaneY?: number
   return `M ${from.x} ${from.y} C ${control1.x} ${control1.y}, ${control2.x} ${control2.y}, ${to.x} ${to.y}`;
 }
 function probabilityText(chance: number): string { return `${formatNumber(chance <= 1 ? chance * 100 : chance)}%`; }
-function short(id: string): string { return id.split(":").at(-1)!.replaceAll("_", " "); }
+function short(id: string): string { return potionMixName(id) ?? id.split(":").at(-1)!.replaceAll("_", " "); }
 function wrapProcessTitle(title: string, maxLength = 30): string[] {
   const lines: string[] = [];
   let line = "";
