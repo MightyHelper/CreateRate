@@ -34,6 +34,21 @@ test("potion resources use the animated Create sprite or vanilla bottle layers w
     const icon = renderResourceIcon({ ...bottle, nbt: { Potion: potion } }, icons, 28) ?? "";
     assert.ok(icon.includes(`slope="${red / 255}"`), potion);
   }
+  const mixed = {
+    Potion: "strength",
+    CustomPotionEffects: [
+      { Id: 16, Amplifier: 1 },
+      { Id: 7, ShowParticles: false },
+    ],
+  };
+  for (const resource of [fluid, bottle]) {
+    const icon = renderResourceIcon({ ...resource, nbt: mixed }, icons, 28) ?? "";
+    for (const [channel, value] of [["R", 214], ["G", 236], ["B", 68]] as const) {
+      assert.ok(icon.includes(`<feFunc${channel} type="linear" slope="${value / 255}"`), channel);
+    }
+  }
+  const overridden = { ...bottle, nbt: { ...mixed, CustomPotionColor: 0x123456 } };
+  assert.ok(renderResourceIcon(overridden, icons, 28)?.includes(`<feFuncR type="linear" slope="${0x12 / 255}"`));
 });
 
 renderCanvas(state);

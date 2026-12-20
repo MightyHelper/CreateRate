@@ -12,7 +12,7 @@ import { rasterizeModel } from "./model-raster.ts";
 import type { RasterModel, RasterTriangle } from "./model-raster.ts";
 import { flowWarningText, formatNumber, rateText, rateUnitsFor } from "./rate-display.ts";
 import { machineCountDisplay, processQuantityDisplay, stressQuantity, unknownMachineCount } from "./quantity-display.ts";
-import potionColors from "../../data/potion-colors-1.20.1.json";
+import { potionColor } from "./potion-color.ts";
 
 const $ = <T extends Element>(selector: string) => document.querySelector<T>(selector)!;
 
@@ -586,10 +586,7 @@ function potionIconMarkup(resource: IconResource, state: IconState, className: s
   if (!fluid && !bottle) return undefined;
   const tintKey = fluid ? "create:potion_still" : "minecraft:potion_overlay";
   if (!state.itemIcons[tintKey] || bottle && !state.itemIcons[resource.id]) return undefined;
-  const potion = resource.nbt?.Potion;
-  const key = typeof potion === "string" && !potion.includes(":") ? `minecraft:${potion}` : potion;
-  const colors: Readonly<Record<string, string>> = potionColors.colors;
-  const color = typeof key === "string" && Object.hasOwn(colors, key) ? colors[key] : potionColors.neutral;
+  const color = potionColor(resource.nbt, bottle);
   const filter = `potion-tint-${++potionFilterId}`;
   const channels = ["R", "G", "B"].map((channel, index) =>
     `<feFunc${channel} type="linear" slope="${parseInt(color.slice(1 + index * 2, 3 + index * 2), 16) / 255}"/>`).join("");
