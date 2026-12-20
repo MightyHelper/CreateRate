@@ -37,6 +37,20 @@ assert.match(element("#item-options").innerHTML, /green/);
 const { resourceKey } = await import("../src/plant.ts");
 element("#item-options").handlers.click({ target: { closest: () => ({ dataset: { itemKind: "supply", itemType: "fluid", itemId: "railways:paint", itemKey: resourceKey(paintVariants[1]) } }) } });
 assert.deepEqual(picked, paintVariants[1]);
+const potions: Parameters<typeof pickers.openItemPicker>[1] = [
+  { type: "fluid", id: "create:potion", nbt: { Bottle: "REGULAR", Potion: "minecraft:strength" } },
+  { type: "item", id: "minecraft:splash_potion", nbt: { Potion: "minecraft:harming" } },
+  { type: "item", id: "minecraft:potion", nbt: { Potion: "minecraft:strong_strength" } },
+  { type: "item", id: "minecraft:lingering_potion", nbt: { Potion: "minecraft:long_night_vision" } },
+];
+pickers.openItemPicker({ x: 0, y: 0 }, potions);
+for (const name of ["Potion of Strength (fluid)", "Splash Potion of Harming", "Potion of Strength II", "Lingering Potion of Night Vision (long)"]) {
+  assert.ok(element("#item-options").innerHTML.includes(`<span>${name}</span>`), name);
+}
+element("#item-search").value = "potion of strength ii";
+element("#item-search").handlers.input();
+assert.match(element("#item-options").innerHTML, /<span>Potion of Strength II<\/span>/);
+assert.doesNotMatch(element("#item-options").innerHTML, /Splash Potion of Harming/);
 let cancelled = 0;
 pickers.openItemPicker({ x: 0, y: 0 }, paintVariants, ["pool"], () => { cancelled++; });
 element("#item-picker").handlers.close();

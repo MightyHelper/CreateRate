@@ -13,6 +13,8 @@ import type { RasterModel, RasterTriangle } from "./model-raster.ts";
 import { flowWarningText, formatNumber, rateText, rateUnitsFor } from "./rate-display.ts";
 import { machineCountDisplay, processQuantityDisplay, stressQuantity, unknownMachineCount } from "./quantity-display.ts";
 import { potionMixName } from "./recipe-name.ts";
+import { potionColor } from "./potion-color.ts";
+import { resourceDisplayName } from "./resource-name.ts";
 
 const $ = <T extends Element>(selector: string) => document.querySelector<T>(selector)!;
 
@@ -161,7 +163,8 @@ export function renderCanvas(state: CanvasState) {
       const target: PlantQuantityRef = { kind: "port-rate", port: { componentId: component.id, direction, resource: component.resource } };
       const rate = overview ? undefined : rateForPort(state.rateAnalysis, target);
       const portX = component.kind === "supply" ? 70 : 0;
-      const iconMarkup = resourceIconMarkup(component.resource, state, "resource-image", 7, 3, 56)
+      const fluidInset = component.resource.type === "fluid" ? 4 : 0;
+      const iconMarkup = resourceIconMarkup(component.resource, state, "resource-image", 7 + fluidInset, 3 + fluidInset, 56 - 2 * fluidInset)
         || `<text class="resource-icon" x="35" y="29">${esc(icon(component.resource.id))}</text>`;
       markup.push(`<g class="resource ${selectedIds.has(component.id) ? "selected" : ""}" tabindex="0" data-component="${esc(component.id)}" transform="translate(${p.x} ${p.y})"><rect class="resource-body" width="${RESOURCE_SIZE}" height="${RESOURCE_SIZE}" rx="10"/>${iconMarkup}`);
       if (!overview) markup.push(`<text class="resource-name" x="35" y="67">${esc(resourceLabel(component.resource))}</text>`);
@@ -576,7 +579,33 @@ function rateClass(rate: RateValue | undefined): string {
   const state = !rate || rate.state === "underconstrained" ? "underconstrained" : rate.state;
   return rate?.surplus !== undefined && rate.surplus > 1e-7 ? `${state} surplus` : state;
 }
-function resourceIconMarkup(resource: Pick<Ingredient, "type" | "id" | "alternatives">, state: IconState, className: string, x: number, y: number, size: number): string | undefined {
+type IconResource = Pick<Ingredient, "type" | "id" | "alternatives" | "nbt">;
+const potionBottles = new Set(["minecraft:potion", "minecraft:splash_potion", "minecraft:lingering_potion"]);
+let potionFilterId = 0;
+
+function potionIconMarkup(resource: IconResource, state: IconState, className: string, x: number, y: number, size: number): string | undefined {
+  const fluid = resource.type === "fluid" && resource.id === "create:potion";
+  const bottle = resource.type === "item" && potionBottles.has(resource.id);
+  if (!fluid && !bottle) return undefined;
+  const tintKey = fluid ? "create:potion_still" : "minecraft:potion_overlay";
+  if (!state.itemIcons[tintKey] || bottle && !state.itemIcons[resource.id]) return undefined;
+  const color = potionColor(resource.nbt, bottle);
+  if (fluid) return resourceTextureKeyMarkup(tintKey, state, className, x, y, size, { firstFrame: true, tint: color });
+  const tint = tintedTexture(resourceTextureKeyMarkup(tintKey, state, "", 0, 0, size), color);
+  const glass = resourceTextureKeyMarkup(resource.id, state, "", 0, 0, size);
+  return `<svg class="${className}" data-base-x="${x}" data-base-y="${y}" x="${x}" y="${y}" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" style="image-rendering:pixelated">${tint}${glass}</svg>`;
+}
+
+function tintedTexture(markup: string, color: string): string {
+  const filter = `potion-tint-${++potionFilterId}`;
+  const channels = ["R", "G", "B"].map((channel, index) =>
+    `<feFunc${channel} type="linear" slope="${parseInt(color.slice(1 + index * 2, 3 + index * 2), 16) / 255}"/>`).join("");
+  return `<filter id="${filter}" color-interpolation-filters="sRGB"><feComponentTransfer>${channels}</feComponentTransfer></filter><g filter="url(#${filter})">${markup}</g>`;
+}
+
+function resourceIconMarkup(resource: IconResource, state: IconState, className: string, x: number, y: number, size: number): string | undefined {
+  const potion = potionIconMarkup(resource, state, className, x, y, size);
+  if (potion) return potion;
   const { tagId, members: alternatives } = resourceChoice(resource);
   const tagName = tagId?.split(":").at(-1);
   const preferred = tagName && alternatives.find((id) => id.split(":").at(-1) === tagName);
@@ -586,7 +615,8 @@ function resourceIconMarkup(resource: Pick<Ingredient, "type" | "id" | "alternat
   const available = [...new Set(keys.filter(hasIcon))];
   if (!available.length) return undefined;
   const members = alternatives;
-  if (!tagId || members.length < 2) return resourceIconKeyMarkup(available[0], state, className, x, y, size);
+  const firstFrame = resource.type === "fluid";
+  if (!tagId || members.length < 2) return resourceIconKeyMarkup(available[0], state, className, x, y, size, firstFrame);
   const memberKeys = members.map((id) => {
     const memberCandidates = resource.type === "fluid" ? [`${id}_still`, id, `${id}_bucket`] : [id];
     return memberCandidates.find(hasIcon);
@@ -594,29 +624,40 @@ function resourceIconMarkup(resource: Pick<Ingredient, "type" | "id" | "alternat
   if (!memberKeys.length) return undefined;
   const interval = 0.5;
   const duration = memberKeys.length * interval;
-  return `<svg class="${className} tag-cycle-icon" data-tag-id="${esc(tagId)}" data-tag-type="${resource.type}" data-tag-alternatives="${esc(JSON.stringify(members))}" x="${x}" y="${y}" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" preserveAspectRatio="xMidYMid meet">${memberKeys.map((key, index) => `<g opacity="0"><animate attributeName="opacity" values="1;0;0" keyTimes="0;${1 / memberKeys.length};1" dur="${duration}s" begin="${index * interval}s" calcMode="discrete" repeatCount="indefinite"/><g>${resourceIconKeyMarkup(key, state, "tag-cycle-member", 0, 0, size)}</g></g>`).join("")}</svg>`;
+  return `<svg class="${className} tag-cycle-icon" data-tag-id="${esc(tagId)}" data-tag-type="${resource.type}" data-tag-alternatives="${esc(JSON.stringify(members))}" x="${x}" y="${y}" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" preserveAspectRatio="xMidYMid meet">${memberKeys.map((key, index) => `<g opacity="0"><animate attributeName="opacity" values="1;0;0" keyTimes="0;${1 / memberKeys.length};1" dur="${duration}s" begin="${index * interval}s" calcMode="discrete" repeatCount="indefinite"/><g>${resourceIconKeyMarkup(key, state, "tag-cycle-member", 0, 0, size, firstFrame)}</g></g>`).join("")}</svg>`;
 }
 
-function resourceIconKeyMarkup(key: string, state: IconState, className: string, x: number, y: number, size: number): string {
+function resourceIconKeyMarkup(key: string, state: IconState, className: string, x: number, y: number, size: number, firstFrame = false): string {
   const modelId = state.itemModelIds[key];
   if (modelId && state.itemModels[modelId]) {
     const model = renderModelParts([{ model: modelId, position: [0, 0, 0] }], state.itemModels, state, x, y, size, size, "item", className);
     if (model) return model;
   }
-  return resourceTextureKeyMarkup(key, state, className, x, y, size);
+  return resourceTextureKeyMarkup(key, state, className, x, y, size, { firstFrame });
 }
 
-function resourceTextureKeyMarkup(key: string, state: IconState, className: string, x: number, y: number, size: number): string {
+function resourceTextureKeyMarkup(key: string, state: IconState, className: string, x: number, y: number, size: number, { firstFrame = false, tint }: { firstFrame?: boolean; tint?: string } = {}): string {
   if (!state.itemIcons[key]) return "";
   const href = esc(state.itemIcons[key]);
+  const geometry = `class="${className}" data-base-x="${x}" data-base-y="${y}" x="${x}" y="${y}" width="${size}" height="${size}"`;
+  const viewport = (viewWidth: number, viewHeight: number, markup: string) =>
+    `<svg ${geometry} viewBox="0 0 ${viewWidth} ${viewHeight}" preserveAspectRatio="xMidYMid meet" overflow="hidden">${tint ? tintedTexture(markup, tint) : markup}</svg>`;
   const animation = state.itemAnimations[key];
-  if (!animation) return `<image class="${className}" href="${href}" data-base-x="${x}" data-base-y="${y}" x="${x}" y="${y}" width="${size}" height="${size}" preserveAspectRatio="xMidYMid meet"/>`;
-  const totalTicks = animation.frames.reduce((total, frame) => total + frame.time, 0);
+  if (!animation) {
+    return tint
+      ? viewport(size, size, `<image href="${href}" width="${size}" height="${size}" preserveAspectRatio="xMidYMid meet"/>`)
+      : `<image ${geometry} href="${href}" preserveAspectRatio="xMidYMid meet"/>`;
+  }
   const columns = animation.textureWidth / animation.frameWidth;
   const transformFor = (index: number) => {
     const column = index % columns, row = Math.floor(index / columns);
     return `${-column * animation.frameWidth} ${-row * animation.frameHeight}`;
   };
+  const image = `<image href="${href}" x="0" y="0" width="${animation.textureWidth}" height="${animation.textureHeight}" preserveAspectRatio="none"`;
+  if (firstFrame) {
+    return viewport(animation.frameWidth, animation.frameHeight, `${image} transform="translate(${transformFor(animation.frames[0].index)})"/>`);
+  }
+  const totalTicks = animation.frames.reduce((total, frame) => total + frame.time, 0);
   let elapsed = 0;
   const keyTimes = animation.frames.map((frame) => {
     const time = elapsed / totalTicks;
@@ -625,7 +666,7 @@ function resourceTextureKeyMarkup(key: string, state: IconState, className: stri
   });
   keyTimes.push(1);
   const transforms = [...animation.frames.map(({ index }) => transformFor(index)), transformFor(animation.frames[0].index)];
-  return `<svg class="${className}" data-base-x="${x}" data-base-y="${y}" x="${x}" y="${y}" width="${size}" height="${size}" viewBox="0 0 ${animation.frameWidth} ${animation.frameHeight}" preserveAspectRatio="xMidYMid meet" overflow="hidden"><image href="${href}" x="0" y="0" width="${animation.textureWidth}" height="${animation.textureHeight}" preserveAspectRatio="none"><animateTransform attributeName="transform" type="translate" values="${transforms.join(";")}" keyTimes="${keyTimes.join(";")}" dur="${totalTicks / 20}s" calcMode="discrete" repeatCount="indefinite"/></image></svg>`;
+  return viewport(animation.frameWidth, animation.frameHeight, `${image}><animateTransform attributeName="transform" type="translate" values="${transforms.join(";")}" keyTimes="${keyTimes.join(";")}" dur="${totalTicks / 20}s" calcMode="discrete" repeatCount="indefinite"/></image>`);
 }
 
 export function tagAttributes(resource: Pick<Ingredient, "type" | "id" | "alternatives">): string {
@@ -635,7 +676,7 @@ export function tagAttributes(resource: Pick<Ingredient, "type" | "id" | "altern
     : "";
 }
 
-export function renderResourceIcon(resource: Pick<Ingredient, "type" | "id" | "alternatives">, state: IconState, size: number): string | undefined {
+export function renderResourceIcon(resource: IconResource, state: IconState, size: number): string | undefined {
   return resourceIconMarkup(resource, state, "recipe-option-icon-image", 0, 0, size);
 }
 
@@ -924,10 +965,10 @@ function wrapProcessTitle(title: string, maxLength = 30): string[] {
   return lines.length ? lines : [title];
 }
 function fitLabel(id: string, maxLength = 19): string { const label = short(id); return label.length > maxLength ? `${label.slice(0, maxLength - 1)}…` : label; }
-function resourceLabel(resource: Pick<Ingredient, "id" | "alternatives" | "nbt">): string {
+function resourceLabel(resource: IconResource): string {
   const { tagId } = resourceChoice(resource);
   if (tagId && (resource.id.startsWith("#") || tagId.endsWith(":nuggets"))) return fitLabel(tagId);
-  return resource.nbt ? `${fitLabel(resource.id)} ${JSON.stringify(resource.nbt)}` : fitLabel(resource.id);
+  return resourceDisplayName(resource, fitLabel(resource.id));
 }
 function icon(id: string): string { return short(id).split(/[- _]/).map((part) => part[0]).join("").slice(0, 2).toUpperCase(); }
 function esc(value: string): string { return value.replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!); }

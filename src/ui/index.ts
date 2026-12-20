@@ -49,6 +49,7 @@ import { createPickers } from "./pickers.ts";
 import { evaluateNumericExpression } from "./numeric-expression.ts";
 import { canonicalizePortOrder, clampCanvasZoom, fitCanvasView, marqueeSelection, orderedPorts, portPoint, processGeometry, renderCanvas, renderCanvasInteractionPreview, renderCanvasMovement, renderMachineIcon, renderRecipePreview, renderResourceIcon, resolveCanvasPort, updateCanvasView, updateEdgeTooltip } from "./canvas.ts";
 import type { CanvasState } from "./canvas.ts";
+import { resourceDisplayName } from "./resource-name.ts";
 import { flowWarningText, formatNumber, getRateDisplayUnits, pruneRateDisplayOverrides, rateUnitsFor, setRateDisplayUnits } from "./rate-display.ts";
 import { createHistory } from "./history.ts";
 import { createPlantSummaries, formatFuelRate } from "./plant-summaries.ts";
@@ -551,7 +552,7 @@ function configureChain(target: Resource) {
   choice.replaceChildren(new Option("Finding recipes…", ""));
   choice.disabled = true;
   $<HTMLButtonElement>("#chain-target-form button[type=submit]").disabled = true;
-  $("#chain-target-item").textContent = target.id + (target.nbt ? ` ${JSON.stringify(target.nbt)}` : "");
+  $("#chain-target-item").textContent = resourceDisplayName(target);
   $("#chain-target-rate-label").textContent = `Target rate (${target.type === "fluid" ? "mB" : "items"}/min)`;
   $("#chain-target-error").hidden = true;
   $("#chain-target").showModal();
