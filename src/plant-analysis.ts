@@ -1,8 +1,9 @@
 import { InvalidOperatingCondition } from "./core/timing-errors.ts";
 import { ingredientAccepts, ingredientConnectionAccepts, ingredientForPort, recipeOutputPorts } from "./recipe-queries.ts";
 import { validateConstraintSet } from "./core/constraint-validation.ts";
+import { isPotionFluid } from "./core/rate-units.ts";
 import { cappedFlowCapacity, flowThroughput, transportRpmByProcess } from "./core/transport-throughput.ts";
-import type { FlowThroughput } from "./core/transport-throughput.ts";
+import type { FlowThroughput, ThroughputWarning } from "./core/transport-throughput.ts";
 import { resourceKey } from "./plant.ts";
 import type { Plant, PlantComponent, PlantConnection, PlantConstraint, PlantQuantityRef, PortRef, Resource } from "./plant.ts";
 import type { Ingredient, Recipe } from "./recipes.ts";
@@ -147,6 +148,27 @@ export function analyzePlantRates(plant: Plant, dependencies: PlantAnalyzerDepen
   return withSurplus.status === "conflicting" ? exact : applyChannelCaps(plant, dependencies, withSurplus, surplusPorts);
 }
 
+function potionSpoutWarning(plant: Plant, { from, to }: PlantConnection, runRate: RateValue, destination: PlantComponent | undefined,
+  { findRecipe, calculateTiming }: PlantAnalyzerDependencies): ThroughputWarning | undefined {
+  if (runRate.state === "conflict" || !isPotionFluid(from.resource) || destination?.kind !== "process") return;
+  const recipe = findRecipe(destination.recipeId);
+  if (recipe?.machine !== "spout") return;
+  const input = ingredientForPort(recipe.inputs, to.resource);
+  if (!input || input.amount <= 0) return;
+  const { batchesPerMinute, runsPerCycle } = calculateTiming(recipe, 0, 1);
+  const runsPerMinute = batchesPerMinute * runsPerCycle;
+  const minimumRuns = runRate.state === "underconstrained" ? runRate.minimum : runRate.perMinute;
+  const machineCounts = plant.constraints.filter(({ target }) => target.kind === "machine-count" && target.componentId === destination.id);
+  const minimumSpouts = Math.max(1, ...machineCounts.flatMap((constraint) =>
+    constraint.kind === "bound" && constraint.relation === "at-least" ? [Math.ceil(constraint.value)] : []));
+  const powerOfTwo = machineCounts.some(({ kind }) => kind === "power-of-two");
+  const available = installedMachineLimit(plant, destination.id, 0) ?? (powerOfTwo ? 2 ** Math.ceil(Math.log2(minimumSpouts)) : minimumSpouts);
+  if (!strictlyLess(available * runsPerMinute, minimumRuns)) return;
+  const requiredSpouts = Math.ceil(nearInteger(minimumRuns / runsPerMinute));
+  return { component: "Spout", capacityPerMinute: input.amount * runsPerMinute,
+    requiredSpouts: powerOfTwo ? 2 ** Math.ceil(Math.log2(requiredSpouts)) : requiredSpouts };
+}
+
 function applyChannelCaps(plant: Plant, dependencies: PlantAnalyzerDependencies, baseline: PlantRateAnalysis, surplusPorts: Set<string>): PlantRateAnalysis {
   if (baseline.status !== "underconstrained" || !plant.connections.some(({ channels }) => channels !== undefined)) return baseline;
   const rpmByProcess = transportRpmByProcess(plant);
@@ -178,8 +200,9 @@ function applyChannelCaps(plant: Plant, dependencies: PlantAnalyzerDependencies,
     ...result,
     connectionRates: result.connectionRates.map((entry) => {
       const { connectionId, channels } = entry;
-      if (channels === undefined || !caps.has(connectionId) || accepted.has(connectionId) || entry.warnings?.length) return entry;
-      return { ...entry, warnings: [{ component: "Channel cap", availableChannels: channels }] };
+      if (channels === undefined || !caps.has(connectionId) || accepted.has(connectionId) ||
+          entry.warnings?.some(({ component }) => component !== "Spout")) return entry;
+      return { ...entry, warnings: [...entry.warnings ?? [], { component: "Channel cap", availableChannels: channels }] };
     }),
   };
 }
@@ -614,9 +637,13 @@ function analyzePlantRatesPass(plant: Plant, dependencies: PlantAnalyzerDependen
   };
 
   const rpmByProcess = transportRpmByProcess(plant);
+  const components = new Map(plant.components.map((component) => [component.id, component]));
   const connectionRates = plant.connections.map((connection) => {
     const rate = rateValue(connectionVariables.get(connection.id)!);
-    return { connectionId: connection.id, rate, ...flowThroughput(connection, rate, rpmByProcess) };
+    const throughput = flowThroughput(connection, rate, rpmByProcess);
+    const spout = potionSpoutWarning(plant, connection, rateValue(`runs:${connection.to.componentId}`), components.get(connection.to.componentId), dependencies);
+    return { connectionId: connection.id, rate, ...throughput,
+      ...(spout ? { warnings: [...throughput?.warnings ?? [], spout] } : {}) };
   });
   const portRates = [...portRefs].map(([variable, port]) => {
     const rate = rateValue(variable);

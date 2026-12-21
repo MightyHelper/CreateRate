@@ -10,6 +10,7 @@ type TransportLimit = {
 
 export type ThroughputWarning =
   | (TransportLimit & { requiredChannels: number; availableChannels: number })
+  | { component: "Spout"; capacityPerMinute: number; requiredSpouts: number }
   | { component: "Channel cap"; availableChannels: number };
 export type FlowThroughput = { requiredChannels: number; channels: number; warnings?: ThroughputWarning[] };
 
@@ -70,6 +71,9 @@ export function throughputWarningText(warning: ThroughputWarning, formatCapacity
   if (warning.component === "Channel cap") {
     const { availableChannels } = warning;
     return `Cannot honor the cap of ${availableChannels} channel${availableChannels === 1 ? "" : "s"} with the plant's rate constraints`;
+  }
+  if (warning.component === "Spout") {
+    return `Spout limit: ${formatCapacity(warning.capacityPerMinute)} per spout — plan for at least ${warning.requiredSpouts} spouts`;
   }
   const { component, capacityPerMinute, rpm, requiredChannels, availableChannels } = warning;
   const problem = Number.isFinite(requiredChannels) ? `needs ${requiredChannels} channels, ${availableChannels} available` : "no throughput at this RPM";

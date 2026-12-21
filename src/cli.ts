@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { listItemIcons, listRecipes } from "./recipes.ts";
 import { throughputWarningText } from "./core/transport-throughput.ts";
+import { isPotionFluid, millibucketsPerPotionBottle } from "./core/rate-units.ts";
 import { createRecipeChainPlanner } from "./core/recipe-chain.ts";
 import { plantProcessMetrics } from "./core/plant-analysis.ts";
 import { resourceKey } from "./plant.ts";
@@ -48,7 +49,7 @@ try {
     const timing = timingForRecipe(recipe.id, rpm, stackSize);
     console.log(`${recipe.id}${heatLabel(recipe)}: first output in ${timing.firstBatchTicks} ticks (${timing.firstBatchSeconds.toFixed(2)} s)`);
     console.log(`Steady cycle: ${timing.cycleTicks} ticks (${timing.cycleSeconds.toFixed(2)} s)`);
-  console.log(`Capacity: ${timing.outputPerMinute.toFixed(2)} ${formatResource(recipe.output)}/min per machine`);
+    console.log(`Capacity: ${formatRecipeOutputRate(timing.outputPerMinute, recipe.output)} per machine`);
   } else if (command === "capacity") {
     const recipe = requireRecipe(args[0]);
     const rpm = numberOption(options, "--rpm", 0);
@@ -99,7 +100,7 @@ function showChain(item: string, options: Map<string, string[]>): void {
   const analysis = analyzePlantRates(plant);
   const limited = new Set(searchLimitedInputs);
   const label = (resource: Resource) => resource.id + (resource.nbt ? ` ${JSON.stringify(resource.nbt)}` : "");
-  console.log(`Target: ${label(target)} at ${formatNumber(perMinute)} ${type === "fluid" ? "mB" : "items"}/min`);
+  console.log(`Target: ${label(target)} at ${isPotionFluid(target) ? formatPotionRate(perMinute) : `${formatNumber(perMinute)} ${type === "fluid" ? "mB" : "items"}/min`}`);
   for (const component of plant.components) {
     if (component.kind === "process") {
       const { machineCount } = plantProcessMetrics(plant, component.id, getRecipe(component.recipeId), analysis);
@@ -112,7 +113,7 @@ function showChain(item: string, options: Map<string, string[]>): void {
   }
   const rates = new Map(analysis.connectionRates.map(({ connectionId, rate }) => [connectionId, rate]));
   for (const { id, from, to } of plant.connections) {
-    console.log(`  ${from.componentId} -> ${to.componentId} · ${label(from.resource)}: ${formatRate(rates.get(id))}`);
+    console.log(`  ${from.componentId} -> ${to.componentId} · ${label(from.resource)}: ${formatRate(rates.get(id), from.resource)}`);
   }
   if (cycleInputs.length) console.log(`Cycle stopped at ${cycleInputs.join(", ")} (raw input)`);
   if (searchLimitedInputs.length) console.log(`Automatic recipe search limit reached at ${searchLimitedInputs.join(", ")} (unexpanded inputs)`);
@@ -153,22 +154,23 @@ function showRates(file: string, options: Map<string, string[]>): void {
   const rates = new Map(analysis.connectionRates.map((entry) => [entry.connectionId, entry]));
   for (const connection of plant.connections) {
     const entry = rates.get(connection.id);
-    console.log(`  ${componentLabel(connection.from.componentId, components, processAliases, boundaryAliases)} -> ${componentLabel(connection.to.componentId, components, processAliases, boundaryAliases)} · ${formatRateResource(connection.from.resource)}: ${formatRate(entry?.rate)}`);
+    const { resource } = connection.from;
+    console.log(`  ${componentLabel(connection.from.componentId, components, processAliases, boundaryAliases)} -> ${componentLabel(connection.to.componentId, components, processAliases, boundaryAliases)} · ${formatRateResource(resource)}: ${formatRate(entry?.rate, resource)}`);
     if (entry?.requiredChannels !== undefined && Number.isFinite(entry.requiredChannels) && (entry.requiredChannels > 1 || connection.channels !== undefined)) {
       const required = `${entry.rate.state === "underconstrained" ? "at least " : ""}${formatNumber(entry.requiredChannels)} required`;
       const mode = connection.channels === undefined ? "auto" : `${formatNumber(connection.channels)} available`;
       console.log(`    Channels: ${required} (${mode})`);
     }
-    const unit = connection.from.resource.type === "fluid" ? "mB/min" : "items/min";
+    const unit = resource.type === "fluid" ? "mB/min" : "items/min";
     for (const warning of entry?.warnings ?? []) {
-      console.log(`    ${paint(`Warning: ${throughputWarningText(warning, (rate) => `${formatNumber(rate)} ${unit}`)}`, "33")}`);
+      console.log(`    ${paint(`Warning: ${throughputWarningText(warning, (rate) => isPotionFluid(resource) ? formatPotionRate(rate) : `${formatNumber(rate)} ${unit}`)}`, "33")}`);
     }
   }
 
   console.log(`\n${paint("Ports:", "1;36")}`);
   for (const { port, rate } of analysis.portRates) {
     const label = componentLabel(port.componentId, components, processAliases, boundaryAliases);
-    console.log(`  ${label} ${port.direction} · ${formatRateResource(port.resource)}: ${formatRate(rate)}`);
+    console.log(`  ${label} ${port.direction} · ${formatRateResource(port.resource)}: ${formatRate(rate, port.resource)}`);
   }
 
   const fuelSummary = plantBlazeFuelSummary(plant, getRecipe, analysis, blazeFuel);
@@ -267,13 +269,24 @@ function readStdin(): string {
   }
 }
 
-function formatRate(rate: PlantRateAnalysis["connectionRates"][number]["rate"] | undefined): string {
+function formatRate(rate: PlantRateAnalysis["connectionRates"][number]["rate"] | undefined, resource: Resource): string {
   if (!rate || rate.state === "conflict") return paint("conflict", "31");
+  const potion = isPotionFluid(resource);
   if (rate.state === "underconstrained") {
-    const maximum = rate.maximum === undefined ? "∞" : formatNumber(rate.maximum);
-    return paint(`${formatNumber(rate.minimum)}–${maximum}/min (underconstrained)`, "33");
+    const range = (scale: number) => `${formatNumber(rate.minimum / scale)}–${rate.maximum === undefined ? "∞" : formatNumber(rate.maximum / scale)}`;
+    const text = potion ? `${range(1)} mB/min (${range(millibucketsPerPotionBottle)} bottles/min)` : `${range(1)}/min`;
+    return paint(`${text} (underconstrained)`, "33");
   }
-  return paint(`${formatNumber(rate.perMinute)}/min (${rate.state})`, rate.state === "constrained" ? "32" : "36");
+  const text = potion ? formatPotionRate(rate.perMinute) : `${formatNumber(rate.perMinute)}/min`;
+  return paint(`${text} (${rate.state})`, rate.state === "constrained" ? "32" : "36");
+}
+
+function formatPotionRate(value: number): string {
+  return `${formatNumber(value)} mB/min (${formatNumber(value / millibucketsPerPotionBottle)} bottles/min)`;
+}
+
+function formatRecipeOutputRate(value: number, resource: Resource): string {
+  return isPotionFluid(resource) ? `${formatPotionRate(value)} of ${formatResource(resource)}` : `${value.toFixed(2)} ${formatResource(resource)}/min`;
 }
 
 function formatNumber(value: number): string {
@@ -373,14 +386,15 @@ function showCapacity(recipe: Recipe, capacity: ReturnType<typeof capacityForRec
   console.log(`${recipe.id} at ${operatingPoint}${heatLabel(recipe)}`);
   console.log(`First output: ${capacity.firstBatchTicks} ticks (${capacity.firstBatchSeconds.toFixed(2)} s)`);
   console.log(`Steady cycle: ${capacity.cycleTicks} ticks (${capacity.cycleSeconds.toFixed(2)} s)`);
-  console.log(`One ${recipe.machine}: ${capacity.outputPerMinute.toFixed(2)} ${formatResource(recipe.output)}/min`);
-  console.log(`Available inputs support: ${capacity.inputLimitedOutputPerMinute.toFixed(2)} ${formatResource(recipe.output)}/min`);
-  console.log(`Achievable with planned machines: ${capacity.achievableOutputPerMinute.toFixed(2)} ${formatResource(recipe.output)}/min`);
+  console.log(`One ${recipe.machine}: ${formatRecipeOutputRate(capacity.outputPerMinute, recipe.output)}`);
+  console.log(`Available inputs support: ${formatRecipeOutputRate(capacity.inputLimitedOutputPerMinute, recipe.output)}`);
+  console.log(`Achievable with planned machines: ${formatRecipeOutputRate(capacity.achievableOutputPerMinute, recipe.output)}`);
   console.log(`Machines for target: ${capacity.machinesForTarget}`);
   console.log(`Target is ${capacity.inputsCanMeetTarget ? "supplied" : "input-limited"}`);
   console.log("Required input rates for target:");
+  const potionInputs = new Set(recipe.inputs.filter(isPotionFluid).map(resourceKey));
   for (const [key, rate] of Object.entries(capacity.targetInputRates)) {
-      console.log(`  ${formatResourceFromKey(key)}: ${rate.toFixed(2)}/min`);
+    console.log(`  ${formatResourceFromKey(key)}: ${potionInputs.has(key) ? formatPotionRate(rate) : `${rate.toFixed(2)}/min`}`);
   }
 }
 

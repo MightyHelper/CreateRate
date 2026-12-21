@@ -1,0 +1,23 @@
+format: "CreateRate plant"
+version: 1
+mode: "full"
+plant:
+  id: "potion-spout"
+  components:
+    - {"id": "potion", "kind": "supply", "resource": {"type": "fluid", "id": "create:potion", "nbt": {"Bottle": "REGULAR", "Potion": "minecraft:night_vision"}}}
+    - {"id": "flour", "kind": "supply", "resource": {"type": "item", "id": "create:cinder_flour"}}
+    - {"id": "spout", "kind": "process", "recipeId": "create:filling/glowstone"}
+    - {"id": "glowstone", "kind": "demand", "resource": {"type": "item", "id": "minecraft:glowstone_dust"}}
+  connections:
+    - {"id": "potion-fill", "channels": 1, "from": {"componentId": "potion", "direction": "output", "resource": {"type": "fluid", "id": "create:potion", "nbt": {"Bottle": "REGULAR", "Potion": "minecraft:night_vision"}}}, "to": {"componentId": "spout", "direction": "input", "resource": {"type": "fluid", "id": "create:potion", "nbt": {"Bottle": "REGULAR", "Potion": "minecraft:night_vision"}}}}
+    - {"id": "flour-fill", "from": {"componentId": "flour", "direction": "output", "resource": {"type": "item", "id": "create:cinder_flour"}}, "to": {"componentId": "spout", "direction": "input", "resource": {"type": "item", "id": "create:cinder_flour"}}}
+    - {"id": "output", "from": {"componentId": "spout", "direction": "output", "resource": {"type": "item", "id": "minecraft:glowstone_dust"}}, "to": {"componentId": "glowstone", "direction": "input", "resource": {"type": "item", "id": "minecraft:glowstone_dust"}}}
+  constraints:
+    - {"id": "target", "target": {"kind": "connection-rate", "connectionId": "output"}, "kind": "bound", "relation": "equals", "value": 60}
+layout:
+  positions:
+    potion: {"x": 0, "y": 35}
+    flour: {"x": 0, "y": 205}
+    spout: {"x": 240, "y": 60}
+    glowstone: {"x": 690, "y": 95}
+  portOrder: {}
