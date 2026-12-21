@@ -658,6 +658,17 @@ const recolorsOnly = createRecipeChainPlanner(realRecipes.filter(({ id }) => id.
 const rawCapPlan = recolorsOnly.build(blackCap, 1, createId, dyeBlackCap);
 const capInput = rawCapPlan.plant.connections.find(({ to }) => to.componentId === rawCapPlan.rootId && to.resource.id === "#railways:conductor_caps");
 assert.ok(capInput && rawCapPlan.plant.components.some(({ id, kind }) => id === capInput.from.componentId && kind === "supply"));
+const blackSeat = item("create:black_seat"), redSeat = item("create:red_seat"), blueSeat = item("create:blue_seat");
+const recolorBlackSeat = "create:crafting/kinetics/black_seat_from_other_seat";
+const recolorRedSeat = "create:crafting/kinetics/red_seat_from_other_seat";
+const craftBlueSeat = "create:crafting/kinetics/blue_seat";
+const seatPlanner = createRecipeChainPlanner([recolorBlackSeat, recolorRedSeat, craftBlueSeat].map((id) => realLookup.get(id)!));
+const seatRules = { [resourceKey(redSeat)]: recolorRedSeat };
+const seatPlan = seatPlanner.build(blackSeat, 1, createId, recolorBlackSeat, undefined, seatRules);
+assert.deepEqual(processRecipes(seatPlan.plant), [recolorBlackSeat, recolorRedSeat, craftBlueSeat]);
+const redSeatProcess = seatPlan.plant.components.find((node) => node.kind === "process" && node.recipeId === recolorRedSeat)!;
+assert.ok(seatPlan.plant.connections.some(({ from, to }) => from.resource.id === blueSeat.id && to.componentId === redSeatProcess.id));
+assert.deepEqual(seatPlan.cycleInputs, []);
 const arm = realPlanner.build(item("create:mechanical_arm"), 1, createId);
 const lava = arm.plant.components.find((node) => node.kind === "process" && node.recipeId === "createrate:natural/dripstone_lava");
 assert.ok(lava);

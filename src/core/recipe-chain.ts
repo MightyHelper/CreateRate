@@ -113,9 +113,9 @@ export function createRecipeChainPlanner(recipes: Recipe[]) {
           blocked.add(outputKey);
           return false;
         }
+        if (preferred(producer)) return true;
         if (explicitCycle && recipe.inputs.some((input) =>
           input.amount >= amount && ingredientAccepts(input, resource) && matchesExplicitPath(input))) return false;
-        if (preferred(producer)) return true;
         if (recipe.inputs.some((input) => resourceKey(input) === outputKey)) return false;
         const [input] = recipe.inputs;
         if (recipe.inputs.length === 1 && input.amount >= amount && ingredientAccepts(input, resource)) return false;
