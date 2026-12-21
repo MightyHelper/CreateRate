@@ -133,6 +133,20 @@ test("chain defaults to an alloy producer that does not require raw alloy", () =
   assert.doesNotMatch(result.stdout, /raw input create:andesite_alloy(?:[\s]|$)/);
 });
 
+test("chain sources nether wart directly when red nether bricks are selected explicitly", () => {
+  const result = run(["chain", "minecraft:red_nether_bricks", "--target", "1", "--recipe", "minecraft:red_nether_bricks"]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /^  process-2: minecraft:red_nether_bricks · /m);
+  assert.match(result.stdout, /source-\d+ -> process-2 · minecraft:nether_wart: 2\/min \(derived\)/);
+  assert.doesNotMatch(result.stdout, /nether_wart_block/);
+});
+
+test("an explicit white banner recipe still expands stick production", () => {
+  const result = run(["chain", "minecraft:white_banner", "--target", "1", "--recipe", "minecraft:white_banner"]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /process-\d+ -> process-2 · minecraft:stick: 1\/min \(derived\)/);
+});
+
 test("chain defaults to recipes that make new items over timed conversions", () => {
   for (const [item, productiveRecipe] of [
     ["create:linear_chassis", "create:crafting/kinetics/linear_chassis"],
