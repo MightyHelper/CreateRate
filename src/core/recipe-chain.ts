@@ -80,12 +80,12 @@ export function createRecipeChainPlanner(recipes: Recipe[]) {
       const raw = rawRoute(wanted);
       const stopped = hasRules ? stoppedResource(wanted, rules, parentInputs) : undefined;
       if (stopped) return { ...raw, rawResource: stopped };
-      if (explicit && [...explicit.resources.values()].some((resource) => ingredientAccepts(wanted, resource))) {
-        return { ...raw, cycleStopped: true };
-      }
+      const matchesExplicitPath = (option: Resource) => explicit && [...explicit.resources.values()].some((resource) => ingredientAccepts(option, resource));
+      const explicitCycle = matchesExplicitPath(wanted) ? { ...raw, cycleStopped: true as const } : undefined;
+      if (explicitCycle && !wanted.alternatives?.length) return explicitCycle;
       const repeated = ancestors.filter((ancestor) => ingredientAccepts(wanted, ancestor)).map(resourceKey);
       const stop: SearchResult = repeated.length ? { blocked: new Set(repeated) } : raw;
-      if (repeated.includes(key)) return stop;
+      if (repeated.includes(key) && !wanted.alternatives?.length) return stop;
       const input = parentInputs && ingredientForPort(parentInputs, wanted);
       const portKey = JSON.stringify([key, wanted.alternatives, input && [resourceKey(input), input.alternatives]]);
       const memoKey = JSON.stringify([
@@ -108,7 +108,7 @@ export function createRecipeChainPlanner(recipes: Recipe[]) {
         if (explicit?.recipes.has(recipe.id)) return false;
         const outputKey = resourceKey(resource);
         if (rules[outputKey] === null) return false;
-        if (explicit?.resources.has(outputKey) || ancestors.some((ancestor) => resourceKey(ancestor) === outputKey)) {
+        if (matchesExplicitPath(resource) || ancestors.some((ancestor) => resourceKey(ancestor) === outputKey)) {
           blocked.add(outputKey);
           return false;
         }
@@ -175,7 +175,8 @@ export function createRecipeChainPlanner(recipes: Recipe[]) {
       const automatic = best ?? bestUntimed ?? bestPartial;
       const result = bestPreferred ?? (acceptableRaw && (!automatic || automatic.cost > raw.cost) && count === choices.length
         ? raw
-        : automatic ?? (blocked.size ? { blocked } : count < choices.length ? limited : raw));
+        : automatic ?? (count < choices.length && explicitCycle ? limited
+          : explicitCycle ?? (blocked.size ? { blocked } : count < choices.length ? limited : raw)));
       memo.set(memoKey, result);
       return result;
     }

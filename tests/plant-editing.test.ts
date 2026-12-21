@@ -458,6 +458,12 @@ const stoppedDuplicate = duplication.build(sheet, 60, createId, duplicate.id, un
 assert.ok(stoppedDuplicate.plant.components.some((node) => node.kind === "process" && node.recipeId === duplicate.id));
 assert.ok(stoppedDuplicate.plant.components.some((node) => node.kind === "supply" && node.resource.id === sheet.id));
 assert.deepEqual(stoppedDuplicate.cycleInputs, [], "an explicit stop should take precedence over a cycle warning");
+const exchangeSheet = make("exchange-sheet", sheet, [{ ...item("#sheet-inputs"), alternatives: [sheet.id, ore.id], amount: 1 }]);
+const exchanged = createRecipeChainPlanner([exchangeSheet, dig]).build(sheet, 60, createId, exchangeSheet.id, undefined, { [resourceKey(ore)]: dig.id });
+assert.ok(exchanged.plant.components.some((node) => node.kind === "process" && node.recipeId === dig.id),
+  "a cyclic option must not block a preferred producer for a different option");
+assert.ok(exchanged.plant.connections.some(({ from, to }) => from.resource.id === ore.id && to.componentId === exchanged.rootId));
+assert.deepEqual(exchanged.cycleInputs, []);
 const brick = item("brick"), wall = item("wall");
 const cutWall = make("cut-wall", wall, [{ ...brick, amount: 1 }]);
 const reclaimStone = make("reclaim-stone", stone, [{ ...item("#stone-variants"), amount: 1, alternatives: [stone.id, wall.id] }]);
