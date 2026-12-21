@@ -78,3 +78,66 @@ export function canonicalNbt(value: NbtCompound): string {
     ? Object.fromEntries(Object.keys(item).sort().map(key => [key, sort(item[key])])) : item;
   return JSON.stringify(sort(value));
 }
+
+const ROMAN_LEVELS = ["", "i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x"];
+
+function humanizeToken(text: string): string {
+  const withoutNamespace = text.includes(":") ? text.split(":").slice(1).join(":") : text;
+  return withoutNamespace.replace(/[_-]+/g, " ");
+}
+
+/** Extract raw and human-friendly search tokens from an NBT compound. */
+export function nbtSearchTerms(value: NbtCompound | undefined): string {
+  if (!value) return "";
+  const terms = new Set<string>([canonicalNbt(value)]);
+  const visit = (item: NbtValue): void => {
+    if (typeof item === "string") {
+      terms.add(item);
+      terms.add(humanizeToken(item));
+      return;
+    }
+    if (typeof item === "number" || typeof item === "boolean") {
+      terms.add(String(item));
+      return;
+    }
+    if (Array.isArray(item)) {
+      item.forEach(visit);
+      return;
+    }
+    for (const [key, nested] of Object.entries(item)) {
+      terms.add(key);
+      terms.add(humanizeToken(key));
+      if (key === "lvl" && typeof nested === "number" && Number.isInteger(nested) && nested >= 1 && nested < ROMAN_LEVELS.length) {
+        terms.add(ROMAN_LEVELS[nested]);
+      }
+      visit(nested);
+    }
+  };
+  visit(value);
+  return [...terms].filter(Boolean).join(" ");
+}
+
+/** Parse a CLI/API resource specifier such as `fluid:railways:paint:{"Color":"yellow"}`. */
+export function parseResourceKeySpecifier(spec: string): { type?: "item" | "fluid"; id: string; nbt?: NbtCompound } {
+  let rest = spec;
+  let type: "item" | "fluid" | undefined;
+  if (rest.startsWith("item:")) {
+    type = "item";
+    rest = rest.slice("item:".length);
+  } else if (rest.startsWith("fluid:")) {
+    type = "fluid";
+    rest = rest.slice("fluid:".length);
+  }
+  const nbtStart = rest.indexOf(":{");
+  if (nbtStart !== -1) {
+    const id = rest.slice(0, nbtStart);
+    const rawNbt = rest.slice(nbtStart + 1);
+    try {
+      const nbt = normalizeNbt(rawNbt, true);
+      if (nbt) return { ...(type ? { type } : {}), id, nbt };
+    } catch {
+      // Keep raw specifier if trailing text is not valid NBT.
+    }
+  }
+  return { ...(type ? { type } : {}), id: rest };
+}

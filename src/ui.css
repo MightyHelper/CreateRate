@@ -215,7 +215,7 @@ main { position: absolute; inset: 0; }
   .canvas-toolbar > button { padding: 0 6px; }
   .canvas-menu-toggle { width: 34px; }
 }
-#plant-canvas { display: block; width: 100%; height: 100%; touch-action: none; user-select: none; }
+#plant-canvas { display: block; width: 100%; height: 100%; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 #interaction-preview { pointer-events: none; }
 #marquee { fill: #9bd0a422; stroke: #9bd0a4; stroke-width: 1.5; stroke-dasharray: 5 4; pointer-events: none; }
 #marquee[hidden] { display: none; }
@@ -311,6 +311,11 @@ main { position: absolute; inset: 0; }
 .constraint-form header, .constraint-form footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .constraint-form header button { width: 42px; padding: 0; font-size: 24px; }
 .constraint-form label:not(.constraint-check) { display: grid; gap: 5px; color: #cbd6cd; }
+#chain-target-item { display: flex; align-items: center; gap: 8px; overflow-wrap: anywhere; }
+#chain-target-item > svg { flex: 0 0 28px; }
+.chain-recipe-choice { display: grid; gap: 6px; color: #cbd6cd; }
+#chain-recipe-description { overflow-wrap: anywhere; }
+.chain-recipe-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .constraint-rate-units { display: flex; align-items: end; gap: 10px; flex-wrap: wrap; }
 .constraint-rate-units[hidden] { display: none; }
 .constraint-rate-units label { display: grid; gap: 4px; color: #9eaca1; font-size: 12px; }

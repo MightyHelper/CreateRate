@@ -3,12 +3,15 @@ import { resourceKey } from "../plant.ts";
 import type { Ingredient } from "../recipes.ts";
 import type { Recipe } from "../recipes.ts";
 import { recipeOutputPorts } from "../recipe-queries.ts";
+import { nbtSearchTerms } from "../resource-nbt.ts";
 import { tagAttributes } from "./canvas.ts";
+import { potionMixName } from "./recipe-name.ts";
+import { potionDisplayName, resourceDisplayName } from "./resource-name.ts";
 
 type Dependencies = {
   getRecipes: () => Recipe[];
   getItems: () => Resource[];
-  renderResourceIcon: (resource: Pick<Ingredient, "type" | "id" | "alternatives">) => string | undefined;
+  renderResourceIcon: (resource: Pick<Ingredient, "type" | "id" | "alternatives" | "nbt">) => string | undefined;
   renderRecipePreview: (recipe: Recipe) => string;
   addItem: (kind: "supply" | "demand" | "pool", item: Resource, position: { x: number; y: number }) => void;
   setStatus: (message: string) => void;
@@ -105,8 +108,11 @@ export function createPickers(dependencies: Dependencies) {
   }
 
   function renderItems() {
-    const query = $("#item-search").value.trim().toLowerCase();
-    const matching = itemOptions.filter((item) => `${item.id} ${short(item.id)} ${item.nbt ? JSON.stringify(item.nbt) : ""}`.toLowerCase().includes(query));
+    const terms = $("#item-search").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const matching = itemOptions.filter((item) => {
+      const text = resourceSearchText(item).toLowerCase();
+      return terms.every((term) => text.includes(term));
+    });
     const list = matching.slice(0, itemLimit);
     $("#item-options").innerHTML = list.map((item) => {
       const rendered = dependencies.renderResourceIcon(item);
@@ -115,7 +121,7 @@ export function createPickers(dependencies: Dependencies) {
         : `<span class="item-icon-fallback">${esc(icon(item.id))}</span>`;
       const labels = { supply: "Source", demand: "Sink", pool: "Pool" };
       const choices = targetAction ? [{ kind: "target", label: "Select" }] : itemKinds.map((kind) => ({ kind, label: labels[kind] }));
-      return `<div class="item-option">${iconMarkup}<span>${esc(item.id)}${item.nbt ? ` ${esc(JSON.stringify(item.nbt))}` : ""}${item.type === "fluid" ? " (fluid)" : ""}</span>${choices.map(({ kind, label }) => `<button type="button" data-item-kind="${kind}" data-item-type="${item.type}" data-item-id="${esc(item.id)}" data-item-key="${esc(resourceKey(item))}">${label}</button>`).join("")}</div>`;
+      return `<div class="item-option">${iconMarkup}<span>${esc(resourceDisplayName(item))}${item.type === "fluid" ? " (fluid)" : ""}</span>${choices.map(({ kind, label }) => `<button type="button" data-item-kind="${kind}" data-item-type="${item.type}" data-item-id="${esc(item.id)}" data-item-key="${esc(resourceKey(item))}">${label}</button>`).join("")}</div>`;
     }).join("") || `<p>No matching items</p>`;
     if (matching.length > itemLimit) {
       const more = document.createElement("button");
@@ -129,7 +135,8 @@ export function createPickers(dependencies: Dependencies) {
   function renderRecipes() {
     const terms = $("#recipe-search").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const matching = recipeOptions.filter((recipe) => {
-      const text = `${recipe.id} ${recipe.method} ${recipe.method === "splashing" ? "washing" : ""} ${recipe.machine ?? ""} ${recipe.inputs.map((input) => input.id).join(" ")} ${(recipe.outputs ?? [{ resource: recipe.output, amount: recipe.outputAmount }]).map((output) => output.resource.id).join(" ")}`.toLowerCase();
+      const resources = [...recipe.inputs, ...recipeOutputPorts(recipe).map(({ resource }) => resource)];
+      const text = `${recipe.id} ${potionMixName(recipe.id) ?? ""} ${recipe.method} ${recipe.method === "splashing" ? "washing" : ""} ${recipe.machine ?? ""} ${resources.map((resource) => `${resourceKey(resource)} ${resourceSearchText(resource)}`).join(" ")}`.toLowerCase();
       return terms.every((term) => text.includes(term));
     });
     const list = matching.slice(0, recipeLimit);
@@ -140,12 +147,13 @@ export function createPickers(dependencies: Dependencies) {
       const outputIcons = outputs.map(({ resource }) => dependencies.renderResourceIcon(resource));
       const iconMarkup = (resource: Resource, rendered: string | undefined) => {
         const tagData = tagAttributes(resource);
+        const name = esc(resourceDisplayName(resource));
         return rendered
-          ? `<svg class="recipe-option-resource-icon" ${tagData} viewBox="0 0 28 28" role="img" aria-label="${esc(resource.id)}" title="${esc(resource.id)}">${rendered}</svg>`
-          : `<span class="recipe-option-icon-fallback" ${tagData} title="${esc(resource.id)}">${esc(icon(resource.id))}</span>`;
+          ? `<svg class="recipe-option-resource-icon" ${tagData} viewBox="0 0 28 28" role="img" aria-label="${name}" title="${name}">${rendered}</svg>`
+          : `<span class="recipe-option-icon-fallback" ${tagData} title="${name}">${esc(icon(resource.id))}</span>`;
       };
       const minHeight = Math.max(64, Math.max(Math.ceil(inputIcons.length / 2), Math.ceil(outputIcons.length / 2)) * 30 + 20);
-      return `<button class="recipe-option" style="min-height:${minHeight}px" type="button" data-recipe="${esc(recipe.id)}"><span class="recipe-option-input-icons">${recipe.inputs.map((resource, index) => iconMarkup(resource, inputIcons[index])).join("")}</span><span class="recipe-option-copy"><span>${esc(recipe.id)}</span><small>${esc(recipe.method)}${recipe.machine ? ` · ${esc(recipe.machine)}` : ""} · ${recipe.inputs.length} inputs</small></span><span class="recipe-option-output-icons">${outputs.map(({ resource }, index) => iconMarkup(resource, outputIcons[index])).join("")}</span></button>`;
+      return `<button class="recipe-option" style="min-height:${minHeight}px" type="button" data-recipe="${esc(recipe.id)}"><span class="recipe-option-input-icons">${recipe.inputs.map((resource, index) => iconMarkup(resource, inputIcons[index])).join("")}</span><span class="recipe-option-copy"><span>${esc(potionMixName(recipe.id) ?? recipe.id)}</span><small>${esc(recipe.method)}${recipe.machine ? ` · ${esc(recipe.machine)}` : ""} · ${recipe.inputs.length} inputs</small></span><span class="recipe-option-output-icons">${outputs.map(({ resource }, index) => iconMarkup(resource, outputIcons[index])).join("")}</span></button>`;
     }).join("") || `<p>No matching recipes</p>`;
     $("#recipe-options").querySelectorAll<HTMLButtonElement>("[data-recipe]").forEach((button) => button.addEventListener("click", () => {
       const recipe = recipeOptions.find(({ id }) => id === button.dataset.recipe);
@@ -184,6 +192,9 @@ export function createPickers(dependencies: Dependencies) {
   }
 }
 
+function resourceSearchText(resource: Resource): string {
+  return `${resource.id} ${short(resource.id)} ${resource.type} ${nbtSearchTerms(resource.nbt)} ${potionDisplayName(resource) ?? ""}`;
+}
 function esc(value: string): string { return value.replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!); }
 function short(id: string): string { return id.split(":").at(-1)!.replaceAll("_", " "); }
 function icon(id: string): string { return short(id).split(/[- _]/).map((part) => part[0]).join("").slice(0, 2).toUpperCase(); }

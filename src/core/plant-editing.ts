@@ -1,4 +1,5 @@
 import { ingredientConnectionAccepts, ingredientForPort, recipeOutputPorts, recipeOutputs } from "../recipe-queries.ts";
+import { nbtContains } from "../resource-nbt.ts";
 import { legacyFluidConstraints, legacyFluidPorts } from "./legacy-fluid-repair.ts";
 import type { Recipe } from "../recipes.ts";
 import {
@@ -21,12 +22,14 @@ export type PlantEditDependencies = {
 
 export function deletePlantSelection(plant: Plant, ids: string[], createId: (prefix: string) => string) {
   let next = plant, deleted = 0, mergedPools = 0;
+  const selected = new Set(ids);
+  const reservedIds = new Set([...ids, ...plant.components.map(({ id }) => id)]);
   const processes: Array<{ id: string; result: ReturnType<typeof deletePlantProcess> }> = [];
   for (const id of ids) {
     const component = next.components.find((item) => item.id === id);
     if (!component) continue;
     if (component.kind === "process") {
-      const result = deletePlantProcess(next, id, createId);
+      const result = deletePlantProcess(next, id, createId, selected, reservedIds);
       next = result.plant; processes.push({ id, result }); deleted++; continue;
     }
     if (component.kind === "pool") {
@@ -149,7 +152,7 @@ export function expandPlantBoundary(plant: Plant, componentId: string, recipe: R
     constraint.target.kind === "connection-rate" && attachedIds.has(constraint.target.connectionId) ||
     constraint.target.kind === "port-rate" && constraint.target.port.componentId === componentId);
   const replacement = boundary.kind === "supply"
-    ? outputs.find(({ resource }) => resourcesMatch(resource, boundary.resource) && attached.every((edge) => canAttachPlantResource(plant, resource, edge.to, findRecipe)))
+    ? outputs.find(({ resource }) => resourcesMatch(resource, boundary.resource) && nbtContains(resource.nbt, boundary.resource.nbt) && attached.every((edge) => canAttachPlantResource(plant, resource, edge.to, findRecipe)))
     : recipe.inputs.find((input) => resourceKey(input) === resourceKey(boundary.resource) && ingredientConnectionAccepts(recipe.inputs, input, boundary.resource)) ?? recipe.inputs.find((input) => ingredientConnectionAccepts(recipe.inputs, input, boundary.resource));
   if (!replacement) throw new Error(`Recipe ${recipe.id} does not match ${boundary.resource.id}`);
 
@@ -239,7 +242,7 @@ export function recipesForPlantBoundary(
   resourcesMatch: (a: Resource, b: Resource) => boolean,
   action: "produce" | "use" = boundary.kind === "supply" ? "produce" : "use",
   outputMatches: (resource: Resource) => boolean = (resource) => boundary.kind === "demand"
-    ? resourceKey(resource) === resourceKey(boundary.resource) : resourcesMatch(resource, boundary.resource),
+    ? resourceKey(resource) === resourceKey(boundary.resource) : resourcesMatch(resource, boundary.resource) && nbtContains(resource.nbt, boundary.resource.nbt),
 ): Recipe[] {
   return recipes.filter((recipe) => action === "produce"
     ? recipeOutputs(recipe).some(({ resource }) => outputMatches(resource))
@@ -305,7 +308,7 @@ export function duplicatePlantSelection(plant: Plant, componentIds: string[], de
   return { plant: next, componentIdMap, createdComponentIds };
 }
 
-export function deletePlantProcess(plant: Plant, processId: string, createId: (prefix: string) => string) {
+export function deletePlantProcess(plant: Plant, processId: string, createId: (prefix: string) => string, selected?: ReadonlySet<string>, reservedIds?: ReadonlySet<string>) {
   const process = plant.components.find(({ id }) => id === processId);
   if (process?.kind !== "process") throw new Error(`Unknown process: ${processId}`);
   const inputConstraints = plant.constraints.filter((constraint) =>
@@ -355,12 +358,44 @@ export function deletePlantProcess(plant: Plant, processId: string, createId: (p
 
   const createdOutputs: PlantComponent[] = [];
   const sourceByResource = new Map<string, string>();
+  const constrainedOutputs = new Set(outputConstraints.flatMap(({ target }) =>
+    target.kind === "port-rate" ? [resourceKey(target.port.resource)] : []));
+  const constrainedComponents = new Set(plant.constraints.flatMap(({ target }) =>
+    target.kind === "port-rate" ? [target.port.componentId] : []));
+  const reusableSources = new Map<string, string>();
+  for (const component of plant.components) {
+    if (component.kind !== "supply" || selected?.has(component.id) || constrainedComponents.has(component.id)) continue;
+    const key = resourceKey(component.resource);
+    if (!reusableSources.has(key)) reusableSources.set(key, component.id);
+  }
+  const nonReusableOutputs = new Set<string>();
+  for (const { from, to } of outgoing) {
+    const key = resourceKey(from.resource);
+    const supplyId = reusableSources.get(key);
+    if (supplyId === undefined || nonReusableOutputs.has(key)) continue;
+    const alreadyConnected = plant.connections.some((edge) =>
+      edge.from.componentId === supplyId && resourceKey(edge.from.resource) === key &&
+      edge.to.componentId === to.componentId && resourceKey(edge.to.resource) === resourceKey(to.resource));
+    if (selected?.has(to.componentId) || alreadyConnected) nonReusableOutputs.add(key);
+  }
+  const componentIds = new Set(reservedIds);
+  for (const { id } of next.components) componentIds.add(id);
   for (const edge of outgoing) {
-    const key = resourceKey(edge.from.resource);
+    const { resource } = edge.from;
+    const key = resourceKey(resource);
     if (sourceByResource.has(key)) continue;
-    const id = createId("deleted-output-source");
+    const reusableId = constrainedOutputs.has(key) || nonReusableOutputs.has(key) ? undefined : reusableSources.get(key);
+    if (reusableId !== undefined) {
+      sourceByResource.set(key, reusableId);
+      continue;
+    }
+    const name = resource.id.replace(/^#/, "").split(":").at(-1)!.replace(/[\/_-]+/g, " ");
+    const base = `${name.charAt(0).toUpperCase()}${name.slice(1)} source`;
+    let id = base;
+    for (let index = 2; componentIds.has(id); index++) id = `${base} ${index}`;
+    componentIds.add(id);
     sourceByResource.set(key, id);
-    const source: PlantComponent = { id, kind: "supply", resource: edge.from.resource };
+    const source: PlantComponent = { id, kind: "supply", resource };
     next = addPlantComponent(next, source);
     createdOutputs.push(source);
   }
@@ -369,7 +404,7 @@ export function deletePlantProcess(plant: Plant, processId: string, createId: (p
     ...next,
     connections: next.connections.map((edge) => {
       const sourceId = sourceByConnection.get(edge.id);
-      return sourceId ? { ...edge, from: { ...edge.from, componentId: sourceId } } : edge;
+      return sourceId !== undefined ? { ...edge, from: { ...edge.from, componentId: sourceId } } : edge;
     }),
   };
 

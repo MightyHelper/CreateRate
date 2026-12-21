@@ -121,6 +121,8 @@ Object.assign(globalThis, {
     setTimeout,
     clearTimeout,
   }),
+  requestAnimationFrame: (callback: FrameRequestCallback) => setTimeout(() => callback(performance.now()), 0),
+  cancelAnimationFrame: clearTimeout,
   MutationObserver: class { observe() {} },
   ResizeObserver: class { observe() {} },
   matchMedia: () => ({ matches: false }),
@@ -150,29 +152,46 @@ function makeComponentTarget(componentId: string, constraintTarget?: unknown) {
   };
 }
 
-function makeFlowTarget(edgeId: string) {
+function makeFlowTarget(edgeId: string, constraintTarget?: unknown) {
   const edgeEl = { dataset: { edge: edgeId } };
+  const rateEl = constraintTarget ? { dataset: { constraintTarget: JSON.stringify(constraintTarget) } } : null;
   return {
     closest(selector: string) {
+      if (selector === "[data-constraint-target]") return rateEl;
       if (selector === "[data-edge]" || selector === "g[data-component], [data-edge]") return edgeEl;
       return null;
     },
   };
 }
 
+function makeBackgroundTarget() {
+  return { closest() { return null; } };
+}
+
+function dispatchPointer(type: "pointerdown" | "pointermove" | "pointerup" | "pointercancel", target: unknown, pointerType: "mouse" | "touch", x: number, y: number, pointerId = 1) {
+  const event = new Event(type, { cancelable: true });
+  Object.defineProperties(event, {
+    button: { value: 0 },
+    pointerId: { value: pointerId },
+    pointerType: { value: pointerType },
+    clientX: { value: x },
+    clientY: { value: y },
+    target: { value: target },
+  });
+  canvas.dispatchEvent(event);
+  return event;
+}
+
+function parseWorldTransform() {
+  const transform = getElement("#world")!.getAttribute("transform") ?? "";
+  const match = /translate\((-?[\d.eE+-]+)\s+(-?[\d.eE+-]+)\)\s*scale\((-?[\d.eE+-]+)\)/.exec(transform);
+  assert.ok(match, `expected world transform, got "${transform}"`);
+  return { x: Number(match[1]), y: Number(match[2]), scale: Number(match[3]) };
+}
+
 function tap(target: unknown, pointerType: "mouse" | "touch", x = 400, y = 260) {
-  for (const type of ["pointerdown", "pointerup"]) {
-    const event = new Event(type, { cancelable: true });
-    Object.defineProperties(event, {
-      button: { value: 0 },
-      pointerId: { value: 1 },
-      pointerType: { value: pointerType },
-      clientX: { value: x },
-      clientY: { value: y },
-      target: { value: target },
-    });
-    canvas.dispatchEvent(event);
-  }
+  dispatchPointer("pointerdown", target, pointerType, x, y);
+  dispatchPointer("pointerup", target, pointerType, x, y);
 }
 
 function leftClick(target: unknown, x = 400, y = 260) {
@@ -324,4 +343,115 @@ test("inline pop-out stays clear of the right-hand summary rail when positioned 
   } finally {
     componentRect = new TestRect(300, 200, 280, 160);
   }
+});
+
+test("long-pressing a node on touch opens the inline pop-out and keeps it open on release", async () => {
+  pressKey("Escape");
+  const portTarget = { kind: "port-rate", port: { componentId: "proc-1", direction: "input", resource: iron } };
+  const target = makeComponentTarget("proc-1", portTarget);
+  const before = JSON.parse(storage.get("createrate:positions")!)["proc-1"];
+  dispatchPointer("pointerdown", target, "touch", 400, 260, 10);
+  dispatchPointer("pointermove", target, "touch", 406, 263, 10);
+  await new Promise<void>((resolve) => setTimeout(resolve, 460));
+  assert.equal(selectionInfo.hidden, false, "long-press on a node should open the inline pop-out");
+  assert.equal(getElement("#selection-kind")!.textContent, "Process");
+  // Slight finger shift on release must not reclassify hold jitter as a node drag.
+  dispatchPointer("pointerup", target, "touch", 408, 264, 10);
+  assert.equal(selectionInfo.hidden, false, "releasing after long-press should keep the inline pop-out open");
+  assert.equal(constraintEditor.open, false, "long-pressing a node rate label should not open the constraint modal on release");
+  assert.deepEqual(JSON.parse(storage.get("createrate:positions")!)["proc-1"], before, "slight finger shift on release should not move the node");
+});
+
+test("long-pressing a node and then dragging closes the pop-out and moves the node", async () => {
+  pressKey("Escape");
+  const target = makeComponentTarget("proc-1");
+  const before = JSON.parse(storage.get("createrate:positions")!)["proc-1"];
+  dispatchPointer("pointerdown", target, "touch", 400, 260, 11);
+  await new Promise<void>((resolve) => setTimeout(resolve, 460));
+  assert.equal(selectionInfo.hidden, false, "long-press opens the inline pop-out before drag");
+  dispatchPointer("pointermove", target, "touch", 480, 320, 11);
+  assert.equal(selectionInfo.hidden, true, "dragging after long-press should close the inline pop-out");
+  dispatchPointer("pointerup", target, "touch", 480, 320, 11);
+  const after = JSON.parse(storage.get("createrate:positions")!)["proc-1"];
+  assert.ok(after.x > before.x && after.y > before.y, "dragging after long-press should move the node");
+});
+
+test("long-pressing a flow on touch opens the inline pop-out even on its rate label with finger jitter", async () => {
+  pressKey("Escape");
+  const target = makeFlowTarget("flow-1", { kind: "connection-rate", connectionId: "flow-1" });
+  dispatchPointer("pointerdown", target, "touch", 300, 260, 12);
+  dispatchPointer("pointermove", target, "touch", 306, 262, 12);
+  await new Promise<void>((resolve) => setTimeout(resolve, 460));
+  assert.equal(selectionInfo.hidden, false, "long-press on a flow should open the inline pop-out");
+  assert.equal(getElement("#selection-kind")!.textContent, "Flow");
+  dispatchPointer("pointerup", target, "touch", 306, 262, 12);
+  assert.equal(selectionInfo.hidden, false, "releasing after flow long-press should keep the pop-out open");
+  assert.equal(constraintEditor.open, false);
+});
+
+test("touch-dragging immediately on a node or flow pans the canvas", () => {
+  pressKey("Escape");
+  const startNode = parseWorldTransform();
+  const nodeTarget = makeComponentTarget("proc-1");
+  dispatchPointer("pointerdown", nodeTarget, "touch", 400, 260, 20);
+  dispatchPointer("pointermove", nodeTarget, "touch", 460, 310, 20);
+  dispatchPointer("pointerup", nodeTarget, "touch", 460, 310, 20);
+  const afterNode = parseWorldTransform();
+  assert.ok(Math.abs((afterNode.x - startNode.x) - 60) < 1 && Math.abs((afterNode.y - startNode.y) - 50) < 1,
+    `expected canvas to pan (+60, +50) when touch-dragging on a node, got (${afterNode.x - startNode.x}, ${afterNode.y - startNode.y})`);
+  assert.equal(selectionInfo.hidden, true);
+
+  const flowTarget = makeFlowTarget("flow-1");
+  dispatchPointer("pointerdown", flowTarget, "touch", 300, 260, 21);
+  dispatchPointer("pointermove", flowTarget, "touch", 240, 220, 21);
+  dispatchPointer("pointerup", flowTarget, "touch", 240, 220, 21);
+  const afterFlow = parseWorldTransform();
+  assert.ok(Math.abs((afterFlow.x - afterNode.x) - -60) < 1 && Math.abs((afterFlow.y - afterNode.y) - -40) < 1,
+    `expected canvas to pan (-60, -40) when touch-dragging on a flow, got (${afterFlow.x - afterNode.x}, ${afterFlow.y - afterNode.y})`);
+});
+
+test("pinch-zoom scales safely with zero initial distance, ignores a 3rd finger, and transitions to pan when one finger lifts", () => {
+  const bg = makeBackgroundTarget();
+  const before = parseWorldTransform();
+
+  // Zero-distance initial pinch must not produce NaN.
+  dispatchPointer("pointerdown", bg, "touch", 200, 200, 30);
+  dispatchPointer("pointerdown", bg, "touch", 200, 200, 31);
+  dispatchPointer("pointermove", bg, "touch", 150, 200, 30);
+  dispatchPointer("pointermove", bg, "touch", 250, 200, 31);
+  const afterZero = parseWorldTransform();
+  assert.ok(Number.isFinite(afterZero.scale) && Number.isFinite(afterZero.x) && Number.isFinite(afterZero.y),
+    `expected finite view after zero-distance pinch, got ${JSON.stringify(afterZero)}`);
+  dispatchPointer("pointerup", bg, "touch", 150, 200, 30);
+  dispatchPointer("pointerup", bg, "touch", 250, 200, 31);
+
+  // Normal pinch-in then pinch-out + 3rd finger + lift one finger and continue panning.
+  dispatchPointer("pointerdown", makeComponentTarget("proc-1"), "touch", 100, 300, 40);
+  dispatchPointer("pointerdown", bg, "touch", 300, 300, 41);
+  dispatchPointer("pointermove", bg, "touch", 150, 300, 40);
+  dispatchPointer("pointermove", bg, "touch", 250, 300, 41);
+  const pinchedIn = parseWorldTransform();
+  assert.ok(pinchedIn.scale < afterZero.scale * 0.75, `expected pinch-in to reduce scale from ${afterZero.scale}, got ${pinchedIn.scale}`);
+
+  dispatchPointer("pointermove", bg, "touch", 100, 300, 40);
+  dispatchPointer("pointermove", bg, "touch", 300, 300, 41);
+  const pinched = parseWorldTransform();
+  assert.ok(pinched.scale > pinchedIn.scale * 1.5, `expected pinch-out to increase scale from ${pinchedIn.scale}, got ${pinched.scale}`);
+
+  // 3rd finger landing must not break pinch.
+  dispatchPointer("pointerdown", bg, "touch", 200, 450, 42);
+  dispatchPointer("pointermove", bg, "touch", 80, 300, 40);
+  const afterThird = parseWorldTransform();
+  assert.ok(afterThird.scale >= pinched.scale, "3rd finger should not cancel active pinch");
+  dispatchPointer("pointerup", bg, "touch", 200, 450, 42);
+
+  // Lift finger 41 and continue panning with finger 40.
+  const beforeLiftPan = parseWorldTransform();
+  dispatchPointer("pointerup", bg, "touch", 300, 300, 41);
+  dispatchPointer("pointermove", bg, "touch", 140, 350, 40);
+  const afterLiftPan = parseWorldTransform();
+  assert.ok(Math.abs((afterLiftPan.x - beforeLiftPan.x) - 60) < 1 && Math.abs((afterLiftPan.y - beforeLiftPan.y) - 50) < 1,
+    `expected remaining finger to pan (+60, +50) after pinch, got (${afterLiftPan.x - beforeLiftPan.x}, ${afterLiftPan.y - beforeLiftPan.y})`);
+  dispatchPointer("pointerup", bg, "touch", 140, 350, 40);
+  assert.ok(Number.isFinite(before.scale));
 });

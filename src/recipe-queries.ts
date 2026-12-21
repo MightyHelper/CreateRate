@@ -101,7 +101,7 @@ export function collectRecipeItems(recipes: Recipe[], itemTags: Record<string, s
   }
   for (const members of Object.values(itemTags)) members.forEach((id) => add({ type: "item", id }));
   for (const members of Object.values(fluidTags)) members.forEach((id) => add({ type: "fluid", id }));
-  return [...items.values()].sort((a, b) => a.id.localeCompare(b.id));
+  return [...items.values()].sort((a, b) => a.id.localeCompare(b.id) || resourceKey(a).localeCompare(resourceKey(b)));
 }
 
 export function canonicalizePlantResources(plant: Plant, itemTags: Record<string, string[]>, fluidTags: Record<string, string[]>): Plant {

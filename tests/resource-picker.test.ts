@@ -1,6 +1,7 @@
 import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
 import { collectRecipeItems } from "../src/recipe-queries.ts";
+import { findRecipe } from "../src/recipes.ts";
 import type { Recipe } from "../src/recipes.ts";
 
 const recipe = { inputs: [{ type: "fluid", id: "#liquids", alternatives: ["shared", "fluid:oil"], amount: 1 }, { type: "item", id: "shared", amount: 1 }], output: { type: "fluid", id: "fluid:output" }, outputAmount: 1, outputs: [] } as Recipe;
@@ -36,6 +37,20 @@ assert.match(element("#item-options").innerHTML, /green/);
 const { resourceKey } = await import("../src/plant.ts");
 element("#item-options").handlers.click({ target: { closest: () => ({ dataset: { itemKind: "supply", itemType: "fluid", itemId: "railways:paint", itemKey: resourceKey(paintVariants[1]) } }) } });
 assert.deepEqual(picked, paintVariants[1]);
+const potions: Parameters<typeof pickers.openItemPicker>[1] = [
+  { type: "fluid", id: "create:potion", nbt: { Bottle: "REGULAR", Potion: "minecraft:strength" } },
+  { type: "item", id: "minecraft:splash_potion", nbt: { Potion: "minecraft:harming" } },
+  { type: "item", id: "minecraft:potion", nbt: { Potion: "minecraft:strong_strength" } },
+  { type: "item", id: "minecraft:lingering_potion", nbt: { Potion: "minecraft:long_night_vision" } },
+];
+pickers.openItemPicker({ x: 0, y: 0 }, potions);
+for (const name of ["Potion of Strength (fluid)", "Splash Potion of Harming", "Potion of Strength II", "Lingering Potion of Night Vision (long)"]) {
+  assert.ok(element("#item-options").innerHTML.includes(`<span>${name}</span>`), name);
+}
+element("#item-search").value = "potion of strength ii";
+element("#item-search").handlers.input();
+assert.match(element("#item-options").innerHTML, /<span>Potion of Strength II<\/span>/);
+assert.doesNotMatch(element("#item-options").innerHTML, /Splash Potion of Harming/);
 let cancelled = 0;
 pickers.openItemPicker({ x: 0, y: 0 }, paintVariants, ["pool"], () => { cancelled++; });
 element("#item-picker").handlers.close();
@@ -96,6 +111,15 @@ element("#recipe-search").handlers.input({});
 assert.equal(element("#recipe-options").innerHTML, "<p>No matching recipes</p>");
 assert.equal(element("#recipe-preview").innerHTML, emptyPreview);
 
+const redstoneFilling = findRecipe("create:filling/redstone")!;
+pickers.openRecipePicker("Add a process", [redstoneFilling], () => {});
+element("#recipe-search").value = "strength";
+element("#recipe-search").handlers.input({});
+assert.match(element("#recipe-options").innerHTML, /data-recipe="create:filling\/redstone"/, "Recipe search must match the input potion variant");
+const strengthMix = findRecipe("create:potion_mixing/strength_from_awkward")!;
+pickers.openRecipePicker("Produce potion", [strengthMix], () => {});
+assert.match(element("#recipe-options").innerHTML, /<span>Strength from Awkward<\/span>/);
+
 const pickerStyles = readFileSync(new URL("../src/ui.css", import.meta.url), "utf8");
 const stackedRecipePicker = /@media\s*\(max-width:\s*(\d+)px\)\s*\{\s*\.recipe-picker-body\s*\{\s*grid-template-columns:\s*1fr\s*;/;
 const stackedMaxWidth = Number(stackedRecipePicker.exec(pickerStyles)?.[1]);
@@ -107,3 +131,71 @@ assert.doesNotMatch(pickerStyles, /\.recipe-picker\[open\]\s*\{[^}]*\boverflow:\
 assert.match(pickerStyles, /\.recipe-picker-body\s*\{\s*grid-template-columns:\s*1fr;\s*grid-template-rows:\s*minmax\(0,\s*[^)]+\)\s+minmax\(0,\s*[^)]+\);/, "stacked recipe picker rows must shrink below fixed minimums in short landscape viewports");
 assert.match(pickerStyles, /@media\s*\(max-width:\s*520px\)\s*\{[\s\S]*?\.recipe-option\s*\{[^}]*\bgrid-template-columns:\s*auto\s+minmax\(0,\s*1fr\)\s+auto\s*;/, "recipe picker rows must use compact icon tracks on phone portrait");
 assert.match(pickerStyles, /@media\s*\(max-width:\s*520px\)\s*\{[\s\S]*?\.item-option\s*\{[^}]*\bflex-wrap:\s*wrap\s*;/, "item picker rows must wrap action buttons below the item name on phone portrait");
+
+// Multi-term NBT variant search and real icon rendering in item & recipe pickers
+const { renderResourceIcon } = await import("../src/ui/canvas.ts");
+const nbtIconState = {
+  itemIcons: {
+    "minecraft:tipped_arrow_base": "data/tipped_arrow_base.png",
+    "minecraft:tipped_arrow_head": "data/tipped_arrow_head.png",
+    "minecraft:potion_overlay": "data/potion_overlay.png",
+    "minecraft:potion": "data/potion.png",
+    "minecraft:enchanted_book": "data/enchanted_book.png",
+    "minecraft:water_still": "data/water_still.png",
+  },
+  itemAnimations: {},
+  itemModelIds: {},
+  itemModels: {},
+  machineModelIds: {},
+  machineModels: {},
+  machineLayoutRules: { blockStep: 16, basinMethods: [], basinModel: "", heaterModels: {} },
+};
+const nbtVariants = [
+  { type: "fluid" as const, id: "railways:paint", nbt: { Color: "yellow" } },
+  { type: "fluid" as const, id: "railways:paint", nbt: { Color: "chartreuse" } },
+  { type: "item" as const, id: "minecraft:tipped_arrow", nbt: { Potion: "minecraft:poison" } },
+  { type: "item" as const, id: "minecraft:enchanted_book", nbt: { StoredEnchantments: [{ id: "minecraft:sharpness", lvl: 5 }] } },
+];
+const nbtPickers = createPickers({
+  getRecipes: () => [],
+  getItems: () => nbtVariants,
+  renderResourceIcon: (resource) => renderResourceIcon(resource, nbtIconState, 28),
+  renderRecipePreview: (current) => `<svg aria-label="${current.id} preview"></svg>`,
+  addItem: () => {},
+  setStatus: () => {},
+});
+nbtPickers.openItemPicker({ x: 0, y: 0 }, nbtVariants);
+element("#item-search").value = "paint yellow";
+element("#item-search").handlers.input({});
+assert.match(element("#item-options").innerHTML, /yellow/);
+assert.doesNotMatch(element("#item-options").innerHTML, /chartreuse/);
+assert.match(element("#item-options").innerHTML, /data-nbt-color=/);
+
+element("#item-search").value = "tipped arrow poison";
+element("#item-search").handlers.input({});
+assert.match(element("#item-options").innerHTML, /tipped_arrow_head\.png/);
+assert.doesNotMatch(element("#item-options").innerHTML, /enchanted_book/);
+
+element("#item-search").value = "enchanted book sharpness v";
+element("#item-search").handlers.input({});
+assert.match(element("#item-options").innerHTML, /data-nbt-glint="true"/);
+assert.doesNotMatch(element("#item-options").innerHTML, /tipped_arrow/);
+
+const potionRecipe = {
+  id: "create:filling/glowstone",
+  method: "filling",
+  machine: "spout",
+  inputs: [
+    { type: "item", id: "create:cinder_flour", amount: 1 },
+    { type: "fluid", id: "create:potion", nbt: { Bottle: "REGULAR", Potion: "minecraft:night_vision" }, amount: 25 },
+  ],
+  output: { type: "item", id: "minecraft:glowstone_dust" },
+  outputAmount: 1,
+  outputs: [{ resource: { type: "item", id: "minecraft:glowstone_dust" }, amount: 1 }],
+} as Recipe;
+nbtPickers.openRecipePicker("Add a process", [potionRecipe, ironRecipe], () => {});
+element("#recipe-search").value = "night vision";
+element("#recipe-search").handlers.input({});
+assert.match(element("#recipe-options").innerHTML, /create:filling\/glowstone/);
+assert.doesNotMatch(element("#recipe-options").innerHTML, /minecraft:iron_ingot/);
+assert.match(element("#recipe-options").innerHTML, /potion_overlay\.png/);

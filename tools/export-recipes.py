@@ -2,6 +2,7 @@
 """Export recipe and item/fluid tag JSON from Minecraft JARs and datapacks."""
 
 import argparse
+from collections import Counter
 import gzip
 from io import BytesIO
 import json
@@ -52,6 +53,13 @@ def main() -> None:
 
     item_tags = resolve_tags(tag_values["items"])
     fluid_tags = resolve_tags(tag_values["fluids"])
+    fluid_units_per_millibucket = args.fluid_units_per_millibucket
+    if fluid_units_per_millibucket is None:
+        fluid_units_per_millibucket = 81 if "fabric-api" in mods else 1
+    if "create" in mods:
+        for entry in vanilla_potion_mixes(args.minecraft_version, fluid_units_per_millibucket):
+            recipes.setdefault(entry["id"], entry)
+
     machine_models = resolve_models(raw_models, raw_model_assets)
     item_ids = collect_recipe_item_ids(recipes.values()) | {item for members in item_tags.values() for item in members}
     item_model_ids = {item_id: item_model_id(item_id) for item_id in item_ids if item_model_path(item_id) in raw_models}
@@ -60,10 +68,6 @@ def main() -> None:
     for entry in recipes.values():
         active = recipe_conditions(entry["recipe"], mods, item_tags, fluid_tags)
         entry["active"] = active
-    fluid_units_per_millibucket = args.fluid_units_per_millibucket
-    if fluid_units_per_millibucket is None:
-        fluid_units_per_millibucket = 81 if "fabric-api" in mods else 1
-
     args.item_model_ids_output.parent.mkdir(parents=True, exist_ok=True)
     args.item_model_ids_output.write_text(json.dumps(item_model_ids, separators=(",", ":")))
     args.item_models_output.parent.mkdir(parents=True, exist_ok=True)
@@ -83,6 +87,39 @@ def main() -> None:
         "modIds": sorted(mods),
     }, sys.stdout, indent=2)
     print()
+
+
+def vanilla_potion_mixes(minecraft_version, fluid_units_per_millibucket):
+    if minecraft_version != "1.20.1":
+        return
+    table = Path(__file__).resolve().parents[1] / "data" / "vanilla-brewing-1.20.1.json"
+    bucket = int(1000 * fluid_units_per_millibucket)
+
+    def potion_fluid(potion):
+        if potion == "water":
+            return {"fluid": "minecraft:water", "amount": bucket}
+        return {
+            "fluid": "create:potion",
+            "amount": bucket,
+            "nbt": {"Bottle": "REGULAR", "Potion": f"minecraft:{potion}"},
+        }
+
+    mixes = json.loads(table.read_text())["mixes"]
+    routes = Counter((before, after) for before, _, after in mixes)
+    for before, reagent, after in mixes:
+        name = f"{after}_from_{before}"
+        if routes[before, after] > 1:
+            name += f"_with_{reagent}"
+        yield {
+            "id": f"create:potion_mixing/{name}",
+            "source": table.name,
+            "recipe": {
+                "type": "create:mixing",
+                "ingredients": [{"item": f"minecraft:{reagent}"}, potion_fluid(before)],
+                "results": [potion_fluid(after)],
+                "heatRequirement": "heated",
+            },
+        }
 
 
 def read_source(source: Path, icon_dir: Path):
@@ -365,6 +402,13 @@ def default_cube_elements(textures, namespace):
     return [{"from": [0, 0, 0], "to": [16, 16, 16], "faces": faces}] if faces else []
 
 
+def icon_texture_match(name):
+    match = re.fullmatch(r"assets/([^/]+)/textures/(items?|blocks?|fluid)/([A-Za-z0-9_./-]+)\.png(?:\.mcmeta)?", name)
+    if match and (match[2] != "fluid" or match.groups() == ("create", "fluid", "potion_still")):
+        return match
+    return None
+
+
 def extract_icons(entries, icon_dir: Path):
     icons = {}
     item_icons = set()
@@ -372,17 +416,17 @@ def extract_icons(entries, icon_dir: Path):
     metadata = {}
     for name, contents in entries:
         is_metadata = name.endswith(".png.mcmeta")
-        image_name = name[:-7] if is_metadata else name
-        match = re.fullmatch(r"assets/([^/]+)/textures/(items?|blocks?)/([A-Za-z0-9_./-]+)\.png", image_name)
+        match = icon_texture_match(name)
         if not match:
             continue
         namespace, layer, texture = match.groups()
         if ".." in texture.split("/"):
             continue
         item_id = f"{namespace}:{texture}"
-        relative_path = Path(namespace, "blocks", f"{texture}.png") if layer.startswith("block") else Path(namespace, f"{texture}.png")
+        texture_kind = "block" if layer.startswith("block") else "item" if layer.startswith("item") else "fluid"
+        subdirectory = {"block": "blocks", "fluid": "fluid"}.get(texture_kind)
+        relative_path = Path(namespace, *([subdirectory] if subdirectory else []), f"{texture}.png")
         icon_path = icon_dir / relative_path
-        texture_kind = "block" if layer.startswith("block") else "item"
         if is_metadata:
             metadata[item_id] = json.loads(contents)
             continue
@@ -441,7 +485,7 @@ def json_entries(archive: ZipFile):
 
 def image_entries(archive: ZipFile):
     for name in archive.namelist():
-        if re.fullmatch(r"assets/([^/]+)/textures/(items?|blocks?)/([A-Za-z0-9_./-]+)\.png(?:\.mcmeta)?", name):
+        if icon_texture_match(name):
             yield name, archive.read(name)
         elif name.endswith(".jar"):
             try:

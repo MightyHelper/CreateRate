@@ -1,9 +1,11 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { canvasDetailLevel, clampCanvasZoom, fitCanvasView, marqueeSelection, renderCanvas, updateCanvasView } from "../src/ui/canvas.ts";
+import { canvasDetailLevel, clampCanvasZoom, fitCanvasView, marqueeSelection, renderCanvas, renderResourceIcon, updateCanvasView } from "../src/ui/canvas.ts";
 import type { CanvasState } from "../src/ui/canvas.ts";
+import { canAttachPlantResource } from "../src/core/plant-editing.ts";
 import { positionSelectionPopover } from "../src/ui/selection-position.ts";
 import { rateDisplayKey } from "../src/ui/rate-display.ts";
+import { findRecipe, listItemAnimations, listItemIcons } from "../src/recipes.ts";
 const resource = { type: "item" as const, id: "iron" };
 function node() {
   const attributes = new Map<string, string>();
@@ -16,6 +18,67 @@ function node() {
 const world = node(), preview = node(), grid = node(), hint = node();
 (globalThis as any).document = { querySelector: (selector: string) => selector === "#grid" ? grid : hint };
 const state = { plant: { id: "plant", components: [{ id: "same", kind: "supply", resource }, { id: "sink", kind: "demand", resource }], connections: [{ id: "same", from: { componentId: "same", direction: "output", resource }, to: { componentId: "sink", direction: "input", resource } }], constraints: [] }, world, interactionPreview: preview, positions: {}, view: { x: 0, y: 0, scale: 1 }, selectedFlowIds: new Set(["same"]), selectedIds: new Set<string>(), recipesById: new Map(), itemIcons: {}, itemModelIds: {}, itemModels: {}, itemAnimations: {}, portOrder: {}, rateDisplayUnits: { amount: "items", period: "minute" } } as unknown as CanvasState;
+
+test("potion resources use the Create fluid sprite or vanilla bottle layers with variant tints", () => {
+  const icons = { ...state, itemIcons: listItemIcons(), itemAnimations: listItemAnimations() };
+  const strength = { Potion: "minecraft:strength" };
+  const fluid = { type: "fluid" as const, id: "create:potion", nbt: strength };
+  const bottle = { type: "item" as const, id: "minecraft:potion", nbt: strength };
+  const fluidIcon = renderResourceIcon(fluid, icons, 28) ?? "";
+  assert.match(fluidIcon, /potion_still\.png/);
+  const strengthIcon = renderResourceIcon(bottle, icons, 28) ?? "";
+  assert.match(strengthIcon, /potion_overlay\.png.*\/potion\.png/);
+  assert.match(strengthIcon, /feFuncR[^>]*slope="1"/);
+  assert.match(strengthIcon, /feFuncB[^>]*slope="0"/);
+  for (const [potion, red] of [["harming", 169], ["night_vision", 194], ["example:unknown", 128]] as const) {
+    const icon = renderResourceIcon({ ...bottle, nbt: { Potion: potion } }, icons, 28) ?? "";
+    assert.ok(icon.includes(`slope="${red / 255}"`), potion);
+  }
+  const mixed = {
+    Potion: "strength",
+    CustomPotionEffects: [
+      { Id: 16, Amplifier: 1 },
+      { Id: 7, ShowParticles: false },
+    ],
+  };
+  for (const resource of [fluid, bottle]) {
+    const icon = renderResourceIcon({ ...resource, nbt: mixed }, icons, 28) ?? "";
+    for (const [channel, value] of [["R", 214], ["G", 236], ["B", 68]] as const) {
+      assert.ok(icon.includes(`<feFunc${channel} type="linear" slope="${value / 255}"`), channel);
+    }
+  }
+  const overridden = { ...bottle, nbt: { ...mixed, CustomPotionColor: 0x123456 } };
+  assert.ok(renderResourceIcon(overridden, icons, 28)?.includes(`<feFuncR type="linear" slope="${0x12 / 255}"`));
+});
+
+test("potion, water, and lava use the same inset first-frame viewport", () => {
+  const ids = ["create:potion", "minecraft:water", "minecraft:lava"];
+  const resources = ids.map((id) => ({ type: "fluid" as const, id }));
+  const icons = { ...state, itemIcons: listItemIcons(), itemAnimations: listItemAnimations() };
+  renderCanvas({
+    ...icons,
+    plant: {
+      ...state.plant,
+      connections: [],
+      components: resources.map((resource, index) => ({ kind: "supply", id: String(index), resource })),
+    },
+  });
+  const openings = (markup: string, className: string) =>
+    markup.match(new RegExp(`<svg class="${className}"[^>]*>`, "g")) ?? [];
+  const nodes = openings(world.innerHTML, "resource-image");
+  assert.equal(nodes.length, 3);
+  assert.equal(new Set(nodes).size, 1);
+  assert.match(nodes[0], /x="11" y="7" width="48" height="48" viewBox="0 0 16 16".*overflow="hidden"/);
+  for (const size of [18, 24, 28]) {
+    for (const resource of resources) {
+      const markup = renderResourceIcon(resource, icons, size) ?? "";
+      assert.match(markup, new RegExp(`width="${size}" height="${size}" viewBox="0 0 16 16".*overflow="hidden"`));
+      assert.match(markup, /<image[^>]+transform="translate\(0 0\)"/);
+      assert.doesNotMatch(markup, /animateTransform/);
+    }
+  }
+});
+
 renderCanvas(state);
 assert.match(world.innerHTML, /class="edge-group selected"/);
 assert.doesNotMatch(world.innerHTML, /class="resource selected"/);
@@ -87,6 +150,27 @@ assert.equal(clampCanvasZoom(8, normalFit.scale), 4);
 assert.equal(clampCanvasZoom(.04, .08), .08, "Fit may still frame plants below the usual zoom floor");
 assert.equal(canvasDetailLevel(.49), "overview");
 assert.equal(canvasDetailLevel(.5), "full");
+const zoomedOut = { ...state, view: { ...state.view, scale: .3 } };
+test("canvas detail and marquee geometry follow physical pixel density", () => {
+  const browser = { devicePixelRatio: 1 };
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+  Object.defineProperty(globalThis, "window", { value: browser, configurable: true });
+  try {
+    renderCanvas(zoomedOut);
+    assert.equal(world.getAttribute("data-detail"), "overview");
+    const start = { x: 25, y: 82 }, end = { x: 30, y: 86 };
+    assert.equal(marqueeSelection(zoomedOut, start, end).size, 0);
+    browser.devicePixelRatio = 3;
+    updateCanvasView(zoomedOut);
+    assert.equal(world.getAttribute("data-detail"), "full");
+    assert.ok(marqueeSelection(zoomedOut, start, end).has("same"));
+    updateCanvasView({ ...zoomedOut, view: { ...zoomedOut.view, scale: .16 } });
+    assert.equal(world.getAttribute("data-detail"), "overview");
+  } finally {
+    if (previousWindow) Object.defineProperty(globalThis, "window", previousWindow);
+    else Reflect.deleteProperty(globalThis, "window");
+  }
+});
 assert.deepEqual(fitCanvasView({ ...widePlant, plant: { ...widePlant.plant, components: [] } }, viewport), { x: 0, y: 0, scale: 1 });
 assert.equal(fitCanvasView(widePlant, { width: 0, height: 500 }), undefined);
 const narrowFit = fitCanvasView(widePlant, { width: 60, height: 500 });
@@ -107,6 +191,17 @@ assert.equal(ingredientConnectionAccepts(recipe.inputs, inputPort.resource, { ty
 assert.equal(ingredientConnectionAccepts(recipe.inputs, inputPort.resource, { type: "item", id: "copper" }), false);
 assert.deepEqual(resolveCanvasPort(graph, catalog, { component: "pool", port: "output", resource: "item:#ingots" }).resource.alternatives, ["iron", "gold"]);
 assert.throws(() => resolveCanvasPort(graph, catalog, { component: "process", port: "input", resource: "item:missing" }), /Unknown canvas port/);
+
+test("the suspicious stew flower port accepts poppies but not non-flowers", () => {
+  const stew = findRecipe("createrate:natural/mooshroom_suspicious_stew");
+  assert.ok(stew);
+  const plant = { ...graph, components: [{ id: "mooshroom", kind: "process" as const, recipeId: stew.id }] };
+  const port = resolveCanvasPort(plant, new Map([[stew.id, stew]]), {
+    component: "mooshroom", port: "input", resource: "item:#minecraft:small_flowers",
+  });
+  assert.ok(canAttachPlantResource(plant, { type: "item", id: "minecraft:poppy" }, port, findRecipe));
+  assert.equal(canAttachPlantResource(plant, { type: "item", id: "minecraft:kelp" }, port, findRecipe), false);
+});
 
 const { canonicalizePortOrder, orderedPorts } = await import("../src/ui/canvas.ts");
 const savedOrder = { p: { input: ["item:#one", "item:gold", "item:iron", "item:#many", "fluid:#water", "item:#unknown"] } };

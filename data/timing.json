@@ -17,9 +17,65 @@
     "bamboo_plant": {
       "successChancePerRandomTick": 0.3333333333333333
     },
+    "kelp_plant": {
+      "successChancePerRandomTick": 0.14
+    },
+    "sweet_berry_bush": {
+      "successChancePerRandomTick": 0.2,
+      "successfulTicksPerOutput": 2
+    },
     "hydrated_crop_plot": {
       "successChancePerRandomTick": 0.3333333333333333,
       "successfulTicksPerOutput": 7
+    },
+    "beetroot_plot": {
+      "successChancePerRandomTick": 0.2222222222222222,
+      "successfulTicksPerOutput": 3
+    },
+    "melon_stem": {
+      "successChancePerRandomTick": 0.3333333333333333
+    },
+    "pumpkin_stem": {
+      "successChancePerRandomTick": 0.3333333333333333
+    },
+    "nether_wart_plot": {
+      "successChancePerRandomTick": 0.1,
+      "successfulTicksPerOutput": 3
+    },
+    "cave_vine": {
+      "successChancePerRandomTick": 0.011
+    },
+    "cocoa_pod": {
+      "successChancePerRandomTick": 0.2,
+      "successfulTicksPerOutput": 2
+    },
+    "vine": {
+      "successChancePerRandomTick": 0.041666666666666664
+    },
+    "twisting_vines": {
+      "successChancePerRandomTick": 0.1
+    },
+    "weeping_vines": {
+      "successChancePerRandomTick": 0.1
+    },
+    "red_mushroom": {
+      "successChancePerRandomTick": 0.04
+    },
+    "brown_mushroom": {
+      "successChancePerRandomTick": 0.04
+    },
+    "dripstone_water_cauldron": {
+      "successChancePerRandomTick": 0.17578125,
+      "successfulTicksPerOutput": 3
+    },
+    "pointed_dripstone": {
+      "successChancePerRandomTick": 0.005688889
+    },
+    "unaffected_copper": {
+      "successChancePerRandomTick": 0.0426666675
+    },
+    "weathering_copper": {
+      "successChancePerRandomTick": 0.05688889
     },
     "amethyst_growth_face": {
       "successChancePerRandomTick": 0.03333333333333333,
@@ -27,8 +83,6 @@
     }
   },
   "fixedDurationMachines": {
-    "cow": 1,
-    "chicken": 1,
     "furnace": 1,
     "blast_furnace": 1,
     "smoker": 1,

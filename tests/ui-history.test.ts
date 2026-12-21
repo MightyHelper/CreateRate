@@ -92,6 +92,7 @@ Object.assign(globalThis, {
     querySelector: (selector: string) => selector === "dialog[open]" ? [...elements.values()].find(({ open }) => open) ?? null : element(selector),
     querySelectorAll: (selector: string) => selector === "[data-summary-toggle]" ? [element("#bom-toggle")] : [],
     createElement: () => new TestElement(),
+    createElementNS: () => new TestElement(),
     hasFocus: () => true,
     elementFromPoint: () => dropTarget,
   }),
@@ -254,6 +255,25 @@ await edit("build chain", () => {
   element("#chain-target-rate").value = "60";
   send(element("#chain-target-form"), "submit");
 });
+
+await edit("choose a Plan chain producer with the rich picker", () => {
+  click("#plan-chain");
+  chooseItem(mixer.output.id, "target");
+  element("#chain-target-rate").value = "90 / 2";
+  click("#chain-target-recipe");
+  assert.equal(element("#recipe-picker").open, true, "Plan chain must open the same recipe picker as Use and Produce");
+  assert.match(element("#recipe-options").innerHTML, /data-recipe="test:legacy"/);
+  send(element("#recipe-options"), "focusin", target({ recipe: legacyRecipe.id }, "[data-recipe]"));
+  assert.match(element("#recipe-preview").innerHTML, /<svg/);
+  element("#recipe-picker").close();
+  assert.equal(element("#chain-target").open, true);
+  click("#chain-target-recipe");
+  chooseRecipe(legacyRecipe.id);
+  assert.equal(element("#chain-target-rate").value, "90 / 2");
+  send(element("#chain-target-form"), "submit");
+  assert.ok(plant().components.some((component) => component.kind === "process" && component.recipeId === legacyRecipe.id));
+});
+console.log("Plan chain uses the rich producer picker and preserves the rate on cancel and selection");
 
 const importGraph = async (value: Plant, mode: "graph" | "full", x = 80) => {
   clipboard = plantTransferYaml(value, mode, { positions: { tank: { x, y: 111 } }, portOrder: {} });

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { resourceKey } from "./plant.ts";
 import { choiceDisplayId, choiceTagId, listChoiceTags } from "./recipe-choices.ts";
 import { tagMembers } from "./resource-tags.ts";
-import { normalizeNbt, UnsupportedNbtError } from "./resource-nbt.ts";
+import { normalizeNbt, parseResourceKeySpecifier, UnsupportedNbtError } from "./resource-nbt.ts";
 import type { NbtCompound } from "./resource-nbt.ts";
 
 export { resourceKey } from "./plant.ts";
@@ -101,6 +101,7 @@ type MachineData = Record<string, string>;
 
 const exported = JSON.parse(readFileSync(new URL("../data/modpack-recipes.json", import.meta.url), "utf8")) as ExportData;
 const customRecipes = JSON.parse(readFileSync(new URL("../data/custom-recipes.json", import.meta.url), "utf8")) as Recipe[];
+const customItemIcons = JSON.parse(readFileSync(new URL("../data/custom-item-icons.json", import.meta.url), "utf8")) as Record<string, string>;
 const itemModelIds = JSON.parse(readFileSync(new URL("../data/item-model-ids.json", import.meta.url), "utf8")) as Record<string, string>;
 const adaptations = JSON.parse(readFileSync(new URL("../data/adaptations.json", import.meta.url), "utf8")) as AdaptationData;
 const machineByType = JSON.parse(readFileSync(new URL("../data/machines.json", import.meta.url), "utf8")) as MachineData;
@@ -142,15 +143,22 @@ for (const entry of exported.recipes) {
     });
   }
 }
-for (const recipe of customRecipes) recipesById.set(recipe.id, recipe);
+for (const recipe of customRecipes) {
+  const inputs = recipe.inputs.map((input) => {
+    if (!input.id.startsWith("#") || input.alternatives !== undefined) return input;
+    const tags = input.type === "fluid" ? exported.fluidTags : exported.itemTags;
+    return { ...input, ...resourceFromTag(input.type, input.id.slice(1), tags) };
+  });
+  recipesById.set(recipe.id, { ...recipe, inputs });
+}
 const recipes = [...recipesById.values()];
 
 export function findRecipesProducing(resource: string): Recipe[] {
-  const type = resource.startsWith("fluid:") ? "fluid" : "item";
-  const id = /^(?:item|fluid):/.test(resource) ? resource.slice(resource.indexOf(":") + 1) : resource;
-  const key = `${type}:${id}`;
+  const parsed = parseResourceKeySpecifier(resource);
+  const type = parsed.type ?? "item";
+  const key = resourceKey({ type, id: parsed.id, ...(parsed.nbt ? { nbt: parsed.nbt } : {}) });
   return recipes.filter((recipe) => recipe.outputs.some((output) =>
-    output.resource.type === type && (output.resource.id === id || resourceKey(output.resource) === key)));
+    output.resource.type === type && (parsed.nbt ? resourceKey(output.resource) === key : output.resource.id === parsed.id)));
 }
 
 export function findRecipe(id: string): Recipe | undefined {
@@ -166,7 +174,7 @@ export function listResourceTags(): { itemTags: Record<string, string[]>; fluidT
 }
 
 export function listItemIcons(): Record<string, string> {
-  return exported.itemIcons ?? {};
+  return { ...exported.itemIcons, ...customItemIcons };
 }
 
 export function listItemAnimations(): Record<string, TextureAnimation> {
@@ -302,7 +310,10 @@ function parseResource(value: unknown, output = false): Omit<Ingredient, "amount
   if (!value || typeof value !== "object") return undefined;
 
   const raw = value as RawRecipe;
-  if (typeof raw.item === "string") return { type: "item", id: raw.item };
+  if (typeof raw.item === "string") {
+    const nbt = normalizeNbt(raw.nbt, output);
+    return { type: "item", id: raw.item, ...(nbt ? { nbt } : {}) };
+  }
   if (typeof raw.tag === "string") return resourceFromTag("item", raw.tag, exported.itemTags);
   if (typeof raw.fluid === "string") {
     const nbt = normalizeNbt(raw.nbt, output);
