@@ -51,7 +51,7 @@ export const gestureDefinitions: GestureDefinition[] = [
   { id: "canvas.cancel-link", context: "canvas", description: (state) => state.pendingConnection ? "Esc · Cancel connection" : undefined },
   { id: "canvas.zoom", context: "canvas", description: (state) => state.modality === "mouse" ? "Scroll · Zoom at cursor" : "Pinch · Zoom" },
   { id: "canvas.pan-middle", context: "canvas", description: (state) => state.modality === "mouse" ? "Middle-drag · Pan canvas" : undefined },
-  { id: "background.pan", context: "background", description: (state) => state.modality === "mouse" ? "Drag empty canvas · Pan" : "Drag empty canvas · Pan" },
+  { id: "background.pan", context: "background", description: (state) => state.modality === "mouse" ? "Drag empty canvas · Pan" : "Drag · Pan" },
   { id: "background.deselect", context: "background", description: (state) => state.selectionCount ? "Click/tap empty canvas · Deselect" : undefined },
   { id: "background.add-process", context: "background", description: (state) => state.modality === "mouse"
     ? state.pendingConnection ? "Double-click · Add and connect matching process" : "Double-click · Add process"
@@ -60,7 +60,7 @@ export const gestureDefinitions: GestureDefinition[] = [
     ? state.pendingConnection ? "Shift + double-click · Add and connect matching item" : "Shift + double-click · Add source, sink, or pool"
     : state.pendingConnection ? "Shift + double-tap · Add and connect matching item" : "Shift + double-tap · Add source, sink, or pool" },
   { id: "component.select", context: "component", description: () => "Click/tap body or Enter / Space when focused · Select" },
-  { id: "component.edit", context: "component", description: (state) => state.modality === "mouse" ? "Right-click · Open inline editor" : "Tap selected node · Open inline editor" },
+  { id: "component.edit", context: "component", description: (state) => state.modality === "mouse" ? "Right-click · Open inline editor" : "Long-press or tap selected · Open inline editor" },
   { id: "component.move", context: "component", description: (state) => state.modality === "mouse" ? "Drag · Move" : "Hold, then drag · Move" },
   { id: "component.cancel-drag", context: "canvas", description: (state) => state.draggingComponent ? "Esc / release off-screen · Cancel move or duplicate" : undefined },
   { id: "component.duplicate", context: "component", description: (state) => state.modality === "mouse" ? "Alt + drag · Duplicate selection" : undefined },

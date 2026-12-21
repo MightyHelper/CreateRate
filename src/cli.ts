@@ -7,6 +7,7 @@ import { createRecipeChainPlanner } from "./core/recipe-chain.ts";
 import { plantProcessMetrics } from "./core/plant-analysis.ts";
 import { resourceKey } from "./plant.ts";
 import type { Resource } from "./plant.ts";
+import { parseResourceKeySpecifier } from "./resource-nbt.ts";
 import { recipeOutputPorts } from "./recipe-queries.ts";
 import {
   HEATED_BLAZE_FUELS,
@@ -80,16 +81,18 @@ try {
 }
 
 function showChain(item: string, options: Map<string, string[]>): void {
-  const type = item.startsWith("fluid:") ? "fluid" : "item";
-  const id = item.replace(/^(fluid|item):/, "");
+  const parsed = parseResourceKeySpecifier(item);
+  const type = parsed.type ?? "item";
+  const targetSpec: Resource = { type, id: parsed.id, ...(parsed.nbt ? { nbt: parsed.nbt } : {}) };
+  const targetKey = resourceKey(targetSpec);
   const perMinute = numberOption(options, "--target");
   const recipeId = options.get("--recipe")?.at(-1);
   const candidates = recipeId ? [requireRecipe(recipeId)] : recipesProducing(item);
   const targets = new Map(candidates.flatMap((recipe) => recipeOutputPorts(recipe)
-    .filter(({ resource, amount }) => amount > 0 && resource.type === type && (resource.id === id || resourceKey(resource) === `${type}:${id}`))
+    .filter(({ resource, amount }) => amount > 0 && resource.type === type && (parsed.nbt ? resourceKey(resource) === targetKey : resource.id === parsed.id))
     .map(({ resource }) => [resourceKey(resource), resource] as const)));
   if (targets.size > 1) throw new Error(`Multiple variants of ${item}; specify a variant with --recipe or use its full resource key`);
-  const target: Resource = targets.values().next().value ?? { type, id };
+  const target: Resource = targets.values().next().value ?? targetSpec;
   let index = 0;
   const { plant, cycleInputs, searchLimitedInputs } = createRecipeChainPlanner(listRecipes()).build(
     target, perMinute, (prefix) => `${prefix}-${++index}`, recipeId,

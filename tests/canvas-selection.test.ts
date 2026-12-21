@@ -5,7 +5,7 @@ import type { CanvasState } from "../src/ui/canvas.ts";
 import { canAttachPlantResource } from "../src/core/plant-editing.ts";
 import { positionSelectionPopover } from "../src/ui/selection-position.ts";
 import { rateDisplayKey } from "../src/ui/rate-display.ts";
-import { findRecipe, listItemAnimations, listItemIcons } from "../src/recipes.ts";
+import { findRecipe, listItemAnimations, listItemIcons, listMachineModelIds } from "../src/recipes.ts";
 const resource = { type: "item" as const, id: "iron" };
 function node() {
   const attributes = new Map<string, string>();
@@ -49,6 +49,22 @@ test("potion resources use the Create fluid sprite or vanilla bottle layers with
   }
   const overridden = { ...bottle, nbt: { ...mixed, CustomPotionColor: 0x123456 } };
   assert.ok(renderResourceIcon(overridden, icons, 28)?.includes(`<feFuncR type="linear" slope="${0x12 / 255}"`));
+});
+
+test("the Brewing Stand shows the machine icon and wraps opposing potion labels", () => {
+  const recipe = findRecipe("minecraft:brewing/lingering/strong_strength")!;
+  renderCanvas({
+    ...state,
+    plant: { id: "brewing", components: [{ id: "stand", kind: "process", recipeId: recipe.id }], connections: [], constraints: [] },
+    recipesById: new Map([[recipe.id, recipe]]),
+    machineModelIds: listMachineModelIds(),
+    machineModels: {},
+    machineLayoutRules: { blockStep: 16, basinMethods: [], basinModel: "", heaterModels: {} },
+    itemIcons: listItemIcons(),
+  });
+  assert.match(world.innerHTML, /class="machine-layout-fallback"[^>]*brewing_stand\.png/);
+  assert.match(world.innerHTML, /Splash Potion of<tspan x="31" dy="11">Strength II · 3<\/tspan>/);
+  assert.match(world.innerHTML, /Lingering Potion of<tspan x="288" dy="11">Strength II · 3<\/tspan>/);
 });
 
 test("potion, water, and lava use the same inset first-frame viewport", () => {
