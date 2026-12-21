@@ -649,6 +649,15 @@ assert.ok(!planned.plant.components.some(({ kind }) => kind === "pool"));
 const realRecipes = listRecipes();
 const realPlanner = createRecipeChainPlanner(realRecipes);
 const realLookup = new Map(realRecipes.map((recipe) => [recipe.id, recipe]));
+const blackCap = item("railways:black_conductor_cap");
+const dyeBlackCap = "railways:dying_existing_cap_black";
+const capPlan = realPlanner.build(blackCap, 1, createId, dyeBlackCap);
+assert.deepEqual(processRecipes(capPlan.plant).filter((id) => id.includes("dying_existing_cap_")), [dyeBlackCap],
+  "recoloring an interchangeable cap must not introduce more recolors");
+const recolorsOnly = createRecipeChainPlanner(realRecipes.filter(({ id }) => id.includes("dying_existing_cap_")));
+const rawCapPlan = recolorsOnly.build(blackCap, 1, createId, dyeBlackCap);
+const capInput = rawCapPlan.plant.connections.find(({ to }) => to.componentId === rawCapPlan.rootId && to.resource.id === "#railways:conductor_caps");
+assert.ok(capInput && rawCapPlan.plant.components.some(({ id, kind }) => id === capInput.from.componentId && kind === "supply"));
 const arm = realPlanner.build(item("create:mechanical_arm"), 1, createId);
 const lava = arm.plant.components.find((node) => node.kind === "process" && node.recipeId === "createrate:natural/dripstone_lava");
 assert.ok(lava);

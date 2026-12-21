@@ -75,12 +75,13 @@ export function createRecipeChainPlanner(recipes: Recipe[]) {
     const hasRules = Object.keys(rules).length > 0;
     const memo = new Map<string, SearchResult>();
     const producersByPort = explicit ? new Map<string, Producer[]>() : automaticProducers;
+    const downstream = explicit ? [...explicit.resources.values()] : [];
+    const matchesExplicitPath = (option: Resource) => downstream.some((resource) => ingredientAccepts(option, resource));
     function search(wanted: Resource, ancestors: Resource[], budget: SearchBudget, parentInputs?: Ingredient[]): SearchResult {
       const key = resourceKey(wanted);
       const raw = rawRoute(wanted);
       const stopped = hasRules ? stoppedResource(wanted, rules, parentInputs) : undefined;
       if (stopped) return { ...raw, rawResource: stopped };
-      const matchesExplicitPath = (option: Resource) => explicit && [...explicit.resources.values()].some((resource) => ingredientAccepts(option, resource));
       const explicitCycle = matchesExplicitPath(wanted) ? { ...raw, cycleStopped: true as const } : undefined;
       if (explicitCycle && !wanted.alternatives?.length) return explicitCycle;
       const repeated = ancestors.filter((ancestor) => ingredientAccepts(wanted, ancestor)).map(resourceKey);
@@ -112,6 +113,8 @@ export function createRecipeChainPlanner(recipes: Recipe[]) {
           blocked.add(outputKey);
           return false;
         }
+        if (explicitCycle && recipe.inputs.some((input) =>
+          input.amount >= amount && ingredientAccepts(input, resource) && matchesExplicitPath(input))) return false;
         if (preferred(producer)) return true;
         if (recipe.inputs.some((input) => resourceKey(input) === outputKey)) return false;
         const [input] = recipe.inputs;
