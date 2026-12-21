@@ -23,7 +23,7 @@ import {
   unresolvedRecipes,
   version,
 } from "./core.ts";
-import type { BlazeFuelSettings, PlantComponent, PlantRateAnalysis, Recipe } from "./core.ts";
+import type { BlazeFuelSettings, BlazeFuelSummary, PlantComponent, PlantRateAnalysis, Recipe } from "./core.ts";
 
 const itemIcons = listItemIcons();
 const iconCommands = new Map<string, string>();
@@ -37,7 +37,7 @@ try {
     ? ["--rpm", "--stack-size", "--input", "--target"]
     : command === "time" ? ["--rpm", "--stack-size"]
       : command === "rates" ? ["--blaze-fuel"]
-        : command === "chain" ? ["--target", "--recipe"] : []);
+        : command === "chain" ? ["--target", "--recipe", "--blaze-fuel"] : []);
 
   if (command === "recipes") {
     if (args[0] === "unresolved") showUnresolvedRecipes();
@@ -87,6 +87,7 @@ function showChain(item: string, options: Map<string, string[]>): void {
   const targetKey = resourceKey(targetSpec);
   const perMinute = numberOption(options, "--target");
   const recipeId = options.get("--recipe")?.at(-1);
+  const blazeFuel = resolveCliBlazeFuel(options.get("--blaze-fuel")?.at(-1));
   const candidates = recipeId ? [requireRecipe(recipeId)] : recipesProducing(item);
   const targets = new Map(candidates.flatMap((recipe) => recipeOutputPorts(recipe)
     .filter(({ resource, amount }) => amount > 0 && resource.type === type && (parsed.nbt ? resourceKey(resource) === targetKey : resource.id === parsed.id))
@@ -118,6 +119,7 @@ function showChain(item: string, options: Map<string, string[]>): void {
   if (cycleInputs.length) console.log(`Cycle stopped at ${cycleInputs.join(", ")} (raw input)`);
   if (searchLimitedInputs.length) console.log(`Automatic recipe search limit reached at ${searchLimitedInputs.join(", ")} (unexpanded inputs)`);
   if (analysis.issues.length) throw new Error(analysis.issues.join("; "));
+  showBlazeFuel(plantBlazeFuelSummary(plant, getRecipe, analysis, blazeFuel));
 }
 
 function showRates(file: string, options: Map<string, string[]>): void {
@@ -173,11 +175,14 @@ function showRates(file: string, options: Map<string, string[]>): void {
     console.log(`  ${label} ${port.direction} · ${formatRateResource(port.resource)}: ${formatRate(rate, port.resource)}`);
   }
 
-  const fuelSummary = plantBlazeFuelSummary(plant, getRecipe, analysis, blazeFuel);
+  showBlazeFuel(plantBlazeFuelSummary(plant, getRecipe, analysis, blazeFuel), processAliases);
+}
+
+function showBlazeFuel(fuelSummary: BlazeFuelSummary, processAliases?: ReadonlyMap<string, string>): void {
   if (fuelSummary.enabled && fuelSummary.hasBurners) {
     console.log(`\n${paint("Blaze Burner fuel:", "1;36")}`);
     for (const entry of fuelSummary.byProcess) {
-      const alias = processAliases.get(entry.componentId) ?? entry.componentId;
+      const alias = processAliases?.get(entry.componentId) ?? entry.componentId;
       const burners = entry.burners ? formatFuelQuantity(entry.burners) : "?";
       const rate = entry.perMinute ? `${formatFuelQuantity(entry.perMinute)}/min` : "?/min";
       console.log(`  ${paint(alias, "1")} (${entry.heatLevel}, ${burners} burner${entry.burners?.value === 1 && entry.burners.relation === "exact" ? "" : "s"}): ${rate} ${formatRateResource({ type: "item", id: entry.fuel.itemId })}`);
@@ -475,7 +480,7 @@ Commands:
   recipes <item|fluid> | recipes unresolved
   time <recipe> [--rpm <rpm>] [--stack-size <items>]
   capacity <recipe> [--rpm <rpm>] [--stack-size <items>] --input <item>=<items/min>... --target <output/min>
-  chain <item|fluid> --target <output/min> [--recipe <producing recipe>]
+  chain <item|fluid> --target <output/min> [--recipe <producing recipe>] [--blaze-fuel <fuel|off>]
   rates <plant.yaml|-> [--blaze-fuel <fuel|off>]  Resolve rates from a file or stdin
   terminal              Show terminal feature detection and an icon sample
 
