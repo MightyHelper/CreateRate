@@ -138,7 +138,7 @@ main { position: absolute; inset: 0; }
   .summary-content { padding-inline: 12px; }
   .summary-content :is(th, td) { padding-inline: 5px; }
 }
-#plant-canvas { display: block; width: 100%; height: 100%; touch-action: none; user-select: none; }
+#plant-canvas { display: block; width: 100%; height: 100%; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 #interaction-preview { pointer-events: none; }
 #marquee { fill: #9bd0a422; stroke: #9bd0a4; stroke-width: 1.5; stroke-dasharray: 5 4; pointer-events: none; }
 #marquee[hidden] { display: none; }
