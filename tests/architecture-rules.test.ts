@@ -10,6 +10,9 @@ const uiStyles = readFileSync(new URL("../src/ui.css", import.meta.url), "utf8")
 assert.match(uiStyles, /\.canvas-toolbar\s*\{[^}]*\buser-select:\s*none\s*;/, "dragging across the toolbar should not select page content");
 assert.match(uiStyles, /\.canvas-menu-items\s*\{[^}]*\boverflow-y:\s*auto\s*;/, "canvas actions should scroll when they don't fit");
 assert.match(uiStyles, /\.canvas-menu\s*\{[^}]*\bmax-height:\s*[^;}]*\b100dvh\b/, "the canvas menu should be constrained by the viewport height");
+const narrowBlock = /@media\s*\(max-width:\s*520px\)\s*\{([\s\S]*?)\n\}/.exec(uiStyles)?.[1] ?? "";
+assert.match(narrowBlock, /\.canvas-toolbar\s*\{[^}]*\bmax-width:\s*calc\(100vw\b/, "the top toolbar pill must stay within narrow phone viewports");
+assert.match(narrowBlock, /#plan-panel\s+table\[aria-labelledby="plan-processes"\]\s+tbody\s+tr\s*\{[^}]*\bdisplay:\s*grid\s*;/, "Plan processes rows must stack cleanly on narrow portrait screens");
 
 const resource = { type: "item" as const, id: "minecraft:iron_ingot" };
 const legacy = { output: resource, outputAmount: 2 } as Recipe;
