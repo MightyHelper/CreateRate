@@ -31,6 +31,28 @@ let nextId = 0;
 const added = addPlantRecipe(createPlant("default-rpm"), recipe, (prefix) => `${prefix}-${nextId++}`);
 assert.ok(added.plant.constraints.some((constraint) => constraint.target.kind === "rpm" && constraint.target.componentId === added.processId && constraint.kind === "bound" && constraint.relation === "equals" && constraint.value === 256));
 
+const brewing = getRecipe("minecraft:brewing/lingering/strong_strength");
+assert.ok(brewing);
+const brewingPlant = addPlantRecipe(createPlant("brewing"), brewing, (prefix) => `${prefix}-${nextId++}`).plant;
+const exportedBrewing = parsePlantTransferYaml(plantTransferYaml(brewingPlant, "full", { positions: {}, portOrder: {} })).plant;
+assert.ok(!exportedBrewing.constraints.some(({ target }) => target.kind === "rpm"), "manual Brewing Stand export should not contain an RPM constraint");
+
+const furnace = getRecipe("minecraft:iron_ingot_from_smelting_iron_ore");
+assert.ok(furnace);
+for (const nonKinetic of [brewing, furnace]) {
+  const { plant: fixedPlant, processId } = addPlantRecipe(createPlant("fixed"), nonKinetic, (prefix) => `${prefix}-${nextId++}`);
+  const fixedMetrics = plantProcessMetrics(fixedPlant, processId, nonKinetic);
+  assert.equal(fixedMetrics.rpm, undefined);
+  assert.equal(fixedMetrics.stressPerMachine, 0);
+  for (const [relation, value, violated] of [["equals", 1, true], ["at-least", 1, true], ["equals", 0, false], ["at-most", 1, false]] as const) {
+    const constrained = { ...fixedPlant, constraints: [...fixedPlant.constraints, {
+      id: "stress", kind: "bound" as const, relation, value, target: { kind: "stress" as const, componentId: processId },
+    }] };
+    const result = analyzePlantRates(constrained);
+    assert.equal(result.issues.includes(`${processId} stress usage 0 SU violates its constraint`), violated, `${nonKinetic.id}: ${relation} ${value}`);
+  }
+}
+
 const blazeCake = getRecipe("create:filling/blaze_cake");
 assert.ok(blazeCake);
 const { plant: spoutPlant, processId: spoutId, createdComponents: spoutEndpoints } = addPlantRecipe(createPlant("spout"), blazeCake, (prefix) => `${prefix}-${nextId++}`);
@@ -255,6 +277,16 @@ const equipment = summarizeEquipment({
 assert.deepEqual(equipment.equipment.get("crushing_wheel"), { quantity: { value: 6, relation: "exact" }, unresolved: true });
 assert.deepEqual(equipment.stress, { value: 3072, relation: "exact" });
 assert.equal(equipment.missingStress, 1);
+
+const precision = getRecipe("create:sequenced_assembly/precision_mechanism");
+assert.ok(precision?.sequence?.some(({ machine }) => machine === "deployer"));
+const precisionProcess = { id: "precision", kind: "process" as const, recipeId: precision.id };
+const precisionPlant = { ...createPlant("precision"), components: [precisionProcess] };
+assert.equal(plantProcessMetrics(precisionPlant, precisionProcess.id, precision).stressPerMachine, undefined);
+assert.equal(summarizeEquipment({
+  plant: precisionPlant, recipesById: new Map([[precision.id, precision]]),
+  machineLayoutRules, rateDisplayUnits: defaultRateDisplayUnits(),
+}).missingStress, 1);
 
 const wheelPlant = { ...operatingPlant, components: [{ id: "mixer", kind: "process" as const, recipeId: wheels.id }], constraints: [{ ...operatingPlant.constraints[0], value: 0 }] };
 assert.equal(analyzeWithRecipes(wheelPlant, new Map([[wheels.id, wheels]])).status, "conflicting");

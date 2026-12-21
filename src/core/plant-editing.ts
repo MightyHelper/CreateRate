@@ -13,6 +13,7 @@ import {
   resourceKey,
 } from "../plant.ts";
 import type { Plant, PlantComponent, PlantConnection, PlantConstraint, PortRef, Resource } from "../plant.ts";
+import { usesRotationalPower } from "../timing.ts";
 import { byproductPrefix, defaultRecipeRpm, generatedByproductSinkId, isGeneratedByproductOutlet, isGeneratedOperatingConstraint, operatingPrefix } from "./recipe-defaults.ts";
 
 export type PlantEditDependencies = {
@@ -51,7 +52,7 @@ export function deletePlantFlow(plant: Plant, connectionId: string) {
 export function addPlantRecipe(plant: Plant, recipe: Recipe, createId: (prefix: string) => string) {
   const processId = createId("process");
   let next = addPlantComponent(plant, { id: processId, kind: "process", recipeId: recipe.id });
-  if (recipe.processKind !== "natural") {
+  if (usesRotationalPower(recipe)) {
     next = addPlantConstraint(next, { id: createId(operatingPrefix), target: { kind: "rpm", componentId: processId }, kind: "bound", relation: "equals", value: defaultRecipeRpm });
   }
   const createdComponents: PlantComponent[] = [];

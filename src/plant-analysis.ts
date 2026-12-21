@@ -13,6 +13,7 @@ export type PlantAnalyzerDependencies = {
   requiredOperatingConditions: (recipe: Recipe) => Array<"rpm" | "stackSize">;
   calculateTiming: (recipe: Recipe, rpm: number, stackSize: number) => OperationTiming;
   stressImpactPerMachine: (recipe: Recipe) => number;
+  usesRotationalPower?: (recipe: Recipe) => boolean;
   validateOperatingConditions?: (recipe: Recipe, rpm?: number, stackSize?: number, maximums?: { rpm?: number; stackSize?: number }) => void;
   minimumOperatingRpm?: (recipe: Recipe) => number;
 };
@@ -425,9 +426,10 @@ function analyzePlantRatesPass(plant: Plant, dependencies: PlantAnalyzerDependen
     const recipe = findRecipe(component.recipeId);
     const rpm = exactConstraintValue(plant, { kind: "rpm", componentId: component.id });
     const machineCount = exactConstraintValue(plant, { kind: "machine-count", componentId: component.id });
-    if (!recipe || (recipe.machine !== "spout" && rpm === undefined)) continue;
+    if (!recipe) continue;
     const stressPerRpm = stressImpactPerMachine(recipe);
-    if (machineCount === undefined && stressPerRpm !== 0 && rpm !== 0) continue;
+    const rotational = dependencies.usesRotationalPower?.(recipe) ?? (stressPerRpm !== 0 || requiredOperatingConditions(recipe).includes("rpm"));
+    if (rotational && (rpm === undefined || (stressPerRpm !== 0 && machineCount === undefined && rpm !== 0))) continue;
     const actualStress = stressPerRpm * Math.abs(rpm ?? 0) * (machineCount ?? 0);
     for (const constraint of plant.constraints) {
       if (constraint.kind !== "bound" || constraint.target.kind !== "stress" || constraint.target.componentId !== component.id) continue;
