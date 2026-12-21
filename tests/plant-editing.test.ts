@@ -1,4 +1,5 @@
 import { strict as assert } from "node:assert";
+import { test } from "node:test";
 import { deletePlantFlow, deletePlantSelection, repairInvalidPlantSelfConnections } from "../src/core/plant-editing.ts";
 import { analyzePlantRates, plantProcessMetrics } from "../src/core/plant-analysis.ts";
 import { setPlantExactConstraints } from "../src/core/plant-constraints.ts";
@@ -193,6 +194,83 @@ assert.deepEqual(new Set(removedMixed.connections.map(({ id }) => id)), new Set(
 assert.equal(removedMixed.constraints.length, 0);
 assert.equal(removedMixed.components.filter((component) => component.kind === "demand").length, 1);
 assert.equal(removedMixed.components.filter((component) => component.kind === "supply").length, 1);
+
+const replacementSource = { id: "existing-iron", kind: "supply" as const, resource };
+const retainedFlow = { id: "downstream-flow", from: port("upstream", "output"), to: port("downstream", "input"), channels: 2 };
+const existingFlow = { id: "existing-flow", from: port(replacementSource.id, "output"), to: port("other-pool", "input") };
+const downstreamRate = { id: "flow-rate", kind: "bound", relation: "equals", value: 5, target: { kind: "connection-rate", connectionId: retainedFlow.id } } as const;
+const reusePlant: Plant = { ...chained, components: [...chained.components, replacementSource,
+  { id: "other-pool", kind: "pool", resource },
+], connections: [retainedFlow, existingFlow], constraints: [downstreamRate] };
+
+test("deleting a process reuses an unconstrained matching supply without replacing flows", () => {
+  const result = deletePlantSelection(reusePlant, ["upstream"], createId);
+  assert.deepEqual(result.processes[0].result.createdOutputs, []);
+  assert.deepEqual(result.plant.components.filter(({ kind }) => kind === "supply"), [replacementSource]);
+  assert.deepEqual(result.plant.connections, [{ ...retainedFlow, from: port(replacementSource.id, "output") }, existingFlow]);
+  assert.deepEqual(result.plant.constraints, [downstreamRate]);
+});
+
+test("deleting a process generates a readable source ID and adds a suffix only on collision", () => {
+  const plant = { ...reusePlant, components: reusePlant.components.filter(({ kind }) => kind !== "supply"), connections: [retainedFlow] };
+  const result = deletePlantSelection(plant, ["upstream"], createId);
+  assert.equal(result.plant.connections[0].from.componentId, "Iron ingot source");
+  const collision: Plant = { ...plant, components: [...plant.components,
+    { id: "Iron ingot source", kind: "pool", resource },
+    { id: "Iron ingot source 2", kind: "process", recipeId: "up" },
+    { ...replacementSource, resource: { ...resource, nbt: { variant: "other" } } },
+  ] };
+  const renamed = deletePlantSelection(collision, ["upstream"], createId);
+  assert.equal(renamed.plant.connections[0].from.componentId, "Iron ingot source 3");
+});
+
+test("deleting a process keeps constrained output ports separate", () => {
+  for (const id of ["upstream", replacementSource.id]) {
+    const rate = { id: "port-limit", kind: "bound", relation: "at-most", value: 10, target: { kind: "port-rate", port: port(id, "output") } } as const;
+    const result = deletePlantSelection({ ...reusePlant, constraints: [rate] }, ["upstream"], createId);
+    const name = "Iron ingot source";
+    assert.equal(result.plant.connections[0].from.componentId, name);
+    assert.deepEqual(result.plant.constraints, [{ ...rate, target: { ...rate.target, port: port(id === "upstream" ? name : id, "output") } }]);
+  }
+});
+
+test("deleting a process does not reuse a supply selected for deletion", () => {
+  for (const ids of [["upstream", replacementSource.id], [replacementSource.id, "upstream"]]) {
+    const result = deletePlantSelection(reusePlant, ids, createId);
+    assert.deepEqual(result.plant.connections, [{ ...retainedFlow, from: port("Iron ingot source", "output") }]);
+  }
+});
+
+test("batch deletion reserves source names even after the original component is pruned", () => {
+  const oldSource = { ...replacementSource, id: "Iron ingot source" };
+  const plant: Plant = { ...reusePlant, components: [...chained.components, oldSource,
+    { id: "old-consumer", kind: "process", recipeId: "down" },
+  ], connections: [retainedFlow, { ...existingFlow, from: port(oldSource.id, "output"), to: port("old-consumer", "input") }] };
+  for (const ids of [["old-consumer", "upstream"], ["old-consumer", "upstream", oldSource.id]]) {
+    const result = deletePlantSelection(plant, ids, createId);
+    assert.deepEqual(result.plant.connections, [{ ...retainedFlow, from: port("Iron ingot source 2", "output") }]);
+    assert.ok(result.removedComponentIds.includes(oldSource.id));
+  }
+});
+
+test("batch deletion does not prune a standalone source through a selected downstream process", () => {
+  const plant: Plant = { ...reusePlant, connections: [retainedFlow] };
+  const result = deletePlantSelection(plant, ["upstream", "downstream"], createId);
+  assert.ok(result.plant.components.some(({ id }) => id === replacementSource.id));
+  assert.ok(!result.removedComponentIds.includes(replacementSource.id));
+  assert.deepEqual(result.plant.connections, []);
+});
+
+test("deleting a process keeps flows to the same input port on separate sources", () => {
+  const coincidentFlow = { ...existingFlow, to: retainedFlow.to };
+  const plant = { ...reusePlant, connections: [retainedFlow, coincidentFlow] };
+  const result = deletePlantSelection(plant, ["upstream"], createId);
+  assert.deepEqual(result.plant.connections, [
+    { ...retainedFlow, from: port("Iron ingot source", "output") },
+    coincidentFlow,
+  ]);
+  assert.deepEqual(result.plant.constraints, [downstreamRate]);
+});
 
 const { recipesForPlantBoundary } = await import("../src/core/plant-editing.ts");
 const taggedDemand = { id: "tag-demand", kind: "demand" as const, resource: tagged };
