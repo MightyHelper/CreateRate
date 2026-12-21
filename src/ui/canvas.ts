@@ -12,6 +12,7 @@ import { rasterizeModel } from "./model-raster.ts";
 import type { RasterModel, RasterTriangle } from "./model-raster.ts";
 import { flowWarningText, formatNumber, rateText, rateUnitsFor } from "./rate-display.ts";
 import { machineCountDisplay, processQuantityDisplay, stressQuantity, unknownMachineCount } from "./quantity-display.ts";
+import { renderNbtVariantIcon } from "./nbt-icons.ts";
 import { potionMixName } from "./recipe-name.ts";
 import { potionColor } from "./potion-color.ts";
 import { resourceDisplayName } from "./resource-name.ts";
@@ -607,6 +608,8 @@ function tintedTexture(markup: string, color: string): string {
 function resourceIconMarkup(resource: IconResource, state: IconState, className: string, x: number, y: number, size: number): string | undefined {
   const potion = potionIconMarkup(resource, state, className, x, y, size);
   if (potion) return potion;
+  const nbtIcon = renderNbtVariantIcon(resource, state, className, x, y, size);
+  if (nbtIcon) return nbtIcon;
   const { tagId, members: alternatives } = resourceChoice(resource);
   const tagName = tagId?.split(":").at(-1);
   const preferred = tagName && alternatives.find((id) => id.split(":").at(-1) === tagName);

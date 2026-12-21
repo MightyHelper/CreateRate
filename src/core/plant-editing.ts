@@ -1,4 +1,5 @@
 import { ingredientConnectionAccepts, ingredientForPort, recipeOutputPorts, recipeOutputs } from "../recipe-queries.ts";
+import { nbtContains } from "../resource-nbt.ts";
 import { legacyFluidConstraints, legacyFluidPorts } from "./legacy-fluid-repair.ts";
 import type { Recipe } from "../recipes.ts";
 import {
@@ -149,7 +150,7 @@ export function expandPlantBoundary(plant: Plant, componentId: string, recipe: R
     constraint.target.kind === "connection-rate" && attachedIds.has(constraint.target.connectionId) ||
     constraint.target.kind === "port-rate" && constraint.target.port.componentId === componentId);
   const replacement = boundary.kind === "supply"
-    ? outputs.find(({ resource }) => resourcesMatch(resource, boundary.resource) && attached.every((edge) => canAttachPlantResource(plant, resource, edge.to, findRecipe)))
+    ? outputs.find(({ resource }) => resourcesMatch(resource, boundary.resource) && nbtContains(resource.nbt, boundary.resource.nbt) && attached.every((edge) => canAttachPlantResource(plant, resource, edge.to, findRecipe)))
     : recipe.inputs.find((input) => resourceKey(input) === resourceKey(boundary.resource) && ingredientConnectionAccepts(recipe.inputs, input, boundary.resource)) ?? recipe.inputs.find((input) => ingredientConnectionAccepts(recipe.inputs, input, boundary.resource));
   if (!replacement) throw new Error(`Recipe ${recipe.id} does not match ${boundary.resource.id}`);
 
@@ -239,7 +240,7 @@ export function recipesForPlantBoundary(
   resourcesMatch: (a: Resource, b: Resource) => boolean,
   action: "produce" | "use" = boundary.kind === "supply" ? "produce" : "use",
   outputMatches: (resource: Resource) => boolean = (resource) => boundary.kind === "demand"
-    ? resourceKey(resource) === resourceKey(boundary.resource) : resourcesMatch(resource, boundary.resource),
+    ? resourceKey(resource) === resourceKey(boundary.resource) : resourcesMatch(resource, boundary.resource) && nbtContains(resource.nbt, boundary.resource.nbt),
 ): Recipe[] {
   return recipes.filter((recipe) => action === "produce"
     ? recipeOutputs(recipe).some(({ resource }) => outputMatches(resource))
