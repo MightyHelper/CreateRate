@@ -4,6 +4,9 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
 import { listRecipes } from "../src/recipes.ts";
+import { plantProcessMetrics } from "../src/core/plant-analysis.ts";
+import { constraintTargetsFor } from "../src/core/plant-constraints.ts";
+import { createPlant } from "../src/plant.ts";
 
 const cli = fileURLToPath(new URL("./cli-under-test.mjs", import.meta.url));
 const recipe = "create:mixing/andesite_alloy";
@@ -42,6 +45,45 @@ test("the 1.20.1 regular potion table contains all 55 heated bucket mixes", () =
   assert.match(result.stdout, new RegExp(`${waterProducer[1]} -> process-\\d+ · minecraft:water:`));
   assert.doesNotMatch(result.stdout, /raw input minecraft:water/);
   assert.doesNotMatch(result.stdout, /raw input create:potion/);
+});
+
+test("Brewing Stand recipes preserve potion variants and account for batch ingredients and fuel", () => {
+  const splash = "minecraft:brewing/splash/strong_strength";
+  const lingering = "minecraft:brewing/lingering/strong_strength";
+  const result = run(["recipes", 'item:minecraft:lingering_potion:{"Potion":"minecraft:strong_strength"}']);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /minecraft:brewing\/lingering\/strong_strength \(brewing, brewing_stand\)/);
+  assert.match(result.stdout, /3 minecraft:splash_potion \{"Potion":"minecraft:strong_strength"\} \+ 1 minecraft:dragon_breath \+ 0.05 minecraft:blaze_powder -> 3 minecraft:lingering_potion \{"Potion":"minecraft:strong_strength"\} \+ 1 minecraft:glass_bottle/);
+  assert.doesNotMatch(result.stdout, /"minecraft:long_strength"/);
+
+  const recipes = new Map(listRecipes().map((entry) => [entry.id, entry]));
+  const component = { id: "stand", kind: "process", recipeId: lingering } as const;
+  const metrics = plantProcessMetrics(createPlant("brewing"), component.id, recipes.get(lingering));
+  assert.equal(metrics.requiresRpm, false);
+  assert.equal(metrics.tracksStress, false);
+  assert.ok(constraintTargetsFor(component, recipes.get(lingering)).every(({ kind }) => kind !== "rpm" && kind !== "stress"));
+  assert.deepEqual(recipes.get(splash)?.inputs, [
+    { type: "item", id: "minecraft:potion", nbt: { Potion: "minecraft:strong_strength" }, amount: 3 },
+    { type: "item", id: "minecraft:gunpowder", amount: 1 },
+    { type: "item", id: "minecraft:blaze_powder", amount: 0.05 },
+  ]);
+  assert.equal(recipes.get("minecraft:brewing/regular/strength_from_awkward")?.inputs.find(({ id }) => id === "minecraft:blaze_powder")?.amount, 1.05);
+  for (const [form, item] of [["regular", "potion"], ["splash", "splash_potion"], ["lingering", "lingering_potion"]]) {
+    const extend = recipes.get(`minecraft:brewing/${form}/long_strength_from_strength`)!;
+    assert.deepEqual(extend.output, { type: "item", id: `minecraft:${item}`, nbt: { Potion: "minecraft:long_strength" } });
+    assert.equal(extend.inputs[0].id, extend.output.id);
+  }
+
+  const timing = run(["time", lingering]);
+  assert.equal(timing.status, 0, timing.stderr);
+  assert.match(timing.stdout, /first output in 400 ticks \(20\.00 s\)/);
+  assert.match(timing.stdout, /Steady cycle: 401 ticks \(20\.05 s\)/);
+  assert.match(timing.stdout, /Capacity: 8\.98 minecraft:lingering_potion \{"Potion":"minecraft:strong_strength"\}\/min per machine/);
+  const chain = run(["chain", "minecraft:lingering_potion", "--recipe", lingering, "--target", "9"]);
+  assert.equal(chain.status, 0, chain.stderr);
+  assert.match(chain.stdout, /minecraft:brewing\/lingering\/strong_strength · 2 machine\(s\)/);
+  assert.match(chain.stdout, /-> process-2 · minecraft:blaze_powder: 0.15\/min/);
+  assert.match(chain.stdout, /-> process-2 · minecraft:dragon_breath: 3\/min/);
 });
 
 test("capacity and chain agree at the spout capacity threshold", () => {
@@ -92,6 +134,20 @@ test("chain defaults to an alloy producer that does not require raw alloy", () =
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /^  process-2: create:mixing\/andesite_alloy · \d+ machine\(s\)/m);
   assert.doesNotMatch(result.stdout, /raw input create:andesite_alloy(?:[\s]|$)/);
+});
+
+test("chain sources nether wart directly when red nether bricks are selected explicitly", () => {
+  const result = run(["chain", "minecraft:red_nether_bricks", "--target", "1", "--recipe", "minecraft:red_nether_bricks"]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /^  process-2: minecraft:red_nether_bricks · /m);
+  assert.match(result.stdout, /source-\d+ -> process-2 · minecraft:nether_wart: 2\/min \(derived\)/);
+  assert.doesNotMatch(result.stdout, /nether_wart_block/);
+});
+
+test("an explicit white banner recipe still expands stick production", () => {
+  const result = run(["chain", "minecraft:white_banner", "--target", "1", "--recipe", "minecraft:white_banner"]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /process-\d+ -> process-2 · minecraft:stick: 1\/min \(derived\)/);
 });
 
 test("chain defaults to recipes that make new items over timed conversions", () => {
