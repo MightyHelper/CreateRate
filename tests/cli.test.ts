@@ -133,11 +133,13 @@ test("chain defaults to an alloy producer that does not require raw alloy", () =
   assert.doesNotMatch(result.stdout, /raw input create:andesite_alloy(?:[\s]|$)/);
 });
 
-test("chain sources nether wart directly when red nether bricks are selected explicitly", () => {
+test("chain grows nether wart when red nether bricks are selected explicitly", () => {
   const result = run(["chain", "minecraft:red_nether_bricks", "--target", "1", "--recipe", "minecraft:red_nether_bricks"]);
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /^  process-2: minecraft:red_nether_bricks · /m);
-  assert.match(result.stdout, /source-\d+ -> process-2 · minecraft:nether_wart: 2\/min \(derived\)/);
+  const netherWartProcess = result.stdout.match(/^  (process-\d+): createrate:natural\/nether_wart · /m);
+  assert.ok(netherWartProcess, result.stdout);
+  assert.ok(result.stdout.includes(`  ${netherWartProcess[1]} -> process-2 · minecraft:nether_wart: 2/min (derived)`), result.stdout);
   assert.doesNotMatch(result.stdout, /nether_wart_block/);
 });
 
