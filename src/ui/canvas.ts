@@ -12,6 +12,8 @@ import { rasterizeModel } from "./model-raster.ts";
 import type { RasterModel, RasterTriangle } from "./model-raster.ts";
 import { flowWarningText, formatNumber, rateText, rateUnitsFor } from "./rate-display.ts";
 import { machineCountDisplay, processQuantityDisplay, stressQuantity, unknownMachineCount } from "./quantity-display.ts";
+import { renderNbtVariantIcon } from "./nbt-icons.ts";
+import { potionMixName } from "./recipe-name.ts";
 import { potionColor } from "./potion-color.ts";
 import { resourceDisplayName } from "./resource-name.ts";
 
@@ -383,7 +385,9 @@ function processNodeMarkup(component: Extract<PlantComponent, { kind: "process" 
     const rate = rateForPort(state.rateAnalysis, target), targetData = esc(JSON.stringify(target));
     const row = portTop + index * 44;
     const inputIcon = resourceIconMarkup(input, state, "process-port-icon", 10, row - 8, 16) ?? "";
-    markup.push(`${processPortAnchor(state, component.id, "input", input, row)}${inputIcon}<text class="port-label" x="${inputIcon ? 31 : 12}" y="${row + 4}">${esc(resourceLabel(input))} · ${input.amount}</text><rect class="rate-hit" data-constraint-target="${targetData}" x="8" y="${row + 11}" width="140" height="22" rx="5"/><text class="port-rate ${rateClass(rate)}" data-constraint-target="${targetData}" x="12" y="${row + 27}">${esc(rateText(rate, input, rateUnitsFor(target, state.rateDisplayOverrides, state.rateDisplayUnits)))}</text>`);
+    const x = inputIcon ? 31 : 12;
+    const label = processPortLabel(input, String(input.amount), x, outs[index] !== undefined);
+    markup.push(`${processPortAnchor(state, component.id, "input", input, row)}${inputIcon}<text class="port-label" x="${x}" y="${row + 4}">${label}</text><rect class="rate-hit" data-constraint-target="${targetData}" x="8" y="${row + 11}" width="140" height="22" rx="5"/><text class="port-rate ${rateClass(rate)}" data-constraint-target="${targetData}" x="12" y="${row + 27}">${esc(rateText(rate, input, rateUnitsFor(target, state.rateDisplayOverrides, state.rateDisplayUnits)))}</text>`);
   });
   outs.forEach((output, index) => {
     const target: PlantQuantityRef = { kind: "port-rate", port: { componentId: component.id, direction: "output", resource: output.resource } };
@@ -393,10 +397,23 @@ function processNodeMarkup(component: Extract<PlantComponent, { kind: "process" 
     const probability = output.outcomes.map(({ chance }) => chance === undefined ? "100%" : probabilityText(chance)).join(" + ");
     const probabilityMarkup = output.outcomes.length > 1 || output.outcomes[0]?.chance !== undefined ? `<tspan class="port-probability">${esc(probability)}</tspan> · ` : "";
     const amount = output.outcomes.length > 1 ? `${formatNumber(output.amount)} avg` : output.outcomes[0]?.amount ?? output.amount;
-    markup.push(`${processPortAnchor(state, component.id, "output", output.resource, row)}<text class="port-label" x="${outputIcon ? 288 : 308}" y="${row + 4}" text-anchor="end">${probabilityMarkup}${esc(resourceLabel(output.resource))} · ${amount}</text>${outputIcon}<rect class="rate-hit" data-constraint-target="${targetData}" x="172" y="${row + 11}" width="140" height="22" rx="5"/><text class="port-rate ${rateClass(rate)}" data-constraint-target="${targetData}" x="308" y="${row + 27}" text-anchor="end">${esc(rateText(rate, output.resource, rateUnitsFor(target, state.rateDisplayOverrides, state.rateDisplayUnits)))}</text>`);
+    const x = outputIcon ? 288 : 308;
+    const label = processPortLabel(output.resource, String(amount), x, ins[index] !== undefined && !probabilityMarkup);
+    markup.push(`${processPortAnchor(state, component.id, "output", output.resource, row)}<text class="port-label" x="${x}" y="${row + 4}" text-anchor="end">${probabilityMarkup}${label}</text>${outputIcon}<rect class="rate-hit" data-constraint-target="${targetData}" x="172" y="${row + 11}" width="140" height="22" rx="5"/><text class="port-rate ${rateClass(rate)}" data-constraint-target="${targetData}" x="308" y="${row + 27}" text-anchor="end">${esc(rateText(rate, output.resource, rateUnitsFor(target, state.rateDisplayOverrides, state.rateDisplayUnits)))}</text>`);
   });
   markup.push("</g>");
   return markup.join("");
+}
+
+function processPortLabel(resource: IconResource, amount: string, x: number, paired: boolean): string {
+  const label = resourceLabel(resource);
+  const amountLabel = ` · ${amount}`;
+  if (!paired || !potionBottles.has(resource.id) || label.length + amountLabel.length <= 22) return esc(label + amountLabel);
+  const available = 22 - amountLabel.length;
+  const [first, ...rest] = wrapProcessTitle(label, label.length <= 22 ? available : 22);
+  const remaining = rest.join(" ");
+  const second = remaining.length > available ? `${remaining.slice(0, available - 1)}…` : remaining;
+  return `${esc(first)}<tspan x="${x}" dy="11">${esc(second ? second + amountLabel : amount)}</tspan>`;
 }
 
 function processPortAnchor(state: CanvasState, componentId: string, direction: "input" | "output", resource: Resource, row: number, overview = false): string {
@@ -606,6 +623,8 @@ function tintedTexture(markup: string, color: string): string {
 function resourceIconMarkup(resource: IconResource, state: IconState, className: string, x: number, y: number, size: number): string | undefined {
   const potion = potionIconMarkup(resource, state, className, x, y, size);
   if (potion) return potion;
+  const nbtIcon = renderNbtVariantIcon(resource, state, className, x, y, size);
+  if (nbtIcon) return nbtIcon;
   const { tagId, members: alternatives } = resourceChoice(resource);
   const tagName = tagId?.split(":").at(-1);
   const preferred = tagName && alternatives.find((id) => id.split(":").at(-1) === tagName);
@@ -693,7 +712,7 @@ function machineLayoutMarkup(layout: MachineLayout, state: CanvasState, x: numbe
 function machineIconMarkup(layout: MachineLayout, state: IconState, x: number, y: number, width: number, height: number, padding = 0): string {
   const markup = renderModelParts(layout.parts, state.machineModels, state, x, y, width, height, "machine", "machine-layout-icon");
   if (markup) return markup;
-  const texture = layout.parts.map(({ model }) => state.machineModels[model]?.fallbackTexture).find((id): id is string => !!id);
+  const texture = layout.parts.map(({ model }) => state.machineModels[model]?.fallbackTexture ?? (state.itemIcons[model] ? model : undefined)).find((id): id is string => !!id);
   return texture ? resourceIconMarkup({ type: "item", id: texture }, state, "machine-layout-fallback", x + padding, y + padding, Math.min(width, height) - 2 * padding) ?? "" : "";
 }
 
@@ -950,7 +969,7 @@ function connectionPath(from: CanvasPoint, to: CanvasPoint, returnLaneY?: number
   return `M ${from.x} ${from.y} C ${control1.x} ${control1.y}, ${control2.x} ${control2.y}, ${to.x} ${to.y}`;
 }
 function probabilityText(chance: number): string { return `${formatNumber(chance <= 1 ? chance * 100 : chance)}%`; }
-function short(id: string): string { return id.split(":").at(-1)!.replaceAll("_", " "); }
+function short(id: string): string { return potionMixName(id) ?? id.split(":").at(-1)!.replaceAll("_", " "); }
 function wrapProcessTitle(title: string, maxLength = 30): string[] {
   const lines: string[] = [];
   let line = "";

@@ -1,7 +1,7 @@
 import { addPlantConstraint, removePlantConstraint, resourceKey } from "../plant.ts";
 import type { Plant, PlantComponent, PlantConstraint, PlantQuantityRef, Resource } from "../plant.ts";
 import type { Recipe } from "../recipes.ts";
-import { requiredOperatingConditions } from "../timing.ts";
+import { requiredOperatingConditions, supportsKineticConstraints } from "../timing.ts";
 import { validateConstraintSet } from "./constraint-validation.ts";
 import { isGeneratedOperatingConstraint } from "./recipe-defaults.ts";
 export { validateConstraintSet } from "./constraint-validation.ts";
@@ -17,12 +17,12 @@ export function constraintTargetsFor(component: PlantComponent, recipe?: Recipe)
     }));
     return [{ kind: "port-rate", port: { componentId: component.id, direction: component.kind === "supply" ? "output" : "input", resource: component.resource } }];
   }
-  const natural = recipe?.processKind === "natural";
+  const kinetic = !recipe || supportsKineticConstraints(recipe);
   const conditions = recipe ? requiredOperatingConditions(recipe) : [];
   const targets: PlantQuantityRef[] = [
-    ...(!natural ? [{ kind: "rpm" as const, componentId: component.id }] : []),
+    ...(kinetic ? [{ kind: "rpm" as const, componentId: component.id }] : []),
     { kind: "machine-count", componentId: component.id },
-    ...(!natural ? [{ kind: "stress" as const, componentId: component.id }] : []),
+    ...(kinetic ? [{ kind: "stress" as const, componentId: component.id }] : []),
     ...(conditions.includes("stackSize") ? [{ kind: "stack-size" as const, componentId: component.id }] : []),
   ];
   for (const input of recipe?.inputs ?? []) targets.push({ kind: "port-rate", port: { componentId: component.id, direction: "input", resource: input } });

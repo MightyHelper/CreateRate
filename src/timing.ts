@@ -128,6 +128,15 @@ const stackSizeMachines = new Set(["encased_fan", "crushing_wheels", "mechanical
 
 export type OperatingCondition = "rpm" | "stackSize";
 
+export function usesRotationalPower(recipe: Recipe): boolean {
+  const rotates = (machine = "") => rpmMachines.has(machine) || (stressRules[machine]?.suPerRpm ?? 0) > 0;
+  return rotates(recipe.machine) || (recipe.sequence?.some(({ machine }) => rotates(machine)) ?? false);
+}
+
+export function supportsKineticConstraints(recipe: Recipe): boolean {
+  return recipe.processKind !== "natural" && recipe.machine !== "brewing_stand";
+}
+
 export function minimumOperatingRpm(recipe: Recipe): number {
   return recipe.machine === "mechanical_mixer" ? rules.mechanicalMixer.minimumRpm
     : recipe.machine === "mechanical_press" ? rules.mechanicalPress.minimumRpm : 0;
@@ -185,7 +194,8 @@ export function calculateTiming(recipe: Recipe, rpm: number, stackSize = 1): Ope
     if (!recipe.durationTicks || recipe.durationTicks <= 0) {
       throw new Error(`No fixed duration for ${recipe.method} (${recipe.id})`);
     }
-    return fixedCycleTiming(recipe.durationTicks, primaryOutputAmount(recipe), machineSlots);
+    const restartTicks = recipe.machine === "brewing_stand" ? 1 : 0;
+    return fixedCycleTiming(recipe.durationTicks + restartTicks, primaryOutputAmount(recipe), machineSlots, recipe.durationTicks);
   }
   if (recipe.machine !== "mechanical_mixer" && recipe.machine !== "mechanical_press") {
     throw new Error(`No timing rule for ${recipe.method} (${recipe.id})`);

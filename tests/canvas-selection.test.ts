@@ -5,7 +5,7 @@ import type { CanvasState } from "../src/ui/canvas.ts";
 import { canAttachPlantResource } from "../src/core/plant-editing.ts";
 import { positionSelectionPopover } from "../src/ui/selection-position.ts";
 import { rateDisplayKey } from "../src/ui/rate-display.ts";
-import { findRecipe, listItemAnimations, listItemIcons } from "../src/recipes.ts";
+import { findRecipe, listItemAnimations, listItemIcons, listMachineModelIds } from "../src/recipes.ts";
 const resource = { type: "item" as const, id: "iron" };
 function node() {
   const attributes = new Map<string, string>();
@@ -49,6 +49,22 @@ test("potion resources use the Create fluid sprite or vanilla bottle layers with
   }
   const overridden = { ...bottle, nbt: { ...mixed, CustomPotionColor: 0x123456 } };
   assert.ok(renderResourceIcon(overridden, icons, 28)?.includes(`<feFuncR type="linear" slope="${0x12 / 255}"`));
+});
+
+test("the Brewing Stand shows the machine icon and wraps opposing potion labels", () => {
+  const recipe = findRecipe("minecraft:brewing/lingering/strong_strength")!;
+  renderCanvas({
+    ...state,
+    plant: { id: "brewing", components: [{ id: "stand", kind: "process", recipeId: recipe.id }], connections: [], constraints: [] },
+    recipesById: new Map([[recipe.id, recipe]]),
+    machineModelIds: listMachineModelIds(),
+    machineModels: {},
+    machineLayoutRules: { blockStep: 16, basinMethods: [], basinModel: "", heaterModels: {} },
+    itemIcons: listItemIcons(),
+  });
+  assert.match(world.innerHTML, /class="machine-layout-fallback"[^>]*brewing_stand\.png/);
+  assert.match(world.innerHTML, /Splash Potion of<tspan x="31" dy="11">Strength II · 3<\/tspan>/);
+  assert.match(world.innerHTML, /Lingering Potion of<tspan x="288" dy="11">Strength II · 3<\/tspan>/);
 });
 
 test("potion, water, and lava use the same inset first-frame viewport", () => {
@@ -150,11 +166,12 @@ assert.equal(clampCanvasZoom(8, normalFit.scale), 4);
 assert.equal(clampCanvasZoom(.04, .08), .08, "Fit may still frame plants below the usual zoom floor");
 assert.equal(canvasDetailLevel(.49), "overview");
 assert.equal(canvasDetailLevel(.5), "full");
+const zoomedOut = { ...state, view: { ...state.view, scale: .3 } };
 test("canvas detail and marquee geometry follow physical pixel density", () => {
   const browser = { devicePixelRatio: 1 };
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
   Object.defineProperty(globalThis, "window", { value: browser, configurable: true });
   try {
-    const zoomedOut = { ...state, view: { ...state.view, scale: .3 } };
     renderCanvas(zoomedOut);
     assert.equal(world.getAttribute("data-detail"), "overview");
     const start = { x: 25, y: 82 }, end = { x: 30, y: 86 };
@@ -166,7 +183,8 @@ test("canvas detail and marquee geometry follow physical pixel density", () => {
     updateCanvasView({ ...zoomedOut, view: { ...zoomedOut.view, scale: .16 } });
     assert.equal(world.getAttribute("data-detail"), "overview");
   } finally {
-    Reflect.deleteProperty(globalThis, "window");
+    if (previousWindow) Object.defineProperty(globalThis, "window", previousWindow);
+    else Reflect.deleteProperty(globalThis, "window");
   }
 });
 assert.deepEqual(fitCanvasView({ ...widePlant, plant: { ...widePlant.plant, components: [] } }, viewport), { x: 0, y: 0, scale: 1 });
