@@ -5,7 +5,7 @@ import { analyzePlantRates, plantProcessMetrics } from "../src/core/plant-analys
 import { setPlantExactConstraints } from "../src/core/plant-constraints.ts";
 import { parsePlantTransferYaml, plantTransferYaml } from "../src/core/plant-transfer.ts";
 import { createRecipeChainPlanner } from "../src/core/recipe-chain.ts";
-import { setPlantConnectionChannels } from "../src/plant.ts";
+import { resourceKey, setPlantConnectionChannels } from "../src/plant.ts";
 import type { Plant, Resource } from "../src/plant.ts";
 import { listRecipes } from "../src/recipes.ts";
 import type { Recipe } from "../src/recipes.ts";
@@ -413,6 +413,7 @@ try {
   await import("../src/ui/recipe-chain-worker.ts");
   workerScope.onmessage({ data: { recipes: structuredClone(chainRecipes) } });
   workerScope.onmessage({ data: { id: 1, target: sheet } });
+  workerScope.onmessage({ data: { id: 2, target: sheet, rules: { [resourceKey(resource)]: null } } });
 } finally {
   Reflect.deleteProperty(globalThis, "self");
 }
@@ -421,6 +422,11 @@ assert.equal(workerReply.id, 1);
 assert.ok(!("error" in workerReply));
 assert.deepEqual(workerReply.options, [{ id: press.id, method: press.method }]);
 const workerRoute = workerReply.route;
+const stoppedReply = replies[1];
+assert.ok(!("error" in stoppedReply));
+const stoppedWorkerPlan = planner.build(sheet, 60, createId, undefined, stoppedReply.route, { [resourceKey(resource)]: null });
+assert.deepEqual(stoppedWorkerPlan.plant.components.filter(({ kind }) => kind === "process").map(({ recipeId }) => recipeId), [press.id]);
+assert.ok(stoppedWorkerPlan.plant.components.some((node) => node.kind === "supply" && node.resource.id === resource.id));
 const workerPlan = createRecipeChainPlanner([]).build(sheet, 60, createId, undefined, workerRoute);
 assert.deepEqual(
   workerPlan.plant.components.map((node) => node.kind === "process" ? node.recipeId : node.kind),
@@ -432,6 +438,10 @@ assert.deepEqual(planner.alternatives(resource).map(({ id }) => id), [wash.id, s
 const defaultMetal = planner.build(resource, 60, createId);
 assert.ok(defaultMetal.plant.components.some((component) => component.id === defaultMetal.rootId && component.kind === "process" && component.recipeId === wash.id));
 assert.deepEqual(defaultMetal.cycleInputs, []);
+const preferredWithCycle = planner.build(sheet, 60, createId, undefined, undefined, { [resourceKey(resource)]: smelt.id });
+assert.ok(preferredWithCycle.plant.components.some((node) => node.kind === "process" && node.recipeId === smelt.id));
+assert.ok(!preferredWithCycle.plant.components.some((node) => node.kind === "process" && node.recipeId === recycle.id));
+assert.ok(preferredWithCycle.cycleInputs.length > 0);
 const untimed = { ...wash, id: "craft", machine: "crafting_table" };
 const conditionalTimed = { ...wash, conditional: true };
 const timingPreference = createRecipeChainPlanner([untimed, conditionalTimed]);
@@ -444,6 +454,16 @@ const duplication = createRecipeChainPlanner([duplicate]);
 assert.deepEqual(duplication.alternatives(sheet).map(({ id }) => id), [duplicate.id]);
 assert.equal(duplication.defaultRecipe(sheet), undefined);
 assert.deepEqual(duplication.build(sheet, 60, createId, duplicate.id).cycleInputs, [sheet.id]);
+const stoppedDuplicate = duplication.build(sheet, 60, createId, duplicate.id, undefined, { [resourceKey(sheet)]: null });
+assert.ok(stoppedDuplicate.plant.components.some((node) => node.kind === "process" && node.recipeId === duplicate.id));
+assert.ok(stoppedDuplicate.plant.components.some((node) => node.kind === "supply" && node.resource.id === sheet.id));
+assert.deepEqual(stoppedDuplicate.cycleInputs, [], "an explicit stop should take precedence over a cycle warning");
+const exchangeSheet = make("exchange-sheet", sheet, [{ ...item("#sheet-inputs"), alternatives: [sheet.id, ore.id], amount: 1 }]);
+const exchanged = createRecipeChainPlanner([exchangeSheet, dig]).build(sheet, 60, createId, exchangeSheet.id, undefined, { [resourceKey(ore)]: dig.id });
+assert.ok(exchanged.plant.components.some((node) => node.kind === "process" && node.recipeId === dig.id),
+  "a cyclic option must not block a preferred producer for a different option");
+assert.ok(exchanged.plant.connections.some(({ from, to }) => from.resource.id === ore.id && to.componentId === exchanged.rootId));
+assert.deepEqual(exchanged.cycleInputs, []);
 const brick = item("brick"), wall = item("wall");
 const cutWall = make("cut-wall", wall, [{ ...brick, amount: 1 }]);
 const reclaimStone = make("reclaim-stone", stone, [{ ...item("#stone-variants"), amount: 1, alternatives: [stone.id, wall.id] }]);
@@ -485,16 +505,48 @@ assert.deepEqual(swapped.plant.constraints.filter(({ target }) => target.kind ==
 assert.equal(rateOn(swapped.plant, resource), 120);
 assert.equal(rateOn(swapped.plant, sand), 480);
 assert.deepEqual(swapped.cycleInputs, []);
+const stoppedBranch = planner.stop(setPlantConnectionChannels(planned.plant, downstreamFlow.id, 3), smeltNode.id, createId);
+assert.deepEqual(stoppedBranch.plant.components.find(({ id }) => id === stoppedBranch.rootId), { id: stoppedBranch.rootId, kind: "supply", resource });
+assert.deepEqual(stoppedBranch.plant.connections.find(({ id }) => id === downstreamFlow.id), {
+  ...downstreamFlow, from: { ...downstreamFlow.from, componentId: stoppedBranch.rootId }, channels: 3,
+});
+assert.deepEqual(stoppedBranch.plant.constraints.filter(({ target }) => target.kind === "port-rate"), planned.plant.constraints.filter(({ target }) => target.kind === "port-rate"));
+assert.equal(analyzePlantRates(stoppedBranch.plant, lookup).status, "balanced");
+assert.ok(stoppedBranch.removedComponentIds.has(smeltNode.id));
+assert.ok(!stoppedBranch.plant.components.some((node) => node.kind === "process" && node.recipeId === dig.id));
 const upstreamFlow = planned.plant.connections.find(({ to }) => to.componentId === smeltNode.id)!;
 const upstreamCapped = setPlantConnectionChannels(planned.plant, upstreamFlow.id, 3);
 assert.deepEqual(planner.swapOptions(upstreamCapped, smeltNode.id), { reason: "The branch has a channel cap." });
 assert.throws(() => planner.swap(upstreamCapped, smeltNode.id, wash.id, createId), /channel cap/);
+assert.throws(() => planner.stop(upstreamCapped, smeltNode.id, createId), /channel cap/);
 const downstreamCapped = setPlantConnectionChannels(planned.plant, downstreamFlow.id, 3);
 assert.equal(planner.swap(downstreamCapped, smeltNode.id, wash.id, createId).plant.connections.find(({ id }) => id === downstreamFlow.id)?.channels, 3);
 const manual = addPlantRecipe({ id: "manual", components: [], connections: [], constraints: [] }, wash, createId);
 assert.deepEqual(planner.swapOptions(manual.plant, manual.processId), { resource, recipes: [smelt] });
 const manuallySetRpm = setPlantExactConstraints(manual.plant, [{ kind: "rpm", componentId: manual.processId }], 256, createId);
 assert.deepEqual(planner.swapOptions(manuallySetRpm, manual.processId), { reason: "The branch has a custom constraint." });
+
+const leftPlate = item("left-plate"), rightPlate = item("right-plate"), assembly = item("assembly");
+const makeLeftPlate = make("left-plate", leftPlate, [{ ...metal, amount: 1 }]);
+const makeRightPlate = make("right-plate", rightPlate, [{ ...resource, amount: 2 }]);
+const joinPlates = make("join-plates", assembly, [{ ...leftPlate, amount: 1 }, { ...rightPlate, amount: 1 }]);
+const routePlanner = createRecipeChainPlanner([joinPlates, makeLeftPlate, makeRightPlate, wash, smelt, dig]);
+const routeRules = { [resourceKey(resource)]: smelt.id };
+const processRecipes = (graph: Plant) => graph.components.flatMap((node) => node.kind === "process" ? [node.recipeId] : []);
+const ordinaryPlates = routePlanner.build(assembly, 60, createId);
+assert.ok(processRecipes(ordinaryPlates.plant).includes(wash.id));
+const preferredPlates = routePlanner.build(assembly, 60, createId, undefined, undefined, routeRules);
+assert.ok(processRecipes(preferredPlates.plant).includes(smelt.id));
+assert.ok(!processRecipes(preferredPlates.plant).includes(wash.id));
+assert.ok(processRecipes(routePlanner.build(assembly, 60, createId).plant).includes(wash.id), "rules must not affect later automatic plans");
+const explicitPlates = routePlanner.build(assembly, 60, createId, joinPlates.id, undefined, routeRules);
+assert.ok(processRecipes(explicitPlates.plant).includes(smelt.id));
+assert.ok(!processRecipes(explicitPlates.plant).includes(wash.id));
+const stoppedPlates = routePlanner.build(assembly, 60, createId, joinPlates.id, undefined, { [resourceKey(resource)]: null });
+assert.deepEqual(processRecipes(stoppedPlates.plant), [joinPlates.id, makeLeftPlate.id, makeRightPlate.id]);
+assert.deepEqual(stoppedPlates.cycleInputs, []);
+assert.ok(stoppedPlates.plant.components.some((node) => node.kind === "supply" && node.resource.id === resource.id));
+console.log("Plan chain rules: preferences follow repeated inputs, and stop replaces upstream production with a raw input");
 const duplicateChain = (graph: Plant) =>
   duplicatePlantSelection(graph, graph.components.map(({ id }) => id), { createId, findRecipe: (id) => lookup.get(id) });
 const plannedCopy = duplicateChain(planned.plant);
@@ -597,6 +649,26 @@ assert.ok(!planned.plant.components.some(({ kind }) => kind === "pool"));
 const realRecipes = listRecipes();
 const realPlanner = createRecipeChainPlanner(realRecipes);
 const realLookup = new Map(realRecipes.map((recipe) => [recipe.id, recipe]));
+const blackCap = item("railways:black_conductor_cap");
+const dyeBlackCap = "railways:dying_existing_cap_black";
+const capPlan = realPlanner.build(blackCap, 1, createId, dyeBlackCap);
+assert.deepEqual(processRecipes(capPlan.plant).filter((id) => id.includes("dying_existing_cap_")), [dyeBlackCap],
+  "recoloring an interchangeable cap must not introduce more recolors");
+const recolorsOnly = createRecipeChainPlanner(realRecipes.filter(({ id }) => id.includes("dying_existing_cap_")));
+const rawCapPlan = recolorsOnly.build(blackCap, 1, createId, dyeBlackCap);
+const capInput = rawCapPlan.plant.connections.find(({ to }) => to.componentId === rawCapPlan.rootId && to.resource.id === "#railways:conductor_caps");
+assert.ok(capInput && rawCapPlan.plant.components.some(({ id, kind }) => id === capInput.from.componentId && kind === "supply"));
+const blackSeat = item("create:black_seat"), redSeat = item("create:red_seat"), blueSeat = item("create:blue_seat");
+const recolorBlackSeat = "create:crafting/kinetics/black_seat_from_other_seat";
+const recolorRedSeat = "create:crafting/kinetics/red_seat_from_other_seat";
+const craftBlueSeat = "create:crafting/kinetics/blue_seat";
+const seatPlanner = createRecipeChainPlanner([recolorBlackSeat, recolorRedSeat, craftBlueSeat].map((id) => realLookup.get(id)!));
+const seatRules = { [resourceKey(redSeat)]: recolorRedSeat };
+const seatPlan = seatPlanner.build(blackSeat, 1, createId, recolorBlackSeat, undefined, seatRules);
+assert.deepEqual(processRecipes(seatPlan.plant), [recolorBlackSeat, recolorRedSeat, craftBlueSeat]);
+const redSeatProcess = seatPlan.plant.components.find((node) => node.kind === "process" && node.recipeId === recolorRedSeat)!;
+assert.ok(seatPlan.plant.connections.some(({ from, to }) => from.resource.id === blueSeat.id && to.componentId === redSeatProcess.id));
+assert.deepEqual(seatPlan.cycleInputs, []);
 const arm = realPlanner.build(item("create:mechanical_arm"), 1, createId);
 const lava = arm.plant.components.find((node) => node.kind === "process" && node.recipeId === "createrate:natural/dripstone_lava");
 assert.ok(lava);

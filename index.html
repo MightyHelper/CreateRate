@@ -119,6 +119,14 @@
             <button id="chain-recipe-automatic" type="button" hidden>Use automatic</button>
           </div>
         </div>
+        <div class="chain-rule-actions">
+          <button id="chain-prefer-route" type="button" aria-pressed="false"><span aria-hidden="true">★</span> Prefer recipe</button>
+          <button id="chain-stop-item" type="button" aria-pressed="false"><span aria-hidden="true">■</span> Stop at item</button>
+        </div>
+        <details id="chain-saved-rules" hidden>
+          <summary id="chain-rule-count">Route rules</summary>
+          <ul id="chain-rule-list"></ul>
+        </details>
         <p id="chain-target-error" class="constraint-error" role="alert" hidden></p>
         <footer><span></span><button type="submit">Expand chain</button></footer>
       </form>

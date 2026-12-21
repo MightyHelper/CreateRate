@@ -222,6 +222,8 @@ main { position: absolute; inset: 0; }
 .empty-hint { position: absolute; inset: 50% auto auto 50%; transform: translate(-50%, -50%); width: min(360px, calc(100vw - 40px)); text-align: center; color: #9aa79c; pointer-events: none; }
 .status { position: absolute; left: 12px; bottom: max(12px, env(safe-area-inset-bottom)); padding: 6px 10px; border-radius: 8px; color: #b9c5bb; background: #171d19dd; pointer-events: none; }
 .selection-info { position: absolute; top: 0; left: 0; z-index: 3; width: min(304px, calc(100vw - 24px)); max-height: min(470px, calc(100dvh - 88px)); overflow: auto; overscroll-behavior: contain; padding: 12px; border: 1px solid #506657; border-radius: 12px; background: var(--panel); box-shadow: 0 10px 34px #0009; font-size: 12px; }
+.selection-info:has([data-selection-action="prefer-route"]) { width: min(328px, calc(100vw - 24px)); }
+.selection-info:has([data-selection-action="prefer-route"]):has([data-selection-action="swap-recipe"], #swap-recipe-reason) { width: min(456px, calc(100vw - 24px)); }
 .selection-info[hidden] { display: none; }
 .selection-heading { display: flex; justify-content: space-between; align-items: start; gap: 8px; padding-bottom: 10px; }
 .selection-heading span { color: var(--accent); font-size: 10px; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; }
@@ -311,7 +313,7 @@ main { position: absolute; inset: 0; }
 .constraint-form header, .constraint-form footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .constraint-form header button { width: 42px; padding: 0; font-size: 24px; }
 .constraint-form label:not(.constraint-check) { display: grid; gap: 5px; color: #cbd6cd; }
-#chain-target-item { display: flex; align-items: center; gap: 8px; overflow-wrap: anywhere; }
+#chain-target-item { display: flex; align-items: center; gap: 8px; color: var(--accent); overflow-wrap: anywhere; }
 #chain-target-item > svg { flex: 0 0 28px; }
 .chain-recipe-choice { display: grid; gap: 6px; color: #cbd6cd; }
 #chain-recipe-description { overflow-wrap: anywhere; }
@@ -328,8 +330,15 @@ main { position: absolute; inset: 0; }
 .constraint-check input { width: 20px; height: 20px; accent-color: #9bd0a4; }
 .constraint-form footer span { flex: 1; }
 .constraint-error { margin: 0; color: #ffaaa0; }
-#chain-target-item { color: var(--accent); overflow-wrap: anywhere; }
-#chain-target-form :is(input, select) { width: 100%; min-width: 0; min-height: 42px; padding: 0 10px; border: 1px solid #4b584e; border-radius: 8px; color: inherit; background: #101411; }
+#chain-target-rate { width: 100%; min-width: 0; min-height: 42px; padding: 0 10px; border: 1px solid #4b584e; border-radius: 8px; color: inherit; background: #101411; }
+.chain-rule-item { display: flex; align-items: center; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+.chain-rule-item svg { flex: none; }
+.chain-rule-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.chain-rule-actions [aria-pressed="true"], #selection-actions [aria-pressed="true"] { border-color: #82b78c; background: #344f3a; }
+#chain-saved-rules summary { cursor: pointer; }
+#chain-rule-list { display: grid; gap: 6px; max-height: 180px; overflow: auto; padding: 0; margin: 6px 0 0; }
+#chain-rule-list li { display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 6px 0; border-top: 1px solid #36453a; }
+.chain-rule-item small { display: block; color: #b7c4ba; }
 
 .edge { fill: none; stroke: #7f9082; stroke-width: 3; marker-end: url(#arrowhead); vector-effect: non-scaling-stroke; }
 .edge-group[data-parallel] .edge { marker-end: url(#channel-arrowhead); }
