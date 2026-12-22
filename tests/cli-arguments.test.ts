@@ -1,0 +1,49 @@
+import { strict as assert } from "node:assert";
+import { test } from "node:test";
+import { run } from "./cli-runner.ts";
+
+const recipe = "create:mixing/andesite_alloy";
+const time = ["time", recipe, "--rpm", "64"];
+const capacity = ["capacity", recipe, "--rpm=64", "--input", "minecraft:andesite=0", "--input=minecraft:iron_nugget=20", "--target", "10"];
+
+test("rejects unknown options for the selected command", () => {
+  for (const [args, flag, suffix] of [
+    [time, "--stack-szie", ["--stack-szie", "64"]],
+    [capacity, "--stack-szie", ["--stack-szie=64"]],
+    [time, "--target", ["--target", "10"]],
+    [["recipes", "unresolved"], "--typo", ["--typo"]],
+    [["rates", "-"], "--typo", ["--typo"]],
+    [["terminal"], "-x", ["-x"]],
+    [["help"], "--typo", ["--typo"]],
+  ] as const) {
+    const result = run([...args, ...suffix]);
+    assert.equal(result.status, 1, `${JSON.stringify(suffix)}: ${result.stderr || result.stdout}`);
+    assert.ok(result.stderr.includes(`Unknown option: ${flag}`), result.stderr);
+    if (flag === "--stack-szie") assert.match(result.stderr, /Valid options: .*--stack-size/);
+    assert.equal(result.stdout, "");
+  }
+});
+
+for (const [flag, args] of [["--stack-size", time], ["--rpm", time], ["--target", capacity], ["--input", capacity]] as const) {
+  test(`rejects missing or blank values for ${flag}`, () => {
+    for (const suffix of [[flag], [`${flag}=`], [flag, ""], [`${flag}=  `], [flag, "--rpm=64"]]) {
+      const result = run([...args, ...suffix]);
+      assert.equal(result.status, 1, `${JSON.stringify(suffix)}: ${result.stderr || result.stdout}`);
+      assert.equal(result.stderr.trim(), `Missing value for ${flag}`);
+    }
+  });
+}
+
+test("rejects a blank rate in an --input value", () => {
+  for (const input of [["--input", "id="], ["--input=id=  "]]) {
+    const result = run([...capacity, ...input]);
+    assert.equal(result.status, 1, result.stderr || result.stdout);
+    assert.match(result.stderr, /Missing rate for --input: id=/);
+  }
+});
+
+test("accepts explicit zero rates and both option syntaxes", () => {
+  const result = run(capacity);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /Available inputs support: 0\.00/);
+});
