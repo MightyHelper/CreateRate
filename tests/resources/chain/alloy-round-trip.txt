@@ -1,0 +1,9 @@
+Target: create:andesite_alloy at 60 items/min
+  process-2: create:crafting/materials/andesite_alloy_from_block · ? machine(s)
+  process-4: createrate:adaptation/pressing/create/crafting/materials/andesite_alloy_block · 1 machine(s)
+  source-7: raw input create:andesite_alloy
+  sink-1: output create:andesite_alloy
+  process-2 -> sink-1 · create:andesite_alloy: 60/min (derived)
+  process-4 -> process-2 · create:andesite_alloy_block: 6.67/min (derived)
+  source-7 -> process-4 · create:andesite_alloy: 60/min (derived)
+Cycle stopped at create:andesite_alloy (raw input)

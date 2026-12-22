@@ -1,0 +1,29 @@
+Target: create:andesite_alloy at 60 items/min
+  process-2: create:mixing/andesite_alloy · 1 machine(s)
+  process-5: createrate:adaptation/mixing/minecraft/andesite · 1 machine(s)
+  process-8: createrate:adaptation/mechanical_crafting/minecraft/diorite · ? machine(s)
+  process-10: createrate:drilling/cobblestone_generator · 1 machine(s)
+  process-13: create:crushing/prismarine_crystals · 1 machine(s)
+  process-17: createrate:natural/guardian_farm · 4 machine(s)
+  chain-byproduct-19-sink: output minecraft:prismarine_shard
+  chain-byproduct-20-sink: output minecraft:cod
+  chain-byproduct-21-sink: output minecraft:glowstone_dust
+  process-25: createrate:adaptation/mixing/minecraft/iron_nugget · 1 machine(s)
+  process-28: createrate:natural/iron_golem_farm · 2 machine(s)
+  chain-byproduct-30-sink: output minecraft:poppy
+  sink-1: output create:andesite_alloy
+  pool-32: pool minecraft:cobblestone
+  process-2 -> sink-1 · create:andesite_alloy: 60/min (derived)
+  process-5 -> process-2 · minecraft:andesite: 60/min (derived)
+  process-8 -> process-5 · minecraft:diorite: 30/min (derived)
+  process-13 -> process-8 · minecraft:quartz: 30/min (derived)
+  process-17 -> process-13 · minecraft:prismarine_crystals: 15/min (derived)
+  process-17 -> chain-byproduct-19-sink · minecraft:prismarine_shard: 37.5/min (derived)
+  process-17 -> chain-byproduct-20-sink · minecraft:cod: 15/min (derived)
+  process-13 -> chain-byproduct-21-sink · minecraft:glowstone_dust: 3/min (derived)
+  process-25 -> process-2 · minecraft:iron_nugget: 60/min (derived)
+  process-28 -> process-25 · minecraft:iron_ingot: 6.67/min (derived)
+  process-28 -> chain-byproduct-30-sink · minecraft:poppy: 1.67/min (derived)
+  pool-32 -> process-8 · minecraft:cobblestone: 30/min (derived)
+  pool-32 -> process-5 · minecraft:cobblestone: 30/min (derived)
+  process-10 -> pool-32 · minecraft:cobblestone: 60/min (derived)
