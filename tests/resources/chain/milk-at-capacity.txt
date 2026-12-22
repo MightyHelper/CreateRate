@@ -1,0 +1,10 @@
+Target: minecraft:milk_bucket at 60 items/min
+  process-2: createrate:natural/cow_milking · 1 machine(s)
+  process-4: createrate:adaptation/mechanical_crafting/minecraft/bucket · ? machine(s)
+  process-6: createrate:natural/iron_golem_farm · 30 machine(s)
+  chain-byproduct-8-sink: output minecraft:poppy
+  sink-1: output minecraft:milk_bucket
+  process-2 -> sink-1 · minecraft:milk_bucket: 60/min (derived)
+  process-4 -> process-2 · minecraft:bucket: 60/min (derived)
+  process-6 -> process-4 · minecraft:iron_ingot: 180/min (derived)
+  process-6 -> chain-byproduct-8-sink · minecraft:poppy: 45/min (derived)
