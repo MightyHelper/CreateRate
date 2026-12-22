@@ -65,8 +65,11 @@ test: node_modules/.bin/esbuild node_modules/yaml/package.json
 	$(ESBUILD) tests/blaze-burner-fuel.test.ts --bundle --platform=node --format=esm --outfile=build/blaze-burner-fuel.test.mjs
 	node build/blaze-burner-fuel.test.mjs
 	$(ESBUILD) src/cli.ts --bundle --platform=node --format=esm --outfile=build/cli-under-test.mjs
-	$(ESBUILD) tests/cli.test.ts --bundle --platform=node --format=esm --outfile=build/cli.test.mjs
-	node build/cli.test.mjs
+	@set -e; for suite in tests/cli-*.test.ts; do \
+	  output="build/$$(basename "$$suite" .ts).mjs"; \
+	  $(ESBUILD) "$$suite" --bundle --platform=node --format=esm --outfile="$$output"; \
+	  node "$$output"; \
+	done
 	$(ESBUILD) tests/chain-golden.test.ts --bundle --platform=node --format=esm --outfile=build/chain-golden.test.mjs
 	node build/chain-golden.test.mjs
 
